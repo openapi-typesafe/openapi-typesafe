@@ -207,7 +207,8 @@ jobs:
         run: |
           published="$(mktemp)"
           while IFS=$'\t' read -r -u 3 name version tarball; do
-            if [[ "$(scripts/release/is-on-npm.sh "${name}" "${version}")" == "true" ]]; then
+            is_on_npm="$(scripts/release/is-on-npm.sh "${name}" "${version}")"
+            if [[ "${is_on_npm}" == "true" ]]; then
               echo "${name}@${version}: already on npm, skipped"
               continue
             fi
@@ -298,8 +299,9 @@ jobs:
             echo "docs: openapi-typesafe is missing from manifest.tsv" >&2
             exit 1
           fi
-          if [[ "${version}" == *-* &&
-            "$(scripts/release/has-stable-release.sh openapi-typesafe)" == "true" ]]; then
+          # Assigned first: a failed lookup stops the job instead of reading as "no stable release".
+          has_stable_release="$(scripts/release/has-stable-release.sh openapi-typesafe)"
+          if [[ "${version}" == *-* && "${has_stable_release}" == "true" ]]; then
             echo "docs: openapi-typesafe@${version} is not latest, the site stays as it is"
             exit 0
           fi
@@ -332,7 +334,8 @@ jobs:
       - name: npm publish --dry-run
         run: |
           while IFS=$'\t' read -r -u 3 name version tarball; do
-            if [[ "$(scripts/release/is-on-npm.sh "${name}" "${version}")" == "true" ]]; then
+            is_on_npm="$(scripts/release/is-on-npm.sh "${name}" "${version}")"
+            if [[ "${is_on_npm}" == "true" ]]; then
               echo "${name}@${version}: already on npm, skipped"
               continue
             fi

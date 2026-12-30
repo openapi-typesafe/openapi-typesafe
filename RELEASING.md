@@ -15,8 +15,8 @@ does not generate provenance for private repositories.
    maintainer, deployment branches = `main` only.
 3. **Add a trusted publisher** to each of the five packages on npmjs.com (package settings →
    Trusted publisher → GitHub Actions): owner and repository of this repository, workflow
-   `release.yml`, environment `npm-publish`. Turn on **Allow npm dist-tag** for it: until the
-   first stable release, the workflow also tags each prerelease `latest` (ADR-007). A publisher
+   `release.yml`, environment `npm-publish`. Turn on **Allow npm dist-tag** for it: the
+   workflow also moves the tags `latest` and `next` (ADR-007). A publisher
    that has not published within 48 hours expires, so do this just before step 5.
 4. **Turn off tokens**: package settings → Publishing access → "Require two-factor authentication
    and disallow tokens". Trusted publishing keeps working.

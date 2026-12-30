@@ -18,7 +18,11 @@ readonly RELEASE_DIR="${1:?usage: move-dist-tags.sh <release-dir>}"
 move_latest_to_prerelease() {
   local name="$1"
   local version="$2"
-  if [[ "$("${ROOT_DIR}/scripts/release/has-stable-release.sh" "${name}")" == "true" ]]; then
+  # Assigned first: inside `[[ ]]` a failed lookup would read as "no stable release", and a
+  # registry hiccup would make a prerelease `latest`.
+  local has_stable_release
+  has_stable_release="$("${ROOT_DIR}/scripts/release/has-stable-release.sh" "${name}")"
+  if [[ "${has_stable_release}" == "true" ]]; then
     echo "move-dist-tags: ${name}@${version}: a stable release exists, latest unchanged"
     return 0
   fi
@@ -31,10 +35,12 @@ move_next_to_stable() {
   local version="$2"
   local next
   next="$(npm view "${name}" dist-tags.next)"
-  if [[ "$(NEXT_VERSION="${next}" STABLE_VERSION="${version}" node --input-type=module -e "
+  local takes_next
+  takes_next="$(NEXT_VERSION="${next}" STABLE_VERSION="${version}" node --input-type=module -e "
     import { stableTakesNext } from '${ROOT_DIR}/scripts/release/next-tag.mjs';
     console.log(stableTakesNext(process.env.STABLE_VERSION, process.env.NEXT_VERSION));
-  ")" != "true" ]]; then
+  ")"
+  if [[ "${takes_next}" != "true" ]]; then
     echo "move-dist-tags: ${name}@${version}: next stays on ${next}"
     return 0
   fi

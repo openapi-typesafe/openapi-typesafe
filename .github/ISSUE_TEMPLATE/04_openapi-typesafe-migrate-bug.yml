@@ -23,7 +23,7 @@ body:
     id: repro
     attributes:
       label: Reproduction
-      description: The smallest file and command that show it: the text before, what the tool wrote or reported, and the command you ran. Bonus points for a GitHub repository link.
+      description: The smallest file and command that show it, with the text before, what the tool wrote or reported, and the command you ran. Bonus points for a GitHub repository link.
     validations:
       required: true
   - type: textarea
