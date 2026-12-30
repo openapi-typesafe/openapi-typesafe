@@ -127,6 +127,20 @@ const manyModules = (size: number): Promise<number> =>
     "ci.sh": lines(size, (index) => `just m${index} gen -it\n`),
   });
 
+/** Many headers that go on in the next line and that nothing closes. */
+const openHeaders = (size: number): Promise<number> =>
+  stepsOf({
+    justfile: `gen *f:\n${GENERATOR}${lines(size, (index) => `r${index} f='-it': (gen \\\n    f\n`)}`,
+    "ci.sh": lines(size, (index) => `just r${index}\n`),
+  });
+
+/** One header with many lines in its parentheses, and one with many marks. */
+const longHeader = (size: number): Promise<number> =>
+  stepsOf({
+    justfile: `gen *f:\n${GENERATOR}a: (gen\n${"    '-it'\n".repeat(size)}  )\nb: ${"\\\n    a ".repeat(size)}\n`,
+    "ci.sh": "just b\n",
+  });
+
 export const JUST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a chain of just recipes that pass a parameter on": { base: 250, run: dependencyChain },
   "a chain of just recipes that each run the one before twice": { base: 250, run: justDiamond },
@@ -141,4 +155,6 @@ export const JUST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many justfiles that import one file": { base: 100, run: sharedImport },
   "one justfile that imports many files": { base: 100, run: manyImports },
   "one justfile with many modules": { base: 100, run: manyModules },
+  "many just headers that nothing closes": { base: 250, run: openHeaders },
+  "one just header over many lines": { base: 250, run: longHeader },
 };

@@ -19,6 +19,7 @@ import { OWN_RUN_CASES } from "./own-run-cases.js";
 import { PARTIAL_CALLER_CASES } from "./partial-caller-cases.js";
 import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
 import { SECOND_SHELL_CASES } from "./second-shell-cases.js";
+import { UNKNOWN_PROGRAM_CASES } from "./unknown-program-cases.js";
 import { UNSURE_SHIFT_CASES } from "./unsure-shift-cases.js";
 import { WORD_FORM_CASES } from "./word-form-cases.js";
 import { WORD_RUNNER_CASES } from "./word-runner-cases.js";
@@ -87,7 +88,7 @@ const COMPOSITE_CASES: readonly CallGraphCase[] = [
     },
     kept: ["Makefile"],
     callers: ["gen/action.yml:4"],
-    fixedIn: 3,
+    fixedIn: 4,
   },
   {
     name: "a workflow step runs npm with an old flag (control)",
@@ -423,7 +424,9 @@ const OTHER_CASES: readonly CallGraphCase[] = [
       "ci.sh": "task gen -- -it\n",
     },
     kept: ["Taskfile.yml"],
-    callers: ["ci.sh:1"],
+    // No slots for a task's or a workflow's inputs (migrate-call-graph.md): the name is kept
+    // with a step at the hole, not at the caller.
+    callers: [],
     fixedIn: 3,
   },
   {
@@ -435,7 +438,7 @@ const OTHER_CASES: readonly CallGraphCase[] = [
         "on: push\njobs:\n  b:\n    uses: ./.github/workflows/gen.yml\n    with:\n      flags: -it\n",
     },
     kept: [".github/workflows/gen.yml"],
-    callers: [".github/workflows/ci.yml:6"],
+    callers: [],
     fixedIn: 3,
   },
 ];
@@ -518,6 +521,7 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...COMMAND_WRITE_CASES,
   ...BUILTIN_WRITE_CASES,
   ...RUNNER_CALL_CASES,
+  ...UNKNOWN_PROGRAM_CASES,
   ...UNSURE_SHIFT_CASES,
   ...APPENDED_WORD_CASES,
   ...PARTIAL_CALLER_CASES,

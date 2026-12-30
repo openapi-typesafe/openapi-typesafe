@@ -1,21 +1,21 @@
 import { bunScriptText, changedCommands, mayRunBun } from "../domain/bun-scripts.js";
-import type { DocumentString } from "../domain/config-documents.js";
-import { HEAD_KEYS } from "../domain/config-tree.js";
+import { folderOf } from "../domain/command-folders.js";
 import {
   type CommandText,
   dockerfileCommandTexts,
-  execWordsLine,
   justfileRecipeTexts,
   makefileRecipeTexts,
 } from "../domain/file-command-texts.js";
-import { folderFrom } from "../domain/github-env-scripts.js";
 import { appendAll } from "../domain/list-append.js";
+import { MANAGERS } from "../domain/manager-invocations.js";
 import { ScriptCallIndex } from "../domain/package-script-sites.js";
 import {
   fileCommands,
   type PlacedCommandText,
   type ProjectCommand,
+  programName,
 } from "../domain/project-commands.js";
+import { expandsWord } from "../domain/shell-policy/caller-arguments.js";
 import {
   runFolders,
   sourcedCandidates,
@@ -23,8 +23,10 @@ import {
 } from "../domain/shell-policy/source-paths.js";
 import { type TextRunFile, textRunFiles } from "../domain/text-run-files.js";
 import type { ManifestNames } from "../domain/workspace-packages.js";
+import { HostFiles, isHostFile, isProgramFile, mayRunCommands } from "./host-files.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import {
+  characterOffsets,
   manifestDocument,
   manifestScripts,
   readManifest,
@@ -34,16 +36,13 @@ import type { DocumentReaders } from "./ports.js";
 import {
   baseName,
   holdsRecipes,
-  isCiConfigFile,
   isDockerfileName,
   isMakefilePath,
   isShellScriptPath,
   MANIFEST_FILE,
-  TASKFILE_NAMES,
 } from "./project-file-names.js";
 import { readingFile } from "./tool-bugs.js";
 import type { CiCallers } from "./yaml-callers-reach.js";
-import { isComposeFile } from "./yaml-file-kinds.js";
 
 /**
  * The commands of the project's files that may run make or a package.json script, read once
@@ -63,6 +62,8 @@ export interface ProjectCommandIndex {
   readonly setsMakeFlags: (path: string) => boolean;
   /** The files the shell texts run as shell scripts (text-run-files.ts). */
   readonly runFiles: readonly TextRunFile[];
+  /** The shell texts of the files of other languages (host-files.ts). */
+  readonly hosts: HostFiles;
 }
 
 /** What the index reads files with. */
@@ -72,106 +73,59 @@ export interface CommandIndexReading {
   readonly ciCallers?: CiCallers | undefined;
 }
 
-const PATH_SEPARATOR = "/";
-const PATH_KEY_SEPARATOR = "\u0000";
-const WORKING_DIRECTORY = "working-directory";
-const JOB_PATH_LENGTH = 2;
-const DEFAULTS_RUN = ["defaults", "run", WORKING_DIRECTORY];
+/** The same, with the reader of the files of other languages. */
+interface IndexReading extends CommandIndexReading {
+  readonly hosts: HostFiles;
+}
+
 const MAKE_FLAGS_RE = /\b(?:GNU)?MAKEFLAGS\b|\bMFLAGS\b/;
 
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
-
 const isManifest = (path: string): boolean => baseName(path) === MANIFEST_FILE;
-const isTaskfile = (path: string): boolean => TASKFILE_NAMES.has(baseName(path));
-const isYamlCommandFile = (path: string): boolean =>
-  isCiConfigFile(path) || isComposeFile(path) || isTaskfile(path);
 
 /** Whether a project file may hold commands the index reads. */
 const holdsCommands = (path: string): boolean =>
-  isYamlCommandFile(path) ||
-  isManifest(path) ||
+  isHostFile(path) ||
   isShellScriptPath(path) ||
   isMakefilePath(path) ||
   holdsRecipes(path) ||
   isDockerfileName(baseName(path));
 
-/** A folder that a `working-directory` names from the project root, or undefined. */
-function namedFolder(written: string | undefined): string | undefined {
-  return written === undefined ? "" : folderFrom("", written);
-}
+/** The texts of the scripts of a manifest. */
+const scriptTexts = (path: string, text: string, readers: DocumentReaders): PlacedCommandText[] =>
+  manifestScripts(manifestDocument(text, readers)).map(({ name, value }) => ({
+    ...{ offset: value.content.start, text: value.value, folder: folderOf(path), script: name },
+    offsetOf: characterOffsets(value, text),
+  }));
+
+/** The words of a manager's or just's call before the name of what it runs. */
+const isBeforeName = (word: string): boolean => word.startsWith("-") || word === "run";
 
 /**
- * The folder a CI command string runs in: its step's (a `working-directory` beside it), its
- * job's or the workflow's default. The places are read by their parent and their first keys,
- * never by their whole key path: a string nested N levels deep (a chain of aliased lists) would
- * build a path of N keys for each of N strings.
+ * Whether a command of a program writes what it calls. A program often gives the name or the
+ * folder in a variable (`spawn("pnpm", args)`, `["make", "-C", root, "gen"]`), which would make
+ * it a call of anything: such a command says nothing here, and the net reads the flags it writes.
+ * So it is for make, whose names in a program are stage 4 of the call graph.
  */
-function yamlFolders(strings: readonly DocumentString[]) {
-  const named = strings.filter(({ place }) => place.key === WORKING_DIRECTORY);
-  const besides = new Map(named.map(({ place, value }) => [place.parent, value]));
-  const byHead = new Map(named.map(({ place, value }) => [keyOf(place.head), value]));
-  const at = (...keys: (string | number)[]) =>
-    keys.length > HEAD_KEYS ? undefined : byHead.get(keyOf(keys));
-  return ({ place }: DocumentString): string | undefined =>
-    namedFolder(
-      (place.parent === undefined ? undefined : besides.get(place.parent)) ??
-        at(...place.head.slice(0, JOB_PATH_LENGTH), ...DEFAULTS_RUN) ??
-        at(...DEFAULTS_RUN),
-    );
+function writesItsCallee({ values }: ProjectCommand): boolean {
+  const open = values.findIndex(expandsWord);
+  const [program = "", ...words] = values.slice(0, Math.max(open, 0));
+  const isNamed = NAME_RUNNERS.has(program) && !words.every(isBeforeName);
+  return !MAKE_PROGRAMS.has(programName(values)) && (open < 0 || isNamed);
 }
 
-const keyOf = (keys: readonly (string | number)[]): string => keys.join(PATH_KEY_SEPARATOR);
+const MAKE_PROGRAMS: ReadonlySet<string> = new Set(["make", "gmake"]);
+const NAME_RUNNERS: ReadonlySet<string> = new Set([...MANAGERS, "just"]);
 
-/**
- * The command strings of a Compose file, the items of one exec-form list together (ADR-048,
- * nineteenth review): `command: ["make", "gen", "V0=x"]` runs one command of those words, not a
- * command per item. A string that is no list item is a command of its own.
- */
-function execFormGroups(commands: readonly DocumentString[]) {
-  const groups = new Map<object, { items: DocumentString[]; isList: boolean }>();
-  for (const one of commands) {
-    const list = typeof one.place.key === "number" ? one.place.parent : undefined;
-    const key: object = list ?? one;
-    const group = groups.get(key) ?? { items: [], isList: list !== undefined };
-    groups.set(key, group);
-    group.items.push(one);
-  }
-  return [...groups.values()];
-}
-
-/**
- * The shell texts of a CI, Compose or Task file: its command strings, each in the folder its
- * step or job names; a Taskfile's in its own folder, where task runs them.
- */
-function yamlTexts(path: string, text: string, reading: CommandIndexReading): PlacedCommandText[] {
-  const found = reading.ciCallers?.commandStrings(path, text);
-  const named = yamlFolders(found?.strings ?? []);
-  const folderAt = isTaskfile(path) ? () => folderOf(path) : named;
-  const commands = found?.commands ?? [];
-  const groups = isComposeFile(path)
-    ? execFormGroups(commands)
-    : commands.map((one) => ({ items: [one], isList: false }));
-  return groups.flatMap(({ items, isList }) => {
-    const [first] = items;
-    const words = items.map((one) => one.value);
-    const line = isList ? execWordsLine(words) : first?.value;
-    return first === undefined || line === undefined
-      ? []
-      : [{ offset: first.content.start, text: line, folder: folderAt(first) }];
-  });
-}
+/** The shell texts that a file of another language runs; a shown one runs nothing. */
+const hostTexts = (path: string, text: string, hosts: HostFiles): PlacedCommandText[] =>
+  mayRunCommands(path, text) ? hosts.textsOf(path, text).filter((one) => !one.isShown) : [];
 
 /** The shell texts of one file, by its kind. */
-function textsOf(path: string, text: string, reading: CommandIndexReading): PlacedCommandText[] {
+function textsOf(path: string, text: string, reading: IndexReading): PlacedCommandText[] {
   const folder = folderOf(path);
-  if (isManifest(path)) {
-    return manifestScripts(manifestDocument(text, reading.readers)).map(({ name, value }) => ({
-      ...{ offset: value.content.start, text: value.value, folder, script: name },
-    }));
-  }
-  if (isYamlCommandFile(path)) {
-    return yamlTexts(path, text, reading);
+  if (isHostFile(path)) {
+    const scripts = isManifest(path) ? scriptTexts(path, text, reading.readers) : [];
+    return [...scripts, ...hostTexts(path, text, reading.hosts)];
   }
   const placed = (texts: readonly CommandText[], at: string | undefined) =>
     texts.map((one) => ({ ...one, folder: at }));
@@ -184,7 +138,7 @@ function textsOf(path: string, text: string, reading: CommandIndexReading): Plac
   if (isDockerfileName(baseName(path))) {
     return placed(dockerfileCommandTexts(text), undefined);
   }
-  return [{ offset: 0, text, folder: "" }];
+  return [{ offset: 0, text, ...reading.hosts.startOf(path) }];
 }
 
 /** The folders that hold the project's files, however deep, the top one ("") too. */
@@ -216,21 +170,25 @@ function wordFolders(commands: readonly ProjectCommand[]): (word: string) => rea
 }
 
 /** The commands of the manifests' scripts that bun changes before it runs them. */
-function bunCommands(manifests: Iterable<string>, reading: CommandIndexReading): ProjectCommand[] {
+function bunCommands(manifests: Iterable<string>, reading: IndexReading): ProjectCommand[] {
   return [...manifests].flatMap((path) => {
     const text = reading.context.texts.get(path) ?? "";
-    return textsOf(path, text, reading).flatMap((written) => {
+    return scriptTexts(path, text, reading.readers).flatMap((written) => {
       const run = bunScriptText(written.text);
+      // The words that bun puts in stand nowhere in the file: the written ones answer for a call.
+      const offsetOf = () => written.offset;
       const commandsOf = (one: string) =>
-        fileCommands({ path, text, texts: [{ ...written, text: one }] }, () => true);
+        fileCommands({ path, text, texts: [{ ...written, text: one, offsetOf }] }, () => true);
       return run === undefined ? [] : changedCommands(commandsOf(written.text), commandsOf(run));
     });
   });
 }
 
 /** Reads the index (above) once every file that may hold commands is read. */
-async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIndex> {
-  const { context } = reading;
+async function readIndex(files: CommandIndexReading): Promise<ProjectCommandIndex> {
+  const { context } = files;
+  const hosts = new HostFiles(files.ciCallers, context.project);
+  const reading = { ...files, hosts };
   const paths = [...context.project].filter(holdsCommands);
   const pending = paths.filter((path) => isPending(path, context));
   if (pending.length > 0) {
@@ -250,7 +208,8 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
         names.set(path, own);
       }
       const texts = textsOf(path, text, reading);
-      const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
+      const read = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
+      const own = isProgramFile(path) ? read.filter(writesItsCallee) : read;
       appendAll(commands, own);
       appendAll(runFiles, textRunFiles(path, texts, wordFolders(own)));
     });
@@ -261,7 +220,7 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
   }
   const setsMakeFlags = memoizedByPath((path) => namesMakeFlags(path, context));
   const calls = new ScriptCallIndex(commands, names);
-  return { commands, calls, manifests, isBunRun, setsMakeFlags, runFiles };
+  return { commands, calls, manifests, isBunRun, setsMakeFlags, runFiles, hosts };
 }
 
 /** The project files a shell script sources, as far as their paths are plain. */

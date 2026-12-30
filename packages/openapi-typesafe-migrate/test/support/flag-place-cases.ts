@@ -305,9 +305,10 @@ const STEP_CASES: readonly CallGraphCase[] = [
       "gen.sh": '#!/bin/bash\nnpx openapi-typescript a.yaml "$1" -o a.ts\n',
       "README.md": "Run `bash gen.sh -it` for read-only types.\n",
     },
-    kept: ["gen.sh"],
+    // A document runs nothing: it keeps no name, and its reader gets the step.
+    kept: [],
     callers: ["README.md:1"],
-    fixedIn: 1,
+    fixedIn: 3,
   },
 ];
 

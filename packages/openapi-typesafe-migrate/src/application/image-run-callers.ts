@@ -1,3 +1,4 @@
+import { folderOf } from "../domain/command-folders.js";
 import { composeGeneratorRunNames } from "../domain/compose-image-arguments.js";
 import {
   type ContainerRun,
@@ -40,11 +41,7 @@ export interface ImageRunReading {
   readonly commandIndex: () => Promise<ProjectCommandIndex>;
 }
 
-const PATH_SEPARATOR = "/";
 const EXTENDS_RE = /\bextends\b/;
-
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 async function textOf(path: string, files: ProjectFiles): Promise<string | undefined> {
   const read = await files.read(path);
@@ -160,11 +157,10 @@ function generatorRun(command: ProjectCommand, names: ReadonlySet<string>) {
 }
 
 /** The step of a run of a generator image: none where it passes known words and no old flag. */
-function runStep(command: ProjectCommand, { passed }: ContainerRun): ManualStep[] {
+function runStep({ location }: ProjectCommand, { passed }: ContainerRun): ManualStep[] {
   if (passed.kind === "closed" && passed.items.length === 0) {
     return [];
   }
-  const location = `${command.path}:${command.line}`;
   const edge = passed.kind === "open" ? passed.edge : undefined;
   return [{ kind: "caller-arguments", location, flags: passed.items, edge, isImageRun: true }];
 }

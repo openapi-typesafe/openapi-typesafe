@@ -10,6 +10,7 @@ import {
   turboDependencies,
   type WorkspaceScript,
 } from "../domain/ci-step-files.js";
+import { folderOf } from "../domain/command-folders.js";
 import { MakefileRecipes } from "../domain/make-step-recipes.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
@@ -138,10 +139,6 @@ const isNamed = (path: string, names: readonly string[]): boolean =>
 const pathIn = (folder: string, name: string): string =>
   folder === "" ? name : `${folder}${PATH_SEPARATOR}${name}`;
 
-/** The folder of a project path, `""` for the root. */
-const folderOfPath = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
-
 /** The Makefile make reads in a folder: the first of its names there, read or unknown. */
 function makefileOf(folder: string, context: ReadContext): MakefileRead {
   const path = MAKEFILE_NAMES.map((name) => pathIn(folder, name)).find((one) =>
@@ -264,7 +261,7 @@ function workspacePackages(workspace: Workspace, name: string): WorkspaceScript[
       return undefined;
     }
     if (scripts.scripts.own.has(name)) {
-      found.push({ folder: folderOfPath(path), name: workspace.names(path), scripts });
+      found.push({ folder: folderOf(path), name: workspace.names(path), scripts });
     }
   }
   return found;

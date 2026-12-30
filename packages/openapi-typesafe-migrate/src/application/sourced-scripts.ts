@@ -24,7 +24,11 @@ import { baseName, isShellScriptPath, MANIFEST_FILE } from "./project-file-names
 /** The folder a CI command runs in: the project's root. */
 const PROJECT_ROOT = "";
 
-import { projectCallerGraphs, type RunCallerFiles } from "./project-caller-graph.js";
+import {
+  type ProjectCallerGraphs,
+  projectCallerGraphs,
+  type RunCallerFiles,
+} from "./project-caller-graph.js";
 import { type SegmentIndex, segmentIndex } from "./segment-index.js";
 import {
   type SourcingGraph,
@@ -84,6 +88,8 @@ export interface ProjectSourcedScripts {
     at: number,
     text: string,
   ) => ScriptCallerGraph | undefined;
+  /** The callees whose words reach a renamed generator (project-caller-graph.ts); none without. */
+  readonly calleesOf?: ProjectCallerGraphs["calleesOf"];
   /** Whether callers pass a script words that set names of its make call; none without. */
   readonly passesMakeNames?: PassesMakeNames;
 }
@@ -230,7 +236,7 @@ export async function planSourcedScripts(
     namingSourcers: namingSourcersOf(levels.sourcers, ciFiles, context.texts),
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
-    scriptGraphOf: callerGraphs.ofScript,
+    ...{ scriptGraphOf: callerGraphs.ofScript, calleesOf: callerGraphs.calleesOf },
     ...{ justSourceOf: callerGraphs.justSourceOf, recipeGraphOf: callerGraphs.ofRecipe },
     passesMakeNames,
   };

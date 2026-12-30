@@ -13,6 +13,7 @@ import {
   unprovenSummary,
 } from "./caller-summary.js";
 import type { BodyKey, GraphCall, GraphSource } from "./graph-calls.js";
+import { ReachedBodies, type ReachedBody } from "./reached-bodies.js";
 import type { FilledForward } from "./slot-filling.js";
 
 /**
@@ -71,6 +72,7 @@ export class CallerPass {
   private readonly states = new Map<string, { body: BodyKey; asked: AskedSlot }>();
   private readonly summaries = new Map<string, ReachSummary>();
   private readonly listed = new Set<string>();
+  private readonly reached = new ReachedBodies();
 
   constructor(source: GraphSource) {
     this.source = source;
@@ -80,9 +82,17 @@ export class CallerPass {
   reach(body: BodyKey, slots: readonly AskedSlot[]): CallerReach {
     const states = slots.map((asked) => this.stateKey(body, asked));
     const starts = states.map(({ key }) => key);
+    for (const key of starts) {
+      this.reached.ask(key);
+    }
     const summary = this.summaryOf(states);
     const entry = starts.map((key) => this.factsOf(key).entry).find((one) => one !== undefined);
     return { summary, entry, ...this.unlisted(starts) };
+  }
+
+  /** The bodies whose words reach a generator of a body that `isStart` accepts. */
+  reachedFrom(isStart: (body: BodyKey) => boolean): ReachedBody[] {
+    return this.reached.reachedFrom(isStart);
   }
 
   /** The joined summary of the states, not proven where one of them is widened. */
@@ -117,7 +127,8 @@ export class CallerPass {
     if (known !== undefined) {
       return known;
     }
-    const { body, asked } = this.states.get(key) as { body: BodyKey; asked: AskedSlot };
+    const state = this.states.get(key) as { body: BodyKey; asked: AskedSlot };
+    const { body, asked } = state;
     const calls = this.source.callsInto(body);
     const read = calls.map((call) => this.callFacts(call, asked));
     const facts: StateFacts = {
@@ -130,6 +141,8 @@ export class CallerPass {
       successors: read.flatMap((one) => one.successors),
     };
     this.facts.set(key, facts);
+    const callers = facts.successors.map((successor) => successor.key);
+    this.reached.meet(key, state, calls, callers);
     return facts;
   }
 

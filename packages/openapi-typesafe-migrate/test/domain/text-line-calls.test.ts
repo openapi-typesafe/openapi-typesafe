@@ -9,7 +9,7 @@ import { ownParameters } from "../../src/domain/shell-policy/positional-sets.js"
 
 const SCRIPT: LineTarget = { kind: "segment", segment: "gen.sh" };
 const FUNCTION: LineTarget = { kind: "name", name: "f" };
-const READING = { path: "ci.yml", hasWordLists: true };
+const READING = { path: "ci.yml", hasWordLists: true, isShown: false };
 
 /** The location, written words and edge of each call of the target in `text`. */
 function callsIn(text: string, target = SCRIPT, reading = READING) {
@@ -46,7 +46,7 @@ describe("textLineCalls", () => {
   });
 
   it("textLineCalls reads a manifest's list as data, not as a run it did not read", () => {
-    const reading = { path: "package.json", hasWordLists: false };
+    const reading = { path: "package.json", hasWordLists: false, isShown: false };
 
     expect(callsIn('  "files": ["gen.sh"],\n', SCRIPT, reading)).toEqual([
       { location: "package.json:1", words: [], edge: undefined },
@@ -89,7 +89,11 @@ describe("textLineCalls", () => {
 describe("withAssignedFlags", () => {
   it("withAssignedFlags names the old flags an assignment in the file gives a variable word", () => {
     const text = "ARGS := -it\ngen:\n\tbash gen.sh $(ARGS)\n";
-    const [call] = textLineCalls(text, SCRIPT, { path: "Makefile", hasWordLists: true });
+    const [call] = textLineCalls(text, SCRIPT, {
+      path: "Makefile",
+      hasWordLists: true,
+      isShown: false,
+    });
 
     expect(call === undefined ? undefined : withAssignedFlags(call, text).passed).toEqual({
       kind: "closed",

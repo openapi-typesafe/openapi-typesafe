@@ -18,16 +18,19 @@ import type { ScriptCallerGraph, SourceSite } from "../domain/shell-policy/shell
 import { sourcedNames } from "../domain/shell-policy/sourced-names.js";
 import { lineLocator } from "../domain/text-lines.js";
 import { documentCode, isDocumentFile } from "./document-code.js";
+import { HostFiles } from "./host-files.js";
 import { JustGraphCalls } from "./just-graph-calls.js";
 import { ManifestGraphCalls, manifestEdge } from "./manifest-graph-calls.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import {
   commentMarkOf,
   HASH_COMMENT,
+  holdsCommandLines,
   holdsRecipes,
   isShellScriptPath,
   MANIFEST_FILE,
 } from "./project-file-names.js";
+import { calleesIn, type IsRenamed, noCallees, type ReachedCallees } from "./reached-callees.js";
 import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js";
 import { readingFile } from "./tool-bugs.js";
 
@@ -66,6 +69,8 @@ interface CallFiles {
   readonly manifests: ManifestGraphCalls;
   readonly justfiles: JustGraphCalls;
   readonly callsOf: (path: string) => ShellCalls | undefined;
+  /** The files of other languages, with the calls in their shell texts. */
+  readonly hosts: HostFiles;
 }
 
 /** The line of a call, from its `path:line` location. */
@@ -98,19 +103,23 @@ function codeOfLines(text: string): (line: number) => readonly string[] {
   return (line) => code[line - 1] ?? [];
 }
 
-/** The calls of the target in one file: its commands, then its other lines (above). */
+/** The calls of the target in one file: its commands and shell texts, then its other lines. */
 function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCall[] {
   const text = files.texts.get(file) ?? "";
-  const commands = shellCalls(file, target, files);
+  const hosted = files.hosts.callsIn(file, text).callsOf(target);
+  const commands = [...shellCalls(file, target, files), ...hosted];
   const reading = {
     path: file,
     hasWordLists: !isManifest(file),
     readLines: new Set(commands.map(lineOfCall)),
     codeOfLine: isDocumentFile(file) ? codeOfLines(text) : undefined,
+    isShown: files.callsOf(file) === undefined && !holdsCommandLines(file),
     commentMark: files.callsOf(file) !== undefined ? HASH_COMMENT : commentMarkOf(file),
   };
   const lines = readingFile(file, () => textLineCalls(text, target, reading));
-  return [...commands, ...lines].map((call) => withAssignedFlags(call, text));
+  return [...commands, ...lines].map((call) =>
+    call.isShown === true ? call : withAssignedFlags(call, text),
+  );
 }
 
 /** The calls that run the script at `path`: of other files, and its own of itself. */
@@ -165,7 +174,8 @@ function shellCallsOf({ texts, isShellText, siteOf }: ShellTexts) {
             const locate = (offset: number) => `${path}:${lineOf(offset)}`;
             const found = findInvocations(text);
             const sourced = sourcedNames(found.invocations, () => siteOf(path));
-            const reading = { path, locate, sourced, isEditable: true, isWholeFile: true };
+            const place = { path, locate, offsetOf: (offset: number) => offset };
+            const reading = { ...place, sourced, isEditable: true, isWholeFile: true };
             return new ShellCalls(found, reading);
           });
     known.set(path, calls);
@@ -204,14 +214,17 @@ export interface ProjectCallerGraphs {
   readonly justSourceOf: (path: string) => JustSource | undefined;
   /** For a shell run of a justfile's recipe, given where it starts and its text. */
   readonly ofRecipe: (path: string, at: number, text: string) => ScriptCallerGraph | undefined;
+  /** What the texts migrated so far asked: the callees whose words reach a renamed generator. */
+  readonly calleesOf: (isRenamed: IsRenamed) => ReachedCallees;
 }
 
-const NO_GRAPHS: ProjectCallerGraphs = {
+const noGraphs = (project: ReadonlySet<string>): ProjectCallerGraphs => ({
   ofFile: () => undefined,
   ofScript: () => undefined,
   ofRecipe: () => undefined,
+  calleesOf: () => noCallees(project),
   justSourceOf: () => undefined,
-};
+});
 
 /** Whether a manifest or a justfile, as read, names the generator, which its scripts may run. */
 const namesGenerator = (path: string, texts: ReadonlyMap<string, string>): boolean =>
@@ -270,7 +283,7 @@ export async function projectCallerGraphs(
   await files.read([...project].filter((path) => isManifest(path) || holdsRecipes(path)));
   const readers = new Set(scripts.filter((path) => readsCallers(texts.get(path) ?? "")));
   if (readers.size === 0 && ![...project].some((path) => namesGenerator(path, texts))) {
-    return NO_GRAPHS;
+    return noGraphs(project);
   }
   const commands = await files.commandIndex?.();
   // The commands give every call of a manifest's script or a recipe; only a word that a call
@@ -283,7 +296,9 @@ export async function projectCallerGraphs(
   const read = frontEnds({ texts, project, commands, isShellText, siteOf });
   const { manifests, justfiles, callsOf, fileCallsOf } = read;
   const index = segmentIndex([...project], texts);
-  const graph = new CallerGraph(shellGraphSource(callsOf, outerCalls({ ...read, index, texts })));
+  const hosts = commands?.hosts ?? new HostFiles(undefined, project);
+  const outer = outerCalls({ ...read, index, texts, hosts });
+  const graph = new CallerGraph(shellGraphSource(callsOf, outer));
   const withCalls = (calls: ShellCalls | undefined) => calls && { graph, calls };
   return {
     ofFile: (path) => withCalls(readers.has(path) ? fileCallsOf(path) : undefined),
@@ -293,5 +308,6 @@ export async function projectCallerGraphs(
       ),
     justSourceOf: (path) => justfiles.sourceOf(path),
     ofRecipe: (path, at, text) => withCalls(justfiles.runCalls(path, at, text)),
+    calleesOf: calleesIn(graph, { ...read, texts }, commands, hosts),
   };
 }

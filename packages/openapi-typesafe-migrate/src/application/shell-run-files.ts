@@ -1,3 +1,4 @@
+import { folderOf } from "../domain/command-folders.js";
 import { globMatcher } from "../domain/glob-paths.js";
 import type { ProjectCommand } from "../domain/project-commands.js";
 import { projectPathFrom } from "../domain/relative-references.js";
@@ -44,9 +45,6 @@ const GLOB_RE = /[*?[]/;
 
 /** A command's use of files, by the line it is on. */
 type LineUse = { readonly command: ProjectCommand; readonly use: ShellFileUse };
-
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 /** A word as a command writes it, and the folders it may be relative to. */
 type WrittenPlace = Pick<TextRunFile, "path" | "folder" | "written"> & {

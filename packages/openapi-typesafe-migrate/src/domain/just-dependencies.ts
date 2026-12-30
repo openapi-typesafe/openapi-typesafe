@@ -15,6 +15,8 @@ export interface JustDependency {
 }
 
 const OPEN_PAREN = "(";
+/** A group that its line leaves open: no call that the tool has read. */
+const OPEN_GROUP_RE = /^\(.*[^)]$/s;
 /** What separates the recipes before the body from those after it. */
 const AFTER_BODY = "&&";
 /** An operator of just between two operands of one expression. */
@@ -42,7 +44,7 @@ function argumentWords(text: string, words: readonly ParameterWord[]): Parameter
 /** The dependency that a word after the colon names, if it names one. */
 function dependencyAt(text: string, word: ParameterWord): JustDependency[] {
   const written = text.slice(word.start, word.end);
-  if (written === AFTER_BODY) {
+  if (written === AFTER_BODY || OPEN_GROUP_RE.test(written)) {
     return [];
   }
   if (!written.startsWith(OPEN_PAREN)) {

@@ -4,6 +4,7 @@ import { callFlagSteps } from "./call-flag-accounting.js";
 import { type IsKeptPlace, keptPlaces, withEarnedKeptAt } from "./kept-places.js";
 import { type AccountedFile, accountingSteps } from "./mention-accounting.js";
 import type { DocumentReaders } from "./ports.js";
+import type { IsRenamed, ReachedCallees } from "./reached-callees.js";
 import { type CoversLine, stepCoverage } from "./step-coverage.js";
 
 /**
@@ -58,10 +59,29 @@ export const withAccountedText = (file: UnaccountedFile): UnaccountedFile => {
   return isKept ? file : { ...file, accounted: { ...accounted, text: "" } };
 };
 
+const SCRIPT_KEY_PREFIX = "scripts.";
+
+/** Whether the plan renamed a generator in a file, or in one script of a manifest. */
+function renamedIn(files: readonly UnaccountedFile[]): IsRenamed {
+  const places = new Map(
+    files.map(({ report: { path, changes } }) => [
+      path,
+      new Set(changes.flatMap((one) => (one.kind === "command-renamed" ? [one.location] : []))),
+    ]),
+  );
+  return (path, script) => {
+    const renamed = places.get(path);
+    return script === undefined
+      ? (renamed?.size ?? 0) > 0
+      : renamed?.has(`${SCRIPT_KEY_PREFIX}${script}`) === true;
+  };
+}
+
 /** Which lines the planned files' steps cover, and the steps of calls with old flags. */
 export function projectAccounting(
   files: readonly UnaccountedFile[],
   readers: DocumentReaders,
+  calleesOf: (isRenamed: IsRenamed) => ReachedCallees,
 ): ProjectAccounting {
   const stepped = files.map(({ report, accounted }) => ({
     path: report.path,
@@ -74,10 +94,9 @@ export function projectAccounting(
     text: accounted.text,
     changes: report.changes,
     shellKind: accounted.shellKind,
-    isRead: accounted.isRead,
   }));
   const isKept = keptPlaces(files.map(({ report, accounted }) => ({ ...report, ...accounted })));
-  return { covers, callSteps: callFlagSteps(scanned, covers, readers), isKept };
+  return { covers, callSteps: callFlagSteps(scanned, covers, calleesOf(renamedIn(files))), isKept };
 }
 
 /**

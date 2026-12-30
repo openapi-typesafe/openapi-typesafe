@@ -3478,6 +3478,49 @@ words come through an open word (`${1+"$@"}`) or a forward with a word after it 
 The name was kept there before too. The random projects hold no package.json script and no just recipe; those
 rest on the acceptance cases and the real repositories. Branch coverage is 91.3%.
 
+#### Call graph, stage 3: callers in files of other languages
+
+Design: docs/architecture/migrate-call-graph.md, "Stage 3 as designed" and "Stage 3 as built".
+
+*Context.* A CI step, a task table or a program could pass an old flag to a script whose generator was
+renamed, with no step. The command index read only CI, Compose and Task files, and the check at the
+exit skipped every file that some reader had read.
+
+*Decision.*
+
+- One reader turns YAML, JSON, TOML and program files into shell texts, and the command index and the
+  graph read the same texts. One decoder reads string literals.
+- A text is run or shown. Only a run text keeps a name; a shown one gets a step.
+- The check at the exit skips no file that may run its text, read by another reader or not. It takes
+  the bodies from the graph.
+- A call with an old flag is settled only by a record: a reader saw this call, at its place in the
+  file, reach the body with that flag, or it is proven to run something else. Without a record it gets
+  a step ("The answer record").
+- One rule stands for all commands whose program is not known: an old flag after the name of a
+  body is a step. Held commands and rare just forms are not modelled.
+- Workflow inputs and Taskfile variables get no slots: a generator that reads one keeps its step, and
+  no real repository passes an old flag there.
+
+*Cost.* +2,200 / -438 lines against an estimate of +1,560 / -420 with a part that was not built. Leaving
+out forms of a command would have kept silent mixed runs, the worst defect.
+
+The answer record, added after the review, took +650 net lines more.
+
+*Found by the gate.* The tool ended a just header at the line break, so a flag or a dependency on
+the next line was lost. A first fix for one form made another one silent; the rule of just about where
+a line ends is now one function.
+
+*Found by the review.* The check first took "the index read this line" for an answer. So a call in
+another folder, a flag under a condition, a command in a container and a second call on the same line
+were silent. The record replaces that rule. It is kept by the span of the command, since a record by line
+let one call answer for another. The alternative, a longer list of exceptions to the old rule, would
+have left every form that nobody listed silent. A call whose folder has no such script is open for the
+same reason: the folder was guessed wrong, and no list of the ways to change one is complete.
+
+*Gate.* 696 real repositories against stage 2: no lost rename and one new step, a needless one.
+Growth is linear for thirteen new shapes. Branch coverage is 91.5%. The silent forms that are left are
+listed in "Left after stage 3".
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

@@ -1,6 +1,7 @@
 import type { OpenEdge } from "../closed-set.js";
 import type { PositionalSlot } from "../shell-lexer/parameter-forms.js";
 import type { PassedFlags } from "../shell-policy/caller-arguments.js";
+import type { Span } from "../source/span.js";
 import type { ArgPiece, Slot } from "./caller-slots.js";
 
 /**
@@ -50,6 +51,8 @@ export interface GraphCall {
   readonly at: number;
   /** `path:line` of the call, which its step names. */
   readonly location: string;
+  /** Where its command stands in the file, as far as that is known (call-places.ts). */
+  readonly span?: Span | undefined;
   readonly pieces: readonly ArgPiece[];
   /** What it gives the names its callee reads, where the callee reads any. */
   readonly names?: NamedPieces | undefined;
@@ -62,6 +65,8 @@ export interface GraphCall {
    * in a caller that reads its parameters only here.
    */
   readonly isSure: boolean;
+  /** Whether the file only shows the call: the words it writes are no words the body gets. */
+  readonly isShown?: boolean | undefined;
   /** Whether the tool may rename the call's written words with the generator's name. */
   readonly isEditable: boolean;
 }

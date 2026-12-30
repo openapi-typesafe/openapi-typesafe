@@ -9,7 +9,7 @@ import { migratedMakefile } from "../support/gnu-make.js";
  */
 
 /** The last stage of the call graph that is built. */
-const BUILT_STAGE = 2;
+const BUILT_STAGE = 3;
 const OLD_NAME = "openapi-typescript";
 const CALLER_STEP = "caller-arguments";
 

@@ -24,17 +24,17 @@ async function callerSteps(files: Readonly<Record<string, string>>) {
 
 describe("callFlagSteps through migrateProject", () => {
   it("callFlagSteps gives the old flag that pnpm passes to a renamed script", async () => {
-    const steps = await callerSteps({ Jenkinsfile: "sh 'pnpm gen -it'\n" });
+    const steps = await callerSteps({ Procfile: "gen: pnpm gen -it\n" });
 
-    expect(steps).toEqual([{ kind: CALLER, location: "Jenkinsfile:1", flags: ["-it"] }]);
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["-it"] }]);
   });
 
   it("callFlagSteps gives the old flag of a word with a value, and no other word", async () => {
     const steps = await callerSteps({
-      Jenkinsfile: "sh 'npm run gen -- --redoc=r.yaml --enum -o y.ts'\n",
+      Procfile: "gen: npm run gen -- --redoc=r.yaml --enum -o y.ts\n",
     });
 
-    expect(steps).toEqual([{ kind: CALLER, location: "Jenkinsfile:1", flags: ["--redoc"] }]);
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["--redoc"] }]);
   });
 
   // The callers of a script file are read before this net: the name is kept with the flags.
@@ -55,6 +55,20 @@ describe("callFlagSteps through migrateProject", () => {
     ]);
   });
 
+  it("callFlagSteps gives one step for a list that starts on another line than its call", async () => {
+    const steps = await callerSteps({ "run.ts": 'start(root,\n  ["pnpm", "gen", "-it"]);\n' });
+
+    expect(steps).toEqual([{ kind: CALLER, location: "run.ts:2", flags: ["-it"] }]);
+  });
+
+  it("callFlagSteps finds a call after a bracket that nothing closes", async () => {
+    const text = `x=(a\n${"echo\n".repeat(60)}pnpm gen -it\n`;
+
+    const steps = await callerSteps({ Procfile: text });
+
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:62", flags: ["-it"] }]);
+  });
+
   it("callFlagSteps gives no step for a script file that passes no positional word", async () => {
     const steps = await callerSteps({
       "gen.sh": "npx openapi-typescript a.yaml\n",
@@ -67,22 +81,30 @@ describe("callFlagSteps through migrateProject", () => {
   it("callFlagSteps finds the rule of a renamed recipe line after another line", async () => {
     const makefile = "F = --enum\ngen:\n\techo start\n\tnpx openapi-typescript a.yaml $(F)\n";
 
-    const steps = await callerSteps({ Makefile: makefile, Jenkinsfile: "sh 'make gen F=-it'\n" });
+    const steps = await callerSteps({ Makefile: makefile, Procfile: "gen: make gen F=-it\n" });
 
-    expect(steps).toEqual([{ kind: CALLER, location: "Jenkinsfile:1", flags: ["-it"] }]);
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["-it"] }]);
   });
 
   it("callFlagSteps gives no step for a target whose renamed line reads no variable", async () => {
     const makefile = "gen:\n\tnpx openapi-typescript a.yaml --enum\n";
 
-    const steps = await callerSteps({ Makefile: makefile, Jenkinsfile: "sh 'make gen F=-it'\n" });
+    const steps = await callerSteps({ Makefile: makefile, Procfile: "gen: make gen F=-it\n" });
 
     expect(steps).toEqual([]);
   });
 
   it("callFlagSteps reads no call in a file that never runs its text", async () => {
-    const steps = await callerSteps({ "docs/guide.rst": "Run ``npm run gen -- -it``.\n" });
+    const steps = await callerSteps({ "a.test.ts.snap": "npm run gen -- -it\n" });
 
     expect(steps).toEqual([]);
+  });
+
+  it("callFlagSteps reads the code of a document, and none of its prose", async () => {
+    const text = "Run ``npm run gen -- -it``.\nOr npm run gen -- -ap as you like.\n";
+
+    const steps = await callerSteps({ "docs/guide.rst": text });
+
+    expect(steps).toEqual([{ kind: CALLER, location: "docs/guide.rst:1", flags: ["-it"] }]);
   });
 });

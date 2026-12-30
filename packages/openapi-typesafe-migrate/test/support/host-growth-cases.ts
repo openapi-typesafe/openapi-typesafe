@@ -1,0 +1,72 @@
+import type { GrowthCase } from "./growth-cases.js";
+import { stepsOf } from "./reader-growth-cases.js";
+
+/**
+ * The growth shapes of the files of other languages (docs/architecture/migrate-call-graph.md,
+ * "One reading of a host file"): many calls in one file, many files that call one script, and
+ * programs of brackets, quotes and holes that nothing closes.
+ */
+
+const HOLE = "$" + "{";
+
+const PROJECT = {
+  "package.json": JSON.stringify({
+    devDependencies: { "openapi-typescript": "^7" },
+    scripts: { gen: "openapi-typescript a.yaml" },
+  }),
+  "gen.sh": 'npx openapi-typescript a.yaml "$@"\n',
+};
+
+const numbered = (size: number, one: (index: number) => string): string =>
+  Array.from({ length: size }, (_, index) => one(index)).join("");
+
+/** The steps of the project with one file that the code reader reads. */
+const withTasks = (tasks: string) => stepsOf({ ...PROJECT, ".vscode/tasks.json": tasks });
+
+export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "a task list of N calls of a script and a package script": {
+    base: 100,
+    run: (size) =>
+      withTasks(
+        `{"tasks":[${numbered(size, () => '{"command":"bash gen.sh -it"},{"command":"npm run gen"},\n')}]}`,
+      ),
+  },
+  "N task lists that call one script": {
+    base: 50,
+    run: (size) =>
+      stepsOf({
+        ...PROJECT,
+        ...Object.fromEntries(
+          Array.from({ length: size }, (_, index) => [
+            `p${index}/.vscode/tasks.json`,
+            '{"tasks":[{"command":"bash","args":["gen.sh","-it"]}]}\n',
+          ]),
+        ),
+      }),
+  },
+  "a file of N nested lists around a call": {
+    base: 1000,
+    run: (size) => withTasks(`${"[".repeat(size)}"bash gen.sh"${"]".repeat(size)}`),
+  },
+  "a file of N nested named objects around a call": {
+    base: 1000,
+    run: (size) => withTasks(`${'{"a":'.repeat(size)}"bash gen.sh"`),
+  },
+  "a line of N strings with holes that nothing closes": {
+    base: 1000,
+    run: (size) => withTasks(`"bash gen.sh"\n${`"${HOLE}" `.repeat(size)}`),
+  },
+  "a line of N escaped quotes after an open one": {
+    base: 5000,
+    run: (size) => withTasks(`"bash gen.sh"\n"${'\\"'.repeat(size)}`),
+  },
+  "N openings of a comment after a name that nothing closes": {
+    base: 5000,
+    run: (size) =>
+      stepsOf({ ...PROJECT, "a.mjs": `execSync("bash gen.sh");\n${"a/* ".repeat(size)}` }),
+  },
+  "N backquotes and tripled quotes that nothing closes": {
+    base: 1000,
+    run: (size) => withTasks(`"bash gen.sh"\n\`${"\"\"\"\n'''x".repeat(size)}`),
+  },
+};

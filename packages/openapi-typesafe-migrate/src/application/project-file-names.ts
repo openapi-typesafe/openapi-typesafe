@@ -214,3 +214,14 @@ export const isDotenvPath = (path: string): boolean =>
 /** Whether a path names a Makefile: `Makefile`, `makefile`, `GNUmakefile` or a `.mk` file. */
 export const isMakefilePath = (path: string): boolean =>
   MAKEFILE_NAMES.has(baseName(path)) || extensionOf(path) === MAKEFILE_EXTENSION;
+
+/**
+ * Whether the lines of a file, beside a shell file's, are commands: the recipes and instructions
+ * of a justfile, a Makefile or a Dockerfile, and the scripts of a manifest. The lines of any
+ * other file only show the commands that no reader of the file takes for a run.
+ */
+export const holdsCommandLines = (path: string): boolean =>
+  baseName(path) === MANIFEST_FILE ||
+  holdsRecipes(path) ||
+  isMakefilePath(path) ||
+  isDockerfileName(baseName(path));

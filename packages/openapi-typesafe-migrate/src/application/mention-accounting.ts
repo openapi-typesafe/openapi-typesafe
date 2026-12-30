@@ -1,6 +1,6 @@
 import type { ManualStep } from "../domain/migration-findings.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
-import { lineFinder } from "./command-arrays.js";
+import { lineLocator } from "../domain/text-lines.js";
 import {
   hasCommandPlace,
   hasCommandShape,
@@ -65,8 +65,6 @@ export interface AccountedFile {
   readonly shellKind: ShellTextKind | undefined;
   /** Whether a shell runs the file or a part of it (shell-run-files.ts). */
   readonly isRun: boolean;
-  /** Whether a reader of the migration read the file (a kind of file-migrations.ts). */
-  readonly isRead: boolean;
   /** Whether an API description of the project reaches the file by `$ref`. */
   readonly isApiPart: boolean;
   /** Whether the project's CI configs make the file one of theirs (yaml-reach.ts). */
@@ -217,7 +215,7 @@ export function fileMentions(
   if (!file.text.includes(GENERATOR_COMMAND) && !file.text.includes(ESCAPE)) {
     return [];
   }
-  const lineAt = lineFinder(file.text);
+  const lineAt = lineLocator(file.text);
   const found = mentionOutcomes(file, readers, lineAt, (line) => !covers(file.path, line));
   return [...found.outcomes].map(([line, outcome]) => ({
     line,

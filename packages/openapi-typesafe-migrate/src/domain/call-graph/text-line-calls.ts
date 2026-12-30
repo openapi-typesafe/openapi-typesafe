@@ -1,9 +1,11 @@
 import { closedSet, type OpenEdge } from "../closed-set.js";
-import { hostLiterals } from "../host-string-literals.js";
+import { lineLiterals } from "../host-code-literals.js";
+import { lineText } from "../host-command-texts.js";
 import { appendAll } from "../list-append.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { ArgPiece } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
 import { UNCHANGED_WORDS } from "./parameter-shifts.js";
 import { namedSegment } from "./shell-bodies.js";
@@ -34,6 +36,8 @@ export interface LineReading {
    * (`["bash", "gen.sh", "-it"]`): a manifest's lists are data, its scripts are whole strings.
    */
   readonly hasWordLists: boolean;
+  /** Whether the file only shows the runs in its lines (`shownCall`). */
+  readonly isShown: boolean;
   /** The lines already read as commands of the text, which this reading skips. */
   readonly readLines?: ReadonlySet<number>;
   /**
@@ -53,7 +57,7 @@ export interface LineReading {
 const NAME_CHARACTER_RE = /[A-Za-z0-9._-]/;
 const NEWLINE = "\n";
 /** What follows the quote that closes a string holding a command, or a key: its end. */
-const HOLDER_END_RE = /^\s*(?:$|[,:;}\])])/;
+const HOLDER_ENDS = ",:;}])";
 const UNREAD_SITE: OpenEdge = "unread-site";
 /** A letter glued to the quote that opens a string of another kind (`f'…'`, `r"…"`). */
 const STRING_PREFIX_RE = /[A-Za-z]/;
@@ -91,6 +95,18 @@ function namingWords(invocation: Invocation, target: LineTarget): number[] {
   return invocation.words.flatMap((word, index) => (isNamed(word.value) ? [index] : []));
 }
 
+/**
+ * Whether what follows the quote that closes a string at `at` ends it. It is read in place: a
+ * slice of the rest of the line for each of its N strings would copy the line N times.
+ */
+function isHolderEnd(line: string, at: number): boolean {
+  let index = at;
+  while (index < line.length && BLANK_RE.test(line[index] as string)) {
+    index += 1;
+  }
+  return index === line.length || HOLDER_ENDS.includes(line[index] as string);
+}
+
 /** The last character before `at` that is no blank, or "". */
 function lastNonBlank(text: string, at: number): string {
   let index = at - 1;
@@ -108,8 +124,7 @@ interface LineText {
   readonly isListElement: boolean;
   /**
    * Whether the words of the command are not all in the text: the line goes on past the quotes
-   * with more of the string (`'bash gen.sh ' + flags`, `'… %s' % flags`, `f'… {flag}'`), or an
-   * escape of the string has no one meaning (`"\x2d"`, host-string-literals.ts).
+   * with more of the string (`'bash gen.sh ' + flags`, `'… %s' % flags`, `f'… {flag}'`).
    */
   readonly isContinued: boolean;
 }
@@ -124,19 +139,18 @@ const textAt = (text: string, start: number) => ({
 
 /**
  * The texts of the string literals of a line, decoded as the host language gives them to a
- * shell (host-string-literals.ts), each with whether it is a list element: the line need not
+ * shell (host-code-literals.ts), each with whether it is a list element: the line need not
  * be a shell command (`local('bash gen.sh -it')`, `execSync("bash gen.sh \"-it\"")`).
  */
 function quotedTexts(line: string): LineText[] {
-  return hostLiterals(line).map((literal): LineText => {
+  return lineLiterals(line).map((literal): LineText => {
+    const { text, offsetOf } = lineText(literal.parts, true);
     // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
     const isPrefixed = STRING_PREFIX_RE.test(line[literal.start - 1] ?? "");
-    const isEnded = literal.isClosed && HOLDER_END_RE.test(line.slice(literal.end));
     return {
-      text: literal.text,
-      offsetOf: (index) => literal.offsets[index] ?? literal.end,
+      ...{ text, offsetOf },
       isListElement: LIST_SEPARATORS.includes(lastNonBlank(line, literal.start) || NEWLINE),
-      isContinued: isPrefixed || !isEnded || literal.isOpen,
+      isContinued: isPrefixed || !isHolderEnd(line, literal.end),
     };
   });
 }
@@ -147,13 +161,19 @@ function runsIn(text: LineText, target: LineTarget, location: string): GraphCall
   return invocations.flatMap((invocation) =>
     namingWords(invocation, target).map((at): GraphCall => {
       const word = invocation.words[at] as ShellWord;
-      const reading = { callerWords: UNCHANGED_WORDS, isEditable: false, words: readOwnForm };
-      const pieces = piecesOf(invocation, at + 1, reading);
+      const run = { ...wordRun(invocation, at, location), at: text.offsetOf(word.start) };
       // Words the line adds past the quotes reach the run unread.
-      const edge = text.isContinued ? UNREAD_SITE : appendedEdge(invocation, at);
-      return { ...ROOT, path: "", at: text.offsetOf(word.start), location, pieces, edge };
+      return text.isContinued ? { ...run, edge: UNREAD_SITE } : run;
     }),
   );
+}
+
+/** The run of what the word at `at` of a command names, with the words after it. */
+export function wordRun(invocation: Invocation, at: number, location: string): GraphCall {
+  const reading = { callerWords: UNCHANGED_WORDS, isEditable: false, words: readOwnForm };
+  const pieces = piecesOf(invocation, at + 1, reading);
+  const edge = appendedEdge(invocation, at);
+  return { ...ROOT, path: "", at: invocation.words[at]?.start ?? 0, location, pieces, edge };
 }
 
 const ROOT = { from: undefined, isSure: false, isEditable: false } as const;
@@ -212,6 +232,23 @@ function documentLineCalls(
   });
 }
 
+/**
+ * A call that a file shows: a caller the body has, whose old flags are no words it gets, so
+ * none keeps a name; the check at the exit of the plan gives their step (call-flag-accounting.ts).
+ * The words that a program does not show may be flags of a run; those of a document are none.
+ */
+function shownCall(call: GraphCall, isDocument: boolean): GraphCall {
+  const isKept = ({ value }: ArgPiece & { kind: "written" }) =>
+    !isDocument && passedFlags([value]).items.length === 0;
+  const pieces = call.pieces.map(
+    (piece): ArgPiece =>
+      piece.kind === "written" && !isKept(piece)
+        ? { kind: "written", value: "", isOneField: true }
+        : piece,
+  );
+  return { ...call, pieces, edge: isDocument ? undefined : call.edge, isShown: true };
+}
+
 /** A `#!` line names the program that runs the file: it is no comment. */
 const SHEBANG = "#!";
 
@@ -242,7 +279,10 @@ export function textLineCalls(text: string, target: LineTarget, reading: LineRea
         : documentLineCalls(lineText, code, target, location);
     appendAll(
       calls,
-      found.map((call) => ({ ...call, path: reading.path, at: start + call.at })),
+      found.map((call) => {
+        const placed = { ...call, path: reading.path, at: start + call.at };
+        return reading.isShown ? shownCall(placed, code !== undefined) : placed;
+      }),
     );
   }
   return calls;

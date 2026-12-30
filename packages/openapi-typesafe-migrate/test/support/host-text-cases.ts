@@ -4,7 +4,7 @@ import type { CallGraphCase } from "./call-graph-cases.js";
  * The acceptance cases of text lines in other languages (docs/architecture/migrate-call-graph.md,
  * "Unmodelled text fails closed") and of the words the second review of stage 1 found the graph
  * did not read as exactly as it could. A string literal of a host language is decoded before the
- * shell reads it (host-string-literals.ts); a comment line runs nothing; a copy of a parameter
+ * shell reads it (host-code-literals.ts); a comment line runs nothing; a copy of a parameter
  * that the graph reads exactly is decided by its callers, as the parameter is.
  */
 
@@ -60,9 +60,10 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
       "gen.sh": GEN,
       "tasks.json": `{"cmd": "bash gen.sh ${QUOTED_FLAG}"}\n`,
     },
-    kept: ["gen.sh"],
+    // `cmd` in a JSON file of no known format is only shown.
+    kept: [],
     callers: ["tasks.json:1"],
-    fixedIn: 1,
+    fixedIn: 3,
   },
   {
     // The sourced function gets `-it` from the decoded string.

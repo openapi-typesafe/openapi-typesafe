@@ -39,6 +39,7 @@ export interface ManifestScript {
   readonly name: string;
   readonly text: string;
   readonly line: number;
+  readonly offsetOf?: ((index: number) => number) | undefined;
 }
 
 const END_OF_OPTIONS = "--";
@@ -104,6 +105,7 @@ export function scriptTextCalls(script: ManifestScript): ShellCalls {
   calls = new ShellCalls(findInvocations(script.text), {
     path,
     locate: () => `${script.manifest}:${script.line}`,
+    offsetOf: script.offsetOf,
     isEditable: true,
     isWholeFile: true,
     body: manifestBody(script.manifest, script.name),
