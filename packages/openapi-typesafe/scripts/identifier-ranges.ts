@@ -2,8 +2,8 @@ import { writeFile } from "node:fs/promises";
 import ts from "typescript-5.4";
 
 /**
- * Write src/domain/ir/newer-identifier-start.ts and newer-identifier-part.ts: the code points that the running Node.js counts
- * as identifier characters (`ID_Start`, `ID_Continue`, and ZWNJ and ZWJ inside a name) and the
+ * Write src/domain/ir/newer-identifier-start.ts and newer-identifier-part.ts: the code points
+ * that the running Node.js counts as identifier characters (`ID_Start`, `ID_Continue`, and ZWNJ and ZWJ inside a name) and the
  * scanner of the lowest supported TypeScript (5.4, ADR-006) does not: its tables follow an older
  * Unicode version, and the output must parse with it. Newer TypeScript versions accept more.
  * Run it after a Node.js update, or when the lowest supported TypeScript changes, when

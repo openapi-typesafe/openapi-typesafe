@@ -41,8 +41,8 @@ template literal or key it is written into, and the rest becomes code in the gen
 - Controls: descriptions and other comment text escape `*/`; string literals and quoted keys use
   full escaping (`application/print/literal-text.ts`); line comments of `--enum` turn line breaks
   into spaces; raw type text built from document text is escaped
-  (`domain/ir/raw-text-escapes.ts`); identifiers are built from a safe character set and an
-  empty result fails with `ENUM_NAME_EMPTY`.
+  (`domain/ir/raw-text-escapes.ts`); identifiers are built only from characters that TypeScript
+  accepts in a name, and an empty enum name fails with `ENUM_NAME_EMPTY`.
 - Two inherited injections were found and fixed in this review
   (docs/internal/research/legacy-bugs.md #12 and #13): `--root-types` with a quote in a component name, and `--path-params-as-types` with a
   backslash or `${` in a URL.

@@ -1,6 +1,8 @@
 import { ERROR_CODES, OpenAPITypesafeError } from "../../../domain/errors.js";
+import { isIdentifierText } from "../../../domain/ir/identifier-text.js";
 import type { IrComment, IrEnumDeclaration } from "../../../domain/ir/nodes.js";
 import { withNumberedRepeats } from "../numbered-names.js";
+import { capitalized, uncapitalized, unicodeEnumName } from "./unicode-enum-name.js";
 
 const IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z_$0-9]*$/;
 /** A run of invalid characters and the character after it, which starts the next word. */
@@ -8,12 +10,14 @@ const INVALID_RUN_THEN_CHARACTER_RE = /[^A-Za-z_$0-9]+(.)?/g;
 const INVALID_RUN_RE = /[^A-Za-z_$0-9]+/;
 const INVALID_RUNS_RE = /[^A-Za-z_$0-9]+/g;
 const INVALID_CHARACTER_RE = /[^A-Za-z_$0-9]/;
+const VALID_CHARACTER_RE = /[A-Za-z_$0-9]/;
 const STARTS_WITH_DIGIT_RE = /^[0-9]/;
 /** Invalid character runs with a readable replacement; any other run becomes `_`. */
 const SPECIAL_CHARACTERS: ReadonlyMap<string, string> = new Map([["+", "Plus"]]);
 const NUMBER_PREFIX = "Value";
 const NEGATIVE_PREFIX = "ValueMinus";
 
+/** The name is empty; any other name gives an enum name. */
 export class EmptyEnumNameError extends OpenAPITypesafeError {
   constructor(name: string) {
     super({
@@ -45,14 +49,12 @@ export class EnumNaming {
 
   /** `my-status` → `MyStatus`. */
   enumName(name: string): string {
-    const sanitized = this.sanitize(name);
-    return `${firstCharacter(sanitized, name).toUpperCase()}${sanitized.substring(1)}`;
+    return capitalized(this.sanitize(name));
   }
 
   /** `MyStatusValues` → `myStatusValues`. */
   arrayName(name: string): string {
-    const sanitized = this.sanitize(name);
-    return `${firstCharacter(sanitized, name).toLowerCase()}${sanitized.substring(1)}`;
+    return uncapitalized(this.sanitize(name));
   }
 
   /** A member name: a valid identifier, a rewritten one, or a quoted name. */
@@ -75,6 +77,12 @@ export class EnumNaming {
   }
 
   private sanitize(name: string): string {
+    if (name === "") {
+      throw new EmptyEnumNameError(name);
+    }
+    if (!VALID_CHARACTER_RE.test(name)) {
+      return this.nameWithoutAsciiCharacters(name);
+    }
     const sanitized = name.replace(INVALID_RUN_THEN_CHARACTER_RE, (run) => {
       const next = run.charAt(run.length - 1);
       return this.isInvalid(next) ? "" : next.toUpperCase();
@@ -86,6 +94,19 @@ export class EnumNaming {
     return STARTS_WITH_DIGIT_RE.test(sanitized) ? `${NUMBER_PREFIX}${sanitized}` : sanitized;
   }
 
+  /**
+   * The original failed for such a name, but after a check that found an invalid character it gave
+   * the last character (`状態` → `態`). Where that is an identifier it stays: code imports it.
+   */
+  private nameWithoutAsciiCharacters(name: string): string {
+    const isLastCharacterKept = this.isNextCheckSkipped;
+    this.isNextCheckSkipped = false;
+    const last = name.charAt(name.length - 1).toUpperCase();
+    return isLastCharacterKept && isIdentifierText(last)
+      ? last
+      : unicodeEnumName(name, NUMBER_PREFIX);
+  }
+
   private isInvalid(character: string): boolean {
     if (this.isNextCheckSkipped) {
       this.isNextCheckSkipped = false;
@@ -94,14 +115,6 @@ export class EnumNaming {
     this.isNextCheckSkipped = INVALID_CHARACTER_RE.test(character);
     return this.isNextCheckSkipped;
   }
-}
-
-function firstCharacter(sanitized: string, name: string): string {
-  const first = sanitized[0];
-  if (first === undefined) {
-    throw new EmptyEnumNameError(name);
-  }
-  return first;
 }
 
 /**

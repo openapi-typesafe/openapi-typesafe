@@ -40,8 +40,43 @@ describe("EnumNaming", () => {
     expect(naming.enumName("b-")).toBe("B");
   });
 
-  it("enumName without valid characters fails with EmptyEnumNameError", () => {
-    expect(() => new EnumNaming().enumName("-")).toThrow(EmptyEnumNameError);
+  it("enumName of an empty name fails with EmptyEnumNameError", () => {
+    expect(() => new EnumNaming().enumName("")).toThrow(EmptyEnumNameError);
+  });
+
+  it.each([
+    ["/状態", "状態"],
+    ["注文/状態", "注文状態"],
+    ["статус заказа", "СтатусЗаказа"],
+    ["/１号", "Value１号"],
+    ["/🐱", "U1F431"],
+    ["/🐱 🐶", "U1F431_U20_U1F436"],
+    ["/-", "U2D"],
+    ["/", "U2F"],
+    // The upper case (U+A7CB) is newer than TypeScript's tables, so the letter stays.
+    ["/\u{264}", "\u{264}"],
+  ])("enumName(%j), a name without Latin letters, is %s", (name, expected) => {
+    expect(new EnumNaming().enumName(name)).toBe(expected);
+  });
+
+  it("enumName without Latin letters keeps the name the original's state gave it", () => {
+    const naming = new EnumNaming();
+
+    const names = ["a-", "/状態", "/状態", "b-"].map((name) => naming.enumName(name));
+
+    expect(names).toEqual(["A", "態", "状態", "B"]);
+  });
+
+  it("enumName writes the whole name where the original's state gave no identifier", () => {
+    const naming = new EnumNaming();
+
+    const names = ["a-", "/状態🐱"].map((name) => naming.enumName(name));
+
+    expect(names).toEqual(["A", "状態"]);
+  });
+
+  it("arrayName starts a name of another script in lower case", () => {
+    expect(new EnumNaming().arrayName("Статус")).toBe("статус");
   });
 
   it("arrayName lowercases the first character", () => {

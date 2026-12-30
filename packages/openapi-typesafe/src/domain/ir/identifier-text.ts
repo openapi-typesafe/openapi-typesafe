@@ -30,6 +30,11 @@ export function withIdentifierParts(text: string): string {
   return text.replace(INVALID_IDENTIFIER_PART_RE, "_");
 }
 
+/** Whether the text is an identifier as it is. */
+export function isIdentifierText(text: string): boolean {
+  return hasIdentifierStart(text) && withIdentifierParts(text) === text;
+}
+
 /**
  * The names TypeScript does not accept as a type alias name: reserved words, strict mode and
  * module reserved words, and predefined type names (`void`, `string`, …). Checked with the
