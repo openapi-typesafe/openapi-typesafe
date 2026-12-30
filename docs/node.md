@@ -19,7 +19,7 @@ Add `typescript` (`npm i --save-dev typescript`) to type-check the generated fil
 
 The generator does not need the `typescript` package. Only callbacks or helpers that use TypeScript compiler nodes (the legacy forms, see [IR callbacks](#ir-callbacks)) load it: `typescript` 6 or earlier, or `@typescript/typescript6` in a TypeScript 7 project.
 
-The declarations type-check with TypeScript 5.4 to 7 and `skipLibCheck: false`, except for four errors from the schema loader's own declarations; see [Type-checking the declarations](./typescript-7.md#type-checking-the-declarations). They read the compiler-node types from the `typescript` package, so with `skipLibCheck: false` the project needs `typescript` installed (as a TypeScript project has); without it, `tsc` also reports `Cannot find module 'typescript'`.
+The declarations type-check with TypeScript 5.4 to 7 and `skipLibCheck: false`, except for four errors from the schema loader's own declarations; see [Type-checking the declarations](./typescript-7.md#type-checking-the-declarations). They read the compiler-node types from the `typescript` package, and the types of Node.js from `@types/node`, so with `skipLibCheck: false` the project needs both installed.
 
 :::
 
@@ -182,6 +182,20 @@ import openapiTS, { type GeneratorOptions, type SchemaSource } from "openapi-typ
 const generate = (source: SchemaSource, options: GeneratorOptions) => openapiTS(source, options);
 ```
 
+#### Other exported types
+
+- `TransformNodeOptions` is the type of the `options` a callback receives: `path` (where the schema
+  is, as a pointer), `schema` and `ctx`.
+- `GlobalContext` is the type of `options.ctx`: the options of the run, `resolve($ref)` for the object
+  a `$ref` points to, and `injectFooter`, the list of declarations written after the main types, to
+  which a callback may add its own (`FooterEntry`: an IR declaration, or a TypeScript node). Other
+  state you find on the object at run time is internal.
+- `LegacyCallbackOptions` holds the callbacks in their TypeScript-node form, a part of
+  `OpenAPITSOptions`.
+- `AstToStringInput` is what `astToString()` takes, `TypeInput` what the `ts*` helpers take: IR, or
+  TypeScript nodes.
+- `ResolveRefOptions` belongs to the deprecated `resolveRef()`; use `options.ctx.resolve($ref)`.
+
 ### IR callbacks
 
 With `irCallbacks: true`, `transform`, `postTransform` and `transformProperty` work on the generator’s own type nodes (IR) instead of TypeScript compiler nodes, and you don’t need the `typescript` package. The TypeScript-node form (`transform` returning a TypeScript node, `postTransform` and `transformProperty` without `irCallbacks`) still works in 1.x, emits a Node.js `DeprecationWarning` (see [Deprecations](#deprecations)), and is removed in 2.0. The examples below use the IR form.
@@ -230,7 +244,7 @@ const contents = astToString(ast);
 - The node types (`IrType`, `IrPropertySignature`, `IrDeclaration`, …) are exported for reading.
   A minor release may add a node kind, so a `switch` over `kind` needs a `default` branch that
   keeps an unknown node as it is (see [Versioning](./compatibility.md#versioning)).
-- `encoding` on a string literal and `origin` on a raw type are printer details: leave
+- `encoding` on a string literal (`IrStringEncoding`) and `origin` on a raw type are printer details: leave
   `encoding` out (the printer writes JSON text) and never set `origin`.
 
 ### transform / postTransform

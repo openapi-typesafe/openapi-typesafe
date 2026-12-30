@@ -44,8 +44,8 @@ and asks.
    records this.
 4. **R1 follows upstream PR #2878**: the same flag name and Node option (`binaryAsBlob`), so users
    who know the PR find it. Its author is credited in the changeset.
-5. **Beta reports come first.** Before each step, check the inbox of fedorstartup@gmail.com
-   (Gmail connector) for tester replies:
+5. **Beta reports come first.** Before each step, check the inbox of the maintainer for
+   tester replies:
    - "yes" from someone in the group A table of the launch log: give that GitHub login read
      access (`gh api -X PUT repos/openapi-typesafe/openapi-typesafe/collaborators/<login> -f
      permission=pull`) and record it;
