@@ -3538,7 +3538,8 @@ holds the two together. In the 696 real repositories the graph finds all 369 com
 Three rules decide where the edits stop, and each prefers a kept name with a step to a wrong edit:
 
 - a lookup (`which`, `Get-Command`, `shutil.which`) is renamed with a run beside it, and only where its
-  result is just tested. A result that is run may get old flags that no reader sees;
+  result is proven to be just tested. A result that is run may get old flags that no reader sees, so a
+  use that no reader knows counts as a run: each place of the variable's name in the text must be a test;
 - a value of the program is one word only where that is likely by its form. A value that may be several
   words may hold an old flag, and so may a value that is the only word after the generator. A few
   commands with one plain value (`npx openapi-typescript ${spec}`) keep the name for it;

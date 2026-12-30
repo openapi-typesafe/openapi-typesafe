@@ -1,10 +1,11 @@
 import ts from "@typescript/typescript6";
 import { pushTo } from "../../domain/list-append.js";
+import { wordCounts } from "../../domain/word-counts.js";
 
 /**
  * Whether a script uses nothing of the result of a call but whether it is there: the call is a
  * statement (`execSync("which x")` in a `try`), or stands in a condition, itself or by the name
- * of a variable that only conditions read.
+ * of a variable of which each place in the file, a string too, is such a test.
  */
 
 /** The members that give the result itself in another form, or its success. */
@@ -20,13 +21,17 @@ const COMPARISONS: ReadonlySet<ts.SyntaxKind> = new Set([
 ]);
 
 export class TestedResults {
-  /** The names of the file in order, read once: where each stands. */
-  private names: Map<string, ts.Identifier[]> | undefined;
+  /** The names of the file in order: where each stands. */
+  private readonly names: ReadonlyMap<string, ts.Identifier[]>;
+  private readonly assigned: ReadonlySet<string>;
   private readonly known = new Map<string, boolean>();
-  private readonly file: ts.SourceFile;
+  private readonly words: ReadonlyMap<string, number>;
 
   constructor(file: ts.SourceFile) {
-    this.file = file;
+    this.names = namesOf(file);
+    const all = [...this.names.values()].flat();
+    this.assigned = new Set(all.filter(isSet).map(({ text }) => text));
+    this.words = wordCounts(file.text);
   }
 
   /** Whether the file only tests the result of a call (above). */
@@ -38,13 +43,7 @@ export class TestedResults {
 
   /** Whether the file gives a name a value apart from where it is declared. */
   isAssigned(name: string): boolean {
-    this.names ??= namesOf(this.file);
-    return (this.names.get(name) ?? []).some(
-      ({ parent, pos }) =>
-        ts.isBinaryExpression(parent) &&
-        parent.left.pos === pos &&
-        parent.operatorToken.kind === ts.SyntaxKind.EqualsToken,
-    );
+    return this.assigned.has(name);
   }
 
   private isCondition(value: ts.Node): boolean {
@@ -57,8 +56,8 @@ export class TestedResults {
           return SUCCESS_MEMBERS.has(member);
         }
       } else if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
-        return this.isOnlyTested(parent.name);
-      } else if (!this.isWrapper(parent, node)) {
+        return !isExported(parent) && this.isOnlyTested(parent.name);
+      } else if (!this.isWrapper(parent, node) && !isJoint(parent)) {
         return isTest(parent, node);
       }
       node = parent;
@@ -76,17 +75,32 @@ export class TestedResults {
     if (known !== undefined) {
       return known;
     }
-    this.names ??= namesOf(this.file);
     // A name that is read by its own value (`x = x.trim()`) ends here.
     this.known.set(name.text, false);
-    const uses = (this.names.get(name.text) ?? []).filter((one) => one !== name);
+    const places = this.names.get(name.text) ?? [];
+    const uses = places.filter((one) => one !== name);
     const isTested =
       uses.length > 0 &&
+      this.words.get(name.text) === places.length &&
       uses.every((use) => !ts.isVariableDeclaration(use.parent) && this.isCondition(use));
     this.known.set(name.text, isTested);
     return isTested;
   }
 }
+
+/** `a && b`, which a condition tests where one holds it; anywhere else it chooses a value. */
+const isJoint = (node: ts.Node): boolean =>
+  ts.isBinaryExpression(node) &&
+  (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+    node.operatorToken.kind === ts.SyntaxKind.BarBarToken);
+
+const isSet = ({ parent, pos }: ts.Identifier): boolean =>
+  ts.isBinaryExpression(parent) &&
+  parent.left.pos === pos &&
+  parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+
+const isExported = (node: ts.VariableDeclaration): boolean =>
+  (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export) !== 0;
 
 /** Whether `node` is what `parent` tests. */
 function isTest(parent: ts.Node, node: ts.Node): boolean {

@@ -161,6 +161,39 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
         `subprocess.run("npx openapi-typescript a"${' + "b "'.repeat(size)} f"${"{x} ".repeat(size)}", shell=True)\n`,
       ),
   },
+  "a script of N runs by one function": {
+    base: 1000,
+    run: (size) =>
+      withScript(`${'execSync("x");\n'.repeat(size)}execSync("npx openapi-typescript a");\n`),
+  },
+  "a script of N lookups whose names conditions read": {
+    base: 500,
+    run: (size) =>
+      withScript(
+        `${numbered(size, (index) => `const p${index} = execSync("which openapi-typescript");\nif (!p${index}) x();\n`)}execSync("npx openapi-typescript a");\n`,
+      ),
+  },
+  "a Python file of N lookups whose names conditions read": {
+    base: 500,
+    run: (size) =>
+      withPython(
+        `${numbered(size, (index) => `p${index} = shutil.which("openapi-typescript")\nif not p${index}: x()\n`)}subprocess.run(["npx", "openapi-typescript", "a"])\n`,
+      ),
+  },
+  "a Python condition of N joined lookups": {
+    base: 500,
+    run: (size) =>
+      withPython(
+        `if x${' and shutil.which("openapi-typescript")'.repeat(size)}: subprocess.run(["npx", "openapi-typescript", "a"])\n`,
+      ),
+  },
+  "a PowerShell script of N lookups whose names conditions read": {
+    base: 500,
+    run: (size) =>
+      withPowerShell(
+        `${numbered(size, (index) => `$p${index} = gcm openapi-typescript\nif (-not $p${index}) { }\n`)}npx openapi-typescript a\n`,
+      ),
+  },
   "a batch file of N lines": {
     base: 500,
     run: (size) =>

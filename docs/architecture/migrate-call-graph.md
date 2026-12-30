@@ -1375,16 +1375,20 @@ Each reader gives its commands as `HostCommand` (`domain/host-words.ts`), and
   not read. **Nix**: `preX`, `postX`, `xPhase`, `exec`, `command`, `script` and `shellHook`. No real
   `cmd.exe` or `nix` was at hand, so their tests compare texts only.
 - **Lookups.** `which`, `command -v`, `where`, `Get-Command`, `gcm` and `shutil.which` are one kind, however
-  they are started. A lookup is renamed only with a run in the same file, and only where the file just
-  tests its result: a condition, a comparison with nothing, `[bool](…)`, `$null = …`, `| Out-Null`,
-  `.status`, a call that is a statement, or a variable that only conditions read. In every other case the
-  result may be run with old flags, so the name stays with a step that says that the lookup and its runs
-  belong together.
+  they are started. A lookup is renamed only with a run in the same file, and only where it is proven that
+  the file just tests its result: a condition, a comparison with nothing, `[bool](…)`, `$null = …`,
+  `| Out-Null`, `.status`, or a call that is a statement. `or`, `and`, `||` and `&&` choose a value, so
+  they are a test only inside a condition. A variable is proven by numbers: its name stands in the whole
+  text, strings and comments too, once where it is set and else only where a condition tests it
+  (`word-counts.ts`). So `f"{exe} a.yaml"`, `$script:tool` and `Get-Variable tool` need no rule of their
+  own. In every other case the result may be run with old flags, so the name stays with a step that says
+  that the lookup and its runs belong together.
 - **How many words a value holds** (`open-words.ts`). A value in a line is one word where that is likely by
   its form: `${spec} -o ${out}` is renamed. It is any number of words, so the name stays with a step, where
   it is joined (`.join(…)`, `escapeShellArgs`, `var=true` of mise), is `$args`, is added at the end of the
   string, has a name that the file sets to a list or to a text with an option in it, or is the only word
-  after the generator.
+  after the generator. A path of its parts (`path.join(dir, "a.yaml")`, `os.path.join(…)`, a `join` from
+  `node:path`) is one word at every place.
 - **A name that a file sets twice** is no function that runs a command (`let run = execSync; run = fake`),
   and a PowerShell file with its own `npx` is not read.
 - **The net** (`command-places.ts`) counts a name after a lookup, a search in a file (`grep`, `findstr`)
@@ -1429,7 +1433,22 @@ These keep the old name with a step:
 - a pattern of `sed` in a nix file. The text that `substituteInPlace … --replace-fail` looks for is renamed
   as the script that it changes is, so both still agree;
 - JavaScript: a `promisify` of the project, and in nix a text for node in an `exec`;
+- one value as the last word (`npx openapi-typescript ${url}`), as it may hold flags;
+- a lookup whose variable another word of the file names too, if only a comment;
 - the forms under "Not planned" above.
+
+These are renamed or left with no step, though an old flag may arrive there. Each needs a program that
+hides the flag or the name from the line of the run:
+
+- a value with many words before another flag: `${line} -o b.ts`, or `-o ${out}` where `out` holds
+  `b.ts -it`;
+- a lookup that a shell runs and whose result the program runs: `["bash", "-c", "command -v …"]`,
+  `/usr/bin/which`, `which X || echo X`, and a run by it in one line (`$(which X) a.yaml -it`);
+- a name at the top of a Python module or a PowerShell file that this file only tests, and that another
+  file imports (or reads with `. ./x.ps1`) and runs;
+- a call of a mise task by its alias, a task of taskipy, and a flag in a variable at a call of a task.
+
+`$(eval NOTE := see …)` in a makefile is prose that gets a step.
 
 ## Open questions, decided
 

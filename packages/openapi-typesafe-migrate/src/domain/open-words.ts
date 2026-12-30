@@ -17,6 +17,13 @@ const JOINED_RE = /\.join\s*\(|^\$args$|escapeShellArgs|concatStringsSep|\bvar\s
 const HELD_WORDS_RE = /\b(\w+)["']?[ \t]*(?:\+=|[:=][ \t]*(?:@\(|\[|["'`][^"'`\n]*[ \t]-))/g;
 /** The same in a batch file, where the value needs no quotes. */
 const SET_WORDS_RE = /^[ \t@]*set[ \t]+"?(\w+)=.*[ \t]-/gim;
+/** An array of PowerShell with no brackets: `$words = 'a.yaml', '-it'`. */
+const ARRAY_RE = /\$(\w+)[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*')[ \t]*,/g;
+/** One path that a program makes of its parts: `path.join(process.cwd(), "a.yaml")`. */
+const PATH_RE =
+  /^\W*(?:os\.|(path|posix|win32)\.)*(?:resolve|join(?!\(\W*\)))\((?:[^()]|\([^()]*\))*\)\W*$/;
+const JOIN_IMPORT_RE =
+  /\bjoin\b[^{}()]{0,80}\}\s*(?:from|=\s*require\()\s*["'](?:node:)?path\b|\bos\.path import\b/;
 const NAME_RE = /^\W*(\w+)\W*$/;
 /** How far the name of the generator may stand before the one word after it. */
 const NAME_REACH = GENERATOR_COMMAND.length + 20;
@@ -59,6 +66,10 @@ export class OpenWords {
     const { text, offsets, ends } = placed;
     const isValue = text.slice(start, end) === HOST_VALUE;
     const written = this.source.slice(offsets[start], ends[end - 1]);
+    const path = PATH_RE.exec(written);
+    if (path !== null && (path[1] !== undefined || JOIN_IMPORT_RE.test(this.source))) {
+      return false;
+    }
     const name = NAME_RE.exec(written)?.[1] ?? "";
     COMMAND_END_RE.lastIndex = end;
     const isLast = COMMAND_END_RE.test(text);
@@ -83,7 +94,7 @@ export class OpenWords {
 
   private holds(name: string): boolean {
     this.names ??= new Set(
-      [HELD_WORDS_RE, SET_WORDS_RE].flatMap((words) =>
+      [HELD_WORDS_RE, ARRAY_RE, SET_WORDS_RE].flatMap((words) =>
         [...this.source.matchAll(words)].map(([, held = ""]) => held),
       ),
     );

@@ -28,6 +28,10 @@ export const RENAMED_PYTHON: readonly ProgramCase[] = [
     "a line after an empty string",
     `${SUB}subprocess.run("" "${GEN} a.yaml " + "" + "-it", shell=True)\n`,
   ],
+  [
+    "a path of its parts",
+    `import os\nos.system(f"${GEN} -it {os.path.join(os.curdir, 'a.yaml')}")\n`,
+  ],
   ["a line for os.system", `import os\nos.system("${GEN} a.yaml -it")\n`],
   ["a module of another name", `import subprocess as sp\nsp.check_output(["npx", ${LIST}])\n`],
   ["an imported function", `from subprocess import check_call, run as sh\nsh(["npx", ${LIST}])\n`],
@@ -61,6 +65,14 @@ export const LOOKUP_PYTHON: readonly ProgramCase[] = [
   [
     "a name that conditions read",
     `import shutil\n${SUB}tool = shutil.which("openapi-typescript")\nif not tool:\n    raise SystemExit(0)\n${RUN}`,
+  ],
+  [
+    "a condition with and",
+    `import shutil\n${SUB}if shutil.which("npx") and shutil.which("openapi-typescript"):\n    ${RUN}`,
+  ],
+  [
+    "a cast",
+    `import shutil\n${SUB}has = bool(shutil.which("openapi-typescript"))\nif has:\n    ${RUN}`,
   ],
   [
     "a run of which",

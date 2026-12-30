@@ -46,6 +46,15 @@ const JAVASCRIPT: readonly Form[] = [
   (draft) =>
     `const p${draft.id} = ${draft.random.pick(JAVASCRIPT_LOOKUPS)}.toString().trim();\n` +
     `execFileSync(p${draft.id}, ["${specOf(draft)}"${listFlag(draft)}]);`,
+  (draft) =>
+    `const p${draft.id} = ${draft.random.pick(JAVASCRIPT_LOOKUPS)}.toString().trim();\n` +
+    `if (!p${draft.id}) throw new Error();\nexecSync(\`${HOLE}p${draft.id}} ${wordsOf(draft)}\`);`,
+  (draft) =>
+    `const p${draft.id} = process.env.NO_TOOL || ` +
+    `${draft.random.pick(JAVASCRIPT_LOOKUPS)}.toString().trim();\n` +
+    `execFileSync(p${draft.id}, ["${specOf(draft)}"${listFlag(draft)}]);`,
+  (draft) =>
+    `execSync(\`npx ${GEN} ${HOLE}path.join(".", "${specOf(draft)}")}${withFlag(draft)}\`);`,
   (draft) => `if (spawnSync("which", ["${GEN}"]).status === 0) {\n  ${javascriptRun(draft)}\n}`,
   (draft) =>
     `const a${draft.id} = ["${specOf(draft)}"${listFlag(draft)}];\n` +
@@ -77,6 +86,14 @@ const PYTHON: readonly Form[] = [
   (draft) =>
     `p${draft.id} = shutil.which("${GEN}")\n` +
     `subprocess.run([p${draft.id}, "${specOf(draft)}"${listFlag(draft)}])`,
+  (draft) =>
+    `p${draft.id} = shutil.which("${GEN}")\nif not p${draft.id}:\n    raise OSError()\n` +
+    `subprocess.run(f"{p${draft.id}} ${wordsOf(draft)}", shell=True)`,
+  (draft) =>
+    `p${draft.id} = (os.environ.get("NO_TOOL") or shutil.which("${GEN}"))\n` +
+    `subprocess.run([p${draft.id}, "${specOf(draft)}"${listFlag(draft)}])`,
+  (draft) =>
+    `subprocess.run(f"npx ${GEN} {os.path.join('', '${specOf(draft)}')}${withFlag(draft)}", shell=True)`,
   (draft) => `subprocess.run(["which", "${GEN}"], check=True)\n${pythonRun(draft)}`,
   (draft) =>
     `a${draft.id} = "${wordsOf(draft)}"\nsubprocess.run(f"npx ${GEN} {a${draft.id}}", shell=True)`,
@@ -108,6 +125,11 @@ const POWERSHELL: readonly Form[] = [
   (draft) => `$p${draft.id} = which ${GEN}\n& $p${draft.id} ${wordsOf(draft)}`,
   (draft) =>
     `$p${draft.id} = ${draft.random.pick(POWERSHELL_LOOKUPS)}\n& $p${draft.id} ${wordsOf(draft)}`,
+  (draft) =>
+    `$t${draft.id} = ${draft.random.pick(POWERSHELL_LOOKUPS)}\nif (-not $t${draft.id}) { throw "none" }\n` +
+    `Invoke-Expression "$($t${draft.id}.Name) ${wordsOf(draft)}"`,
+  (draft) =>
+    `$a${draft.id} = "${specOf(draft)}"${listFlag(draft)}\nnpx ${GEN} $a${draft.id} -o b.ts`,
   (draft) => `$a${draft.id} = @("${specOf(draft)}"${listFlag(draft)})\nnpx ${GEN} $a${draft.id}`,
   (draft) =>
     `$a${draft.id} = @("${specOf(draft)}")\n$a${draft.id} += "${draft.flag || "--alphabetize"}"\n` +
@@ -116,7 +138,8 @@ const POWERSHELL: readonly Form[] = [
     `$s${draft.id} = "${specOf(draft)}"\nnpx ${GEN} $s${draft.id} -o b.ts${withFlag(draft)}`,
 ];
 
-const NODE_HEAD = 'import { execFileSync, execSync, spawnSync } from "node:child_process";';
+const NODE_HEAD =
+  'import { execFileSync, execSync, spawnSync } from "node:child_process"; import path from "node:path";';
 const inBraces = (body: string): string => `try {\n${body}\n} catch {}`;
 const LANGUAGES: Readonly<
   Record<
@@ -127,7 +150,7 @@ const LANGUAGES: Readonly<
   javascript: { path: "gen.mjs", head: NODE_HEAD, forms: JAVASCRIPT, wrap: inBraces },
   python: {
     path: "gen.py",
-    head: "import shutil, subprocess",
+    head: "import os, shutil, subprocess",
     forms: PYTHON,
     wrap: (body: string) =>
       `try:\n    ${body.replaceAll("\n", "\n    ")}\nexcept Exception:\n    pass`,

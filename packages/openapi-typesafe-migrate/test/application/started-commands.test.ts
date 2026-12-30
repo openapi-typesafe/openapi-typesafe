@@ -25,6 +25,7 @@ import {
   RENAMED_PYTHON,
   UNCHANGED_PYTHON,
 } from "../support/python-command-cases.js";
+import { RUN_LOOKUPS } from "../support/run-lookup-cases.js";
 import { withNewNames } from "../support/runner-oracle.js";
 
 /** The generators that a program starts itself, against the real interpreter (program-oracle.ts). */
@@ -250,6 +251,43 @@ describe("migrateProject and a generator that PowerShell starts", () => {
 
   it.each(UNCHANGED_POWERSHELL)("a text stays: %s", async (_, text) => {
     expect((await migratedProgram(POWERSHELL_FILE, text)).text).toBe(text);
+  });
+});
+
+const HOSTS = {
+  javascript: [process.execPath, NODE_FILE],
+  python: [PYTHON, PYTHON_FILE],
+  powershell: [PWSH, POWERSHELL_FILE],
+} as const;
+
+describe("migrateProject and a lookup whose result a program tests and runs", () => {
+  it.each(RUN_LOOKUPS.filter(([, language]) => HOSTS[language][0] !== ""))(
+    "the lookup stays with a step: %s of %s",
+    async (_, language, text) => {
+      const [interpreter, path] = HOSTS[language];
+
+      const migrated = await migratedProgram(path, text);
+
+      const before = startedRuns(interpreter, path, text);
+      const [found, ordinary, ...others] = startedRuns(interpreter, path, migrated.text);
+      expect(before).toHaveLength(2);
+      expect([found, ordinary, ...others]).toEqual([before[0], withNewNames(before[1] ?? "")]);
+      expect(found).toBe("RUN [openapi-typescript] [a.yaml] [-it]");
+      expect(migrated.steps).toEqual([
+        expect.objectContaining({ kind: "old-name-in-command", isLookup: true }),
+      ]);
+    },
+  );
+
+  it("a variable that a script exports stays with a step", async () => {
+    const lookup = 'export const bin = execSync("which openapi-typescript").toString();';
+    const run = 'if (!bin) execSync("npx openapi-typescript b.yaml");';
+    const head = 'import { execSync } from "node:child_process";';
+
+    const { text, steps } = await migratedProgram(NODE_FILE, [head, lookup, run].join("\n"));
+
+    expect(text).toBe([head, lookup, run.replace("typescript", "typesafe")].join("\n"));
+    expect(steps).toEqual([expect.objectContaining({ isLookup: true })]);
   });
 });
 

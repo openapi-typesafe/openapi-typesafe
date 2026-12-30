@@ -1,11 +1,6 @@
 import { anyWords, type HostCommand, type HostWord, PartList } from "./host-words.js";
 import { mayNameGenerator } from "./package-names.js";
-import {
-  DROPPED_RE,
-  POWERSHELL_LOOKUPS,
-  TESTED_RE,
-  TestedVariables,
-} from "./powershell-lookups.js";
+import { POWERSHELL_LOOKUPS, TESTED_RE, TestedVariables } from "./powershell-lookups.js";
 import { CMDLET_RE, COMMAND_RE, LANGUAGE_WORDS, OWN_PROGRAM_RE } from "./powershell-words.js";
 import { programLookup } from "./program-lookups.js";
 
@@ -171,8 +166,8 @@ class PowerShellReader {
     const [[name] = []] = words;
     const isCmdlet = CMDLET_RE.test(name?.text ?? "") && !mayNameGenerator(name?.text ?? "");
     if (lookup !== undefined || !isCmdlet) {
-      const isUsed = start !== this.testedAt && this.peek(DROPPED_RE) === undefined;
-      const isTested = () => !isUsed || this.variables.hold(start);
+      const [end, isAsked] = [this.at, start === this.testedAt && this.text[this.at] !== "|"];
+      const isTested = () => isAsked || this.variables.hold(start, end);
       this.found.push({ ...(lookup ?? { form: "words", words }), isTested });
     }
   }

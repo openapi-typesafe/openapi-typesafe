@@ -95,6 +95,11 @@ export const KEPT_POWERSHELL: readonly KeptCase[] = [
   ["the arguments of the script", `${GEN} ${DOLLAR}args\n`, `${DOLLAR}args`],
   ["an array", `${DOLLAR}all = @("a.yaml", "-it")\n${GEN} ${DOLLAR}all -o b.ts\n`, `${DOLLAR}all`],
   [
+    "an array with no brackets",
+    `${DOLLAR}all = 'a.yaml', '-it'\n${GEN} ${DOLLAR}all -o b.ts\n`,
+    `${DOLLAR}all`,
+  ],
+  [
     "a list that grows",
     `${DOLLAR}all = "a.yaml"\n${DOLLAR}all += "-it"\n${GEN} ${DOLLAR}all -o b.ts\n`,
     `${DOLLAR}all`,

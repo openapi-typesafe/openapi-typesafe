@@ -55,10 +55,10 @@ class PythonCommands {
   private readonly names: PythonNames;
   private readonly results: PythonResults;
 
-  constructor(tokens: Tokens) {
+  constructor(tokens: Tokens, text: string) {
     this.tokens = tokens;
     this.names = new PythonNames(tokens);
-    this.results = new PythonResults(tokens);
+    this.results = new PythonResults(tokens, text);
   }
 
   read(): HostCommand[] {
@@ -157,4 +157,4 @@ class PythonCommands {
 
 /** The commands that a Python file starts itself (above), in the order of the text. */
 export const pythonCommands = (text: string): HostCommand[] =>
-  new PythonCommands(pythonTokens(text)).read();
+  new PythonCommands(pythonTokens(text), text).read();

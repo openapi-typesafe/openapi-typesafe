@@ -52,6 +52,14 @@ export const RENAMED_JAVASCRIPT: readonly ProgramCase[] = [
     "a promise",
     `import { promisify } from "node:util";\n${ESM}const run = promisify(exec);\nawait run("${GEN} a.yaml -it");\n`,
   ],
+  [
+    "a path of its parts",
+    `import { join } from "node:path";\n${ESM}execSync(\`${GEN} ${HOLE}join(process.cwd().slice(0, 1), "a.yaml")}\`);\n`,
+  ],
+  [
+    "a path of the module",
+    `import path from "node:path";\n${ESM}execSync(\`${GEN} -it ${HOLE}path.posix.join("x", "a.yaml")}\`);\n`,
+  ],
   ["a word with a quote", `${ESM}spawnSync("npx", ["openapi-typescript", "it's $x", "-it"]);\n`],
 ];
 
@@ -61,6 +69,16 @@ export const KEPT_JAVASCRIPT: readonly KeptCase[] = [
     "a joined list",
     `${ESM}execSync(\`${GEN} ${HOLE}list.join(" ")} -o b.ts\`);\n`,
     `${HOLE}list.join(" ")}`,
+  ],
+  [
+    "a list named like the module",
+    `${ESM}execSync(\`${GEN} ${HOLE}path.join(" ")} -o b.ts\`);\n`,
+    `${HOLE}path.join(" ")}`,
+  ],
+  [
+    "a function join that is not of paths",
+    `${ESM}execSync(\`${GEN} ${HOLE}join("a.yaml", "-it")}\`);\n`,
+    `${HOLE}join("a.yaml", "-it")}`,
   ],
   ["the one value of a line", `${ESM}execSync(\`${GEN} ${HOLE}spec}\`);\n`, `${HOLE}spec}`],
   ["a value joined at the end", `${ESM}execSync("${GEN} a.yaml " + rest);\n`, "rest"],
