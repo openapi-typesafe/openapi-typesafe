@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  type LineTarget,
-  textLineCalls,
-  withAssignedFlags,
-} from "../../src/domain/call-graph/text-line-calls.js";
+import { withAssignedFlags } from "../../src/domain/call-graph/assigned-flags.js";
+import { type LineTarget, textLineCalls } from "../../src/domain/call-graph/text-line-calls.js";
 import { findInvocations } from "../../src/domain/shell-invocations/invocation-finder.js";
 import { ownParameters } from "../../src/domain/shell-policy/positional-sets.js";
 
@@ -36,6 +33,20 @@ describe("textLineCalls", () => {
   it("textLineCalls gives an unread call for a run in the text of a comment", () => {
     expect(callsIn("# usage: ./gen.sh -it\n")).toEqual([
       { location: "ci.yml:1", words: [], edge: "unread-site" },
+    ]);
+  });
+
+  it("textLineCalls gives an unread call beside a run where the line names the script again", () => {
+    expect(callsIn("if (Get-Command -Name 'gen.sh') { bash gen.sh -it }\n")).toEqual([
+      { location: "ci.yml:1", words: [], edge: undefined },
+      { location: "ci.yml:1", words: [], edge: "unread-site" },
+    ]);
+  });
+
+  it("textLineCalls gives only the runs of a line that names the script in each of them", () => {
+    expect(callsIn("bash gen.sh a.yaml && bash gen.sh -it\n")).toEqual([
+      { location: "ci.yml:1", words: ["a.yaml"], edge: undefined },
+      { location: "ci.yml:1", words: ["-it"], edge: undefined },
     ]);
   });
 

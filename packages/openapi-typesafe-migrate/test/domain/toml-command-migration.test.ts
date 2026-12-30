@@ -1,37 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { migrateTomlCommands } from "../../src/domain/toml-command-migration.js";
+import { RENAMED_TOML, tomlTask as task } from "../support/toml-command-cases.js";
 
 /** The commands of TOML tasks: what is renamed, what is kept with a step, what is no command. */
 
 const NAME = "openapi-typescript";
 const migrated = (text: string) => migrateTomlCommands(text, "mise.toml", undefined);
-const task = (value: string): string => `[tasks.gen]\nrun = ${value}\n`;
 /** The text with the name and the short old flag renamed. */
 const renamed = (text: string): string =>
   text.replaceAll(NAME, "openapi-typesafe").replaceAll(/ -it\b/g, " --immutable");
 
 describe("migrateTomlCommands", () => {
-  it.each([
-    ["a line", task('"npx openapi-typescript a.yaml -o b.ts -it"')],
-    [
-      "a list of commands",
-      task('[\n  "echo a", # x\n  "cd web && npx openapi-typescript a.yaml",\n]'),
-    ],
-    ["a literal string", task("'npx openapi-typescript \"a b.yaml\" -it'")],
-    ["escaped quotes", task('"npx openapi-typescript \\"a b.yaml\\" -it"')],
-    ["a multi-line string", task('"""\nset -e\nnpx openapi-typescript \\\n  a.yaml -it\n"""')],
-    ["a joined line of the shell", task("'''\nnpx openapi-typescript \\\n  a.yaml -it\n'''")],
-    ["an expansion of the shell", task("'''\nnpx openapi-typescript \"$SPEC\" -o b.ts\n'''")],
-    ["a template as the spec", task('"npx openapi-typescript {{config_root}}/a.yaml -o b.ts"')],
-    ["a template as a value", task('"npx openapi-typescript a.yaml -o {{ out }}/b.ts"')],
-    ["a nested shell", task('"bash -c \\"npx openapi-typescript a.yaml -it\\""')],
-    ["a shell beside it", `${task('"npx openapi-typescript a.yaml"')}shell = "bash -euc"\n`],
-    ["a shell shebang", task('"""\n#!/usr/bin/env bash\nnpx openapi-typescript a.yaml\n"""')],
-    ["an entry of tasks", '[tool.pixi.tasks]\ngen = "npx openapi-typescript a.yaml -it"\n'],
-    ["an inline task", '[tasks]\ngen = { cmd = "npx openapi-typescript a.yaml", cwd = "x" }\n'],
-    ["dotted keys", 'tasks.gen.run = "npx openapi-typescript a.yaml -it"\n'],
-    ["a folder of npm", task('"npx --prefix web openapi-typescript a.yaml"')],
-  ])("migrateTomlCommands renames %s", (_, text) => {
+  it.each(RENAMED_TOML)("migrateTomlCommands renames %s", (_, text) => {
     const result = migrated(text);
 
     expect(result.text).toBe(renamed(text));

@@ -3521,6 +3521,16 @@ same reason: the folder was guessed wrong, and no list of the ways to change one
 Growth is linear for thirteen new shapes. Branch coverage is 91.5%. The silent forms that are left are
 listed in "Left after stage 3".
 
+#### Two readers of a host file
+
+A file of another language is read by two readers, a named exception to "one reader". The reader of
+the call graph asks "could this be a call?" and must miss nothing. The reader of the edits asks "is this
+exactly a command?" and must never be wrong. They share the string decoders and the word builder
+(`host-words.ts`). A new language needs the exact reader only for edits. The alternative, one reader with a
+mark for sure and unsure texts, was rejected: each rule for a guess would then stand beside a rule for
+an edit. The risk is a command that only the exact reader sees, whose old flag would be silent; a test
+holds the two together. In the 696 real repositories the graph finds all 369 commands of the exact readers.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

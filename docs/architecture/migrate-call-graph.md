@@ -1360,7 +1360,7 @@ comment and a regular expression. The growth cases get one file with N commands 
 
 ### Generators started by programs, as built
 
-Each reader gives its commands as `HostCommand` (`domain/host-scripts.ts`), and
+Each reader gives its commands as `HostCommand` (`domain/host-words.ts`), and
 `domain/started-commands.ts` asks the policy. The rules below replace the plan where they differ.
 
 - **Sure texts.** There is no `use` on `HostText`: the readers of commands are apart from the reader of
@@ -1378,6 +1378,28 @@ Each reader gives its commands as `HostCommand` (`domain/host-scripts.ts`), and
   `| Out-Null`). A result that is kept (`$tool = Get-Command …`) may be run with old flags, so it
   stays with a step.
 - **An empty text** (`""`) has one offset, its place, so a step names it and no edit after it moves.
+
+### Two readers of a host file
+
+A host file is read twice, as there are two questions:
+
+| Question | Must | Answered by |
+|---|---|---|
+| Could this be a call? (the call graph) | miss nothing | `host-code-reader.ts` and `host-code-texts.ts`; line by line `call-graph/text-line-calls.ts` |
+| Is this exactly a command? (the edits) | never be wrong | `toml-commands.ts`, `python-commands.ts`, `powershell-commands.ts`, `batch-commands.ts`, `nix-commands.ts`, and the TypeScript parser for JavaScript |
+
+One reader cannot do both: a guess that is good for a step is no ground for an edit. They share what
+does not depend on the question: the decoders of strings and the builder of words (`host-words.ts`),
+so both read the same shell text with the same places.
+
+- **A new language needs an exact reader only for edits.** Without one, its calls are found by lines
+  and its commands keep the old name with a step.
+- **The graph sees every command that the exact reader sees**, at the same place: else an old flag
+  that arrives there would be silent. `test/application/host-readers-agree.test.ts` holds this. A call
+  found only by lines counts as shown: it keeps no name, and its old flags get a step.
+- **A line is read only if each place that names the script is.** One run read on a line said nothing of
+  the others: in `if (Get-Command -Name 'gen.sh') { bash gen.sh -it }` the name in quotes hid the run.
+  Now a place with no run read gives an `unread-site` call beside the runs.
 
 ### Left after the generators started by programs
 

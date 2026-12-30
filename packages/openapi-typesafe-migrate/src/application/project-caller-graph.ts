@@ -1,14 +1,11 @@
+import { withAssignedFlags } from "../domain/call-graph/assigned-flags.js";
 import { CallerGraph } from "../domain/call-graph/caller-graph.js";
 import type { GraphCall } from "../domain/call-graph/graph-calls.js";
 import { readJustCommandLine } from "../domain/call-graph/just-command-line.js";
 import { ShellCalls } from "../domain/call-graph/shell-calls.js";
 import { type OuterCalls, shellGraphSource } from "../domain/call-graph/shell-graph-source.js";
 import type { ShellsOf } from "../domain/call-graph/site-calls.js";
-import {
-  type LineTarget,
-  textLineCalls,
-  withAssignedFlags,
-} from "../domain/call-graph/text-line-calls.js";
+import { type LineTarget, textLineCalls } from "../domain/call-graph/text-line-calls.js";
 import type { JustSource } from "../domain/just-source.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import { findInvocations } from "../domain/shell-invocations/invocation-finder.js";
