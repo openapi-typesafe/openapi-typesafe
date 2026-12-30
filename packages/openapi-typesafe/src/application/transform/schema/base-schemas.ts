@@ -192,11 +192,14 @@ function intersectedVariants(
   }
   const isIntersected = INTERSECTED_KEYWORDS.some((keyword) => node[keyword] !== undefined);
   const isAnyOfIntersected = !isIntersected || context.options.fixes.has(FIX.ANYOF_PROPERTIES);
-  const anyOf = isAnyOfIntersected ? (node.anyOf ?? []) : [];
+  const anyOf = isAnyOfIntersected ? node.anyOf : [];
   const isAlternative = !isIntersected;
-  const listed = (keyword: "anyOf" | "oneOf", items: readonly unknown[]) =>
-    items.map((item, index): IntersectedVariant => ({ keyword, index, node: item, isAlternative }));
-  return [...listed("anyOf", anyOf), ...listed("oneOf", node.oneOf ?? [])];
+  // A union that is no list fails where its type is read (`variantsType`).
+  const listed = (keyword: "anyOf" | "oneOf", items: unknown) =>
+    (Array.isArray(items) ? (items as readonly unknown[]) : []).map(
+      (item, index): IntersectedVariant => ({ keyword, index, node: item, isAlternative }),
+    );
+  return [...listed("anyOf", anyOf), ...listed("oneOf", node.oneOf)];
 }
 
 /**

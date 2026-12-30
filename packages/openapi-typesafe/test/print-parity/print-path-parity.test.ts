@@ -16,6 +16,7 @@ import {
   type ContextInput,
   contextInput,
   createContext,
+  failureText,
   mergesDifferentInputEnums,
   RUNS,
   resetLegacyEnumState,
@@ -48,7 +49,7 @@ function run(print: Print, value: unknown, input: ContextInput, inject?: string)
   try {
     return print(value as OpenAPI3, input, inject);
   } catch (error) {
-    return `error: ${(error as Error).message}`;
+    return failureText(error);
   }
 }
 

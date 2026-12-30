@@ -89,7 +89,7 @@ export function propertyCall(request: SchemaRequest, key: string): NestedCall {
 
 /** Transform a nested schema, with `postTransform` applied (the recursion entry point). */
 export type TransformNested = (
-  schema: Schema,
+  schema: Schema | undefined,
   location: SchemaLocation,
   call?: NestedCall,
 ) => IrType;

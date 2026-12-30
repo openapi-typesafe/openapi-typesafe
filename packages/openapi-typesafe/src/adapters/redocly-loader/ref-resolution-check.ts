@@ -7,6 +7,9 @@ import {
   normalizeTypes,
   type Config as RedoclyConfig,
 } from "@redocly/openapi-core";
+import { EXPECTED, invalidValueAt, textAt } from "../../domain/openapi/document-reads.js";
+import { InvalidValueError } from "../../domain/openapi/invalid-value-error.js";
+import { shownSource } from "./invalid-value-places.js";
 import {
   ANCHOR_REF,
   escapePointer,
@@ -35,19 +38,32 @@ import {
  * every lookup and then throws the first failure. The loader runs it before Redocly lints or
  * bundles, so Redocly only resolves documents in which no lookup fails. It walks the same nodes
  * with the same types and throws the same errors: the "Self-referencing circular pointer" Error,
- * the URIError of a malformed percent escape, and the TypeError of a key such as `valueOf`.
+ * the URIError of a malformed percent escape, and the TypeError of a key such as `valueOf`. Where
+ * Redocly throws a TypeError for a value (`components:` without one, a number in a `mapping`), the
+ * walk names the value instead.
  */
+
+/** Redocly's type of `discriminator.mapping`, which reads each value as text. */
+const MAPPING_TYPE = "DiscriminatorMapping";
+
+function assertTextValues(mapping: object): void {
+  for (const key of Object.keys(mapping)) {
+    textAt(mapping, key);
+  }
+}
 
 /** One walk of the documents a root reaches, with every `$ref` lookup it starts. */
 class RefResolutionWalk {
   readonly #resolver: BaseResolver;
+  readonly root: Document;
   /** Redocly's `SpecExtension` type: its values are walked like values of no known type. */
   readonly specExtension: WalkType;
   /** Walked nodes per type name; a node walked again with the same type starts the same lookups. */
   readonly #seenNodes = new Map<string, WeakSet<object>>();
   readonly #lookups: Promise<void>[] = [];
 
-  constructor(resolver: BaseResolver, specExtension: WalkType) {
+  constructor(root: Document, resolver: BaseResolver, specExtension: WalkType) {
+    this.root = root;
     this.#resolver = resolver;
     this.specExtension = specExtension;
   }
@@ -122,6 +138,9 @@ class DocumentWalk {
     if (Object.hasOwn(node, "$anchor") && anchor) {
       this.#anchors.set(`#${String(anchor)}`, node);
     }
+    if (type.name === MAPPING_TYPE) {
+      assertTextValues(node);
+    }
     if (Array.isArray(node)) {
       this.#walkItems(node, type, absoluteRef);
       return;
@@ -129,6 +148,9 @@ class DocumentWalk {
     for (const name of Object.keys(node)) {
       const value = (node as Record<string, unknown>)[name];
       const [propType, walked] = propertyType(type, name, value, this.#walk.specExtension);
+      if (value === null && isNamedType(propType) && propType.name === MAPPING_TYPE) {
+        throw invalidValueAt(node, name, EXPECTED.MAP);
+      }
       if (isNamedType(propType) && typeof walked === "object") {
         this.walk(walked, propType, joinPointer(absoluteRef, escapePointer(name)));
       }
@@ -177,6 +199,15 @@ class DocumentWalk {
     return found;
   }
 
+  /** The value a `$ref` pointer passes through: `null` has no members to read. */
+  #assertPassable(target: unknown, document: Document, nodePointer = "#/"): void {
+    if (target === null) {
+      const path = nodePointer.replace(/\/$/, "");
+      const source = shownSource(document.source.absoluteRef, this.#walk.root);
+      throw new InvalidValueError({ expected: EXPECTED.OBJECT, value: target }, { path, source });
+    }
+  }
+
   /** Follow the pointer segments; a `$ref` met on the way is resolved first. */
   async #followSegments(
     targetDocument: Document,
@@ -190,7 +221,7 @@ class DocumentWalk {
       if (typeof target !== "object") {
         return { resolved: true, node: undefined, document, nodePointer };
       }
-      // A `null` target throws a TypeError here, as it does in Redocly.
+      this.#assertPassable(target, document, nodePointer);
       const step = (target as Record<string, unknown>)[segment];
       if (step !== undefined) {
         target = step;
@@ -205,6 +236,7 @@ class DocumentWalk {
             nodePointer: resolved.nodePointer ?? nodePointer,
           };
         }
+        this.#assertPassable(resolved.node, document, resolved.nodePointer);
         target = (resolved.node as Record<string, unknown>)[segment];
         nodePointer = resolved.nodePointer ?? nodePointer;
       } else {
@@ -241,7 +273,7 @@ export async function checkRefsResolve(
     // Redocly gives every spec version both types; a missing one is a Redocly change to port.
     throw new Error(`Redocly has no Root or SpecExtension type for ${specVersion}`);
   }
-  const walk = new RefResolutionWalk(resolver, specExtension);
+  const walk = new RefResolutionWalk(document, resolver, specExtension);
   let rootFailure: PromiseRejectedResult | undefined;
   try {
     walk.walkFrom(document.parsed, document, "#/", rootType);

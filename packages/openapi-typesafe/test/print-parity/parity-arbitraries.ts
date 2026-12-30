@@ -422,6 +422,26 @@ export function objectOf(
   return ts.factory.createTypeLiteralNode(members as readonly ts.TypeElement[]);
 }
 
+/** An error about a property without a value; the original threw a TypeError for it. */
+const NULL_PROPERTY_RE = /: invalid property .* got null$/;
+
+/**
+ * The result of a run that failed: its message. For a value of a wrong kind (`allOf: [true]`) the
+ * original threw a TypeError that named no place, where the generator now names the value
+ * (ADR-011), so both give one text.
+ */
+export function failureText(error: unknown): string {
+  const { message } = error as Error;
+  const isWrongKind =
+    error instanceof TypeError || message.startsWith("Expected ") || NULL_PROPERTY_RE.test(message);
+  return isWrongKind ? "error: a value of a wrong kind" : `error: ${message}`;
+}
+
+/** Whether a path has no value: the original's paths enum threw, and its types left it out. */
+export function hasPathWithoutValue(paths: unknown): boolean {
+  return Object.values(paths ?? {}).includes(null);
+}
+
 export function runLegacy(
   build: (options: TransformNodeOptions) => IrType | ts.TypeNode,
   input: ContextInput,
@@ -432,7 +452,7 @@ export function runLegacy(
   try {
     return astToString([aliasOf(build({ path, ctx })), ...ctx.injectFooter]);
   } catch (error) {
-    return `error: ${(error as Error).message}`;
+    return failureText(error);
   }
 }
 

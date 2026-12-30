@@ -1,6 +1,7 @@
 import { irObject, irProperty } from "../../../domain/ir/constructors.js";
 import type { IrObjectType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { schemaAt } from "../../../domain/openapi/document-reads.js";
 import { appendPointer, ROOT_POINTER } from "../../../domain/openapi/json-pointer.js";
 import type { Schema } from "../../../domain/openapi/schema-object.js";
 import { transformSchema } from "../schema/schema-transform.js";
@@ -18,7 +19,7 @@ export function defsRootType(
 ): IrObjectType {
   const members = Object.entries(defs).map(([name, schema]) => {
     const location = { path: appendPointer(ROOT_POINTER, ["$defs", name]), schema };
-    const type = transformSchema(schema, location, context);
+    const type = transformSchema(schemaAt(defs, name, location.path), location, context);
     return irProperty(toPropertyName(name), type, { isReadonly: context.options.immutable });
   });
   return irObject(members);

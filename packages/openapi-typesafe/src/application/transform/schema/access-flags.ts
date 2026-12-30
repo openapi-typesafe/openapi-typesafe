@@ -41,7 +41,9 @@ function appliedFlags(
   const object = schema as SchemaObject & { readonly $ref?: unknown };
   const target =
     typeof object.$ref === "string" ? (context.refs.resolve(object.$ref) as Schema) : undefined;
-  return (object.allOf ?? []).reduce<AccessFlags>(
+  // An `allOf` that is no list fails where its types are read.
+  const members = Array.isArray(object.allOf) ? (object.allOf as readonly Schema[]) : [];
+  return members.reduce<AccessFlags>(
     (flags, member) => merged(flags, appliedFlags(member, context, inner)),
     merged(ownFlags(object), appliedFlags(target, context, inner)),
   );

@@ -1,3 +1,4 @@
+import { refOfReference } from "../../../domain/openapi/document-reads.js";
 import type { ParameterObject } from "../../../domain/openapi/parameter-object.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { RefResolver } from "../schema/schema-context.js";
@@ -27,13 +28,12 @@ function resolvedSchema(schema: Schema, refs: RefResolver, seen: SeenRefs): Reso
   if (!("$ref" in schema)) {
     return { schema, seen };
   }
-  if (seen.has(schema.$ref)) {
+  const ref = refOfReference(schema);
+  if (seen.has(ref)) {
     return null;
   }
-  const target = refs.resolve(schema.$ref) as Schema | undefined;
-  return target === undefined
-    ? null
-    : resolvedSchema(target, refs, new Set([...seen, schema.$ref]));
+  const target = refs.resolve(ref) as Schema | undefined;
+  return target === undefined ? null : resolvedSchema(target, refs, new Set([...seen, ref]));
 }
 
 /** The types of a `type` keyword other than `null`; empty when it has none. */
@@ -49,7 +49,8 @@ function isObjectComposition(
   seen: SeenRefs,
 ): boolean {
   return (
-    members !== undefined &&
+    // A composition that is no list fails where its type is read.
+    Array.isArray(members) &&
     members.length > 0 &&
     members.every((member) => isObjectSchemaWith(member, refs, seen))
   );

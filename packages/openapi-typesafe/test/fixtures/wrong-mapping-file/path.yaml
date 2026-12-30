@@ -1,0 +1,7 @@
+get:
+  responses:
+    "200":
+      description: ok
+      content:
+        a/b:
+          schema: { type: object, discriminator: { propertyName: kind, mapping: { cat: 3 } } }

@@ -1,5 +1,6 @@
 import { irKeyword, irObject } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
+import { refOfReference } from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { ResponsesObject } from "../../../domain/openapi/response-object.js";
 import { documentEntries } from "../document-entries.js";
@@ -17,7 +18,7 @@ export function responsesType(
   const members = documentEntries(responses, context.options).map(([code, response]) => {
     const type =
       "$ref" in response
-        ? refType(response.$ref)
+        ? refType(refOfReference(response))
         : responseType(
             response,
             { ...location, path: appendPointer(location.path, ["responses", code]) },

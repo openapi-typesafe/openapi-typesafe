@@ -14,12 +14,14 @@ import type {
   SchemaLoadRequest,
 } from "../../application/ports/schema-loader.js";
 import { withStackOverflowReportedAsync } from "../../application/stack-overflow.js";
-import { withInvalidObjectNamed } from "../../domain/openapi/invalid-objects.js";
+import { DocumentValueError } from "../../domain/openapi/invalid-value-error.js";
 import { redactLocationSecrets } from "../../domain/url-secrets.js";
 import { WARNING_CODES, warningText } from "../../domain/warnings.js";
 import type { OpenAPI3 } from "../../types.js";
 import { removeBundledMappingCopies, schemaKeysOf } from "./bundled-mapping-copies.js";
 import { repairBundledRefs } from "./bundled-ref-repair.js";
+import { withLoadedPlaceNamed } from "./invalid-value-places.js";
+import { lintTypesOf } from "./lint-types.js";
 import { loadedDocuments, localFilesRead } from "./loaded-documents.js";
 import { findMalformedRefs, malformedRefsError } from "./malformed-refs.js";
 import { pointMappingNamesAtSchemas } from "./mapping-schema-names.js";
@@ -73,11 +75,12 @@ async function rethrowDocumentError(
   if (error instanceof URIError) {
     throw malformedRefsError(findMalformedRefs(await loadedDocuments(root, resolver)), error);
   }
+  if (error instanceof DocumentValueError) {
+    throw withLoadedPlaceNamed(error, root, await loadedDocuments(root, resolver));
+  }
   if (error instanceof TypeError) {
     const keys = findUnsupportedKeys(await loadedDocuments(root, resolver));
-    throw keys.length === 0
-      ? withInvalidObjectNamed(error, root.parsed)
-      : unsupportedKeysError(keys, error);
+    throw keys.length === 0 ? error : unsupportedKeysError(keys, error);
   }
   throw error;
 }
@@ -171,6 +174,7 @@ class RedoclySchemaLoader implements SchemaLoader {
       document,
       config: this.#options.redoc.styleguide,
       externalRefResolver: resolver,
+      customTypes: lintTypesOf(document.parsed),
     });
     this.#report(problems, document.source.absoluteRef);
     this.#options.logger.debug("Linted schema", "lint", this.#options.now() - startedAt);

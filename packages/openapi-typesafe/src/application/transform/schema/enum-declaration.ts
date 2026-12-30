@@ -1,3 +1,4 @@
+import { textAt } from "../../../domain/openapi/document-reads.js";
 import { parseRefPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
@@ -63,13 +64,35 @@ export function isTsEnum(schema: SchemaObject, options: SchemaOptions): boolean 
   return isSupported && (!options.conditionalEnums || hasEnumMetadata(schema));
 }
 
+type MetadataKey = Extract<keyof SchemaObject, `x-enum${string}`>;
+
+/**
+ * The text of the member at `index` in the first of the lists that has one. YAML reads a name such
+ * as `404` or `true` as a number or a boolean, so such a value is its text; an object has none.
+ */
+function metadataText(
+  schema: SchemaObject,
+  keys: readonly MetadataKey[],
+  index: number,
+): string | undefined {
+  for (const key of keys) {
+    const list: readonly unknown[] = schema[key] ?? [];
+    const text = list[index] ?? undefined;
+    if (text !== undefined) {
+      const isObject = typeof text === "object" && !Array.isArray(text);
+      return isObject ? textAt(list, index) : String(text);
+    }
+  }
+  return undefined;
+}
+
 function enumMetadata(
   schema: SchemaObject,
   entries: readonly [unknown, number][],
 ): EnumMemberMetadata[] {
   return entries.map(([, index]) => ({
-    name: schema["x-enum-varnames"]?.[index] ?? schema["x-enumNames"]?.[index],
-    description: schema["x-enum-descriptions"]?.[index] ?? schema["x-enumDescriptions"]?.[index],
+    name: metadataText(schema, ["x-enum-varnames", "x-enumNames"], index),
+    description: metadataText(schema, ["x-enum-descriptions", "x-enumDescriptions"], index),
   }));
 }
 

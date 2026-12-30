@@ -51,7 +51,7 @@ export interface PathItemOperation {
 
 /**
  * Every operation of a path item: the fixed methods in output order, then `query`, then
- * `additionalOperations` in document order.
+ * `additionalOperations` in document order. One without a value (`get:`) is no operation.
  */
 export function pathItemOperations(pathItem: PathItemObject): PathItemOperation[] {
   const methods: readonly PathItemMethod[] = [...HTTP_METHODS, QUERY_METHOD];
@@ -59,12 +59,9 @@ export function pathItemOperations(pathItem: PathItemObject): PathItemOperation[
     const operation = pathItem[method];
     return operation ? [{ method, operation, segments: [method] }] : [];
   });
-  const additional = Object.entries(pathItem.additionalOperations ?? {}).map(
-    ([method, operation]) => ({
-      method,
-      operation,
-      segments: [ADDITIONAL_OPERATIONS_KEY, method],
-    }),
+  const additional = Object.entries(pathItem.additionalOperations ?? {}).flatMap(
+    ([method, operation]) =>
+      operation ? [{ method, operation, segments: [ADDITIONAL_OPERATIONS_KEY, method] }] : [],
   );
   return [...fixed, ...additional];
 }

@@ -110,10 +110,6 @@ describe("checkRefsResolve", () => {
     ],
     ["a malformed escape", "    A: {$ref: '#/components/schemas/50%'}\n"],
     ["a malformed escape in an extension", "    A: {x-list: [{$ref: '#/a%'}]}\n"],
-    [
-      "a pointer through null",
-      "    N: {properties: {p: null}}\n    A: {$ref: '#/components/schemas/N/properties/p/x'}\n",
-    ],
     ["a key named like an Object method", "    A: {properties: {valueOf: {type: string}}}\n"],
   ])(
     "checkRefsResolve with %s has the outcome of Redocly's resolveDocument",
@@ -123,6 +119,18 @@ describe("checkRefsResolve", () => {
       expect(check).toBe(redocly);
     },
   );
+
+  it("checkRefsResolve with a pointer through null names the null, where Redocly throws a TypeError", async () => {
+    const schemas =
+      "    N: {properties: {p: null}}\n    A: {$ref: '#/components/schemas/N/properties/p/x'}\n";
+
+    const { check, redocly } = await outcomes(documentWithSchemas(schemas));
+
+    expect(redocly).toContain("TypeError");
+    expect(check).toBe(
+      "OpenAPITypesafeError: Expected an object, received null at #/components/schemas/N/properties/p",
+    );
+  });
 
   it("checkRefsResolve with an example whose externalValue is missing resolves, as Redocly does", async () => {
     const root = `${DOCUMENT_START}paths: {}\ncomponents:\n  examples:\n    E: {externalValue: ./missing.json}\n`;

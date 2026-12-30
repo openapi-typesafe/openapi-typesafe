@@ -1,5 +1,11 @@
 import type { Logger } from "../application/ports/logger.js";
 import { isUnionMember, unionAt } from "../domain/openapi/discriminated-union.js";
+import {
+  EXPECTED,
+  objectAt,
+  objectListAt,
+  refOfReference,
+} from "../domain/openapi/document-reads.js";
 import { appendPointer, canonicalRef, ROOT_POINTER } from "../domain/openapi/json-pointer.js";
 import { FIX } from "../domain/output-fixes.js";
 import type {
@@ -34,15 +40,17 @@ import { resolveDocumentRef, walkDocumentObjects } from "./document-refs.js";
 type DiscriminatorMapping = Record<string, { inferred?: string; defined?: string[] }>;
 
 /** The schema name at the end of each `oneOf` `$ref` is the inferred discriminator value. */
-function inferredMapping(oneOf: (SchemaObject | ReferenceObject)[]): DiscriminatorMapping {
+function inferredMapping(schema: object): DiscriminatorMapping {
+  const oneOf = objectListAt<SchemaObject | ReferenceObject>(schema, "oneOf", EXPECTED.SCHEMA);
   const mapping: DiscriminatorMapping = {};
   for (const item of oneOf) {
     if (!("$ref" in item)) {
       continue;
     }
     // The value is the name as the `$ref` writes it, as in the original.
-    const value = item.$ref.split("/").pop();
-    const ref = canonicalRef(item.$ref);
+    const written = refOfReference(item);
+    const value = written.split("/").pop();
+    const ref = canonicalRef(written);
     if (value) {
       mapping[ref] = { ...mapping[ref], inferred: value };
     }
@@ -53,10 +61,11 @@ function inferredMapping(oneOf: (SchemaObject | ReferenceObject)[]): Discriminat
 /** Values defined in `discriminator.mapping` replace inferred ones for the same schema. */
 function addDefinedMapping(
   mapping: DiscriminatorMapping,
-  defined: Readonly<Record<string, string>>,
+  defined: Readonly<Record<string, unknown>>,
 ): void {
   for (const [mappedValue, target] of Object.entries(defined)) {
-    if (!target) {
+    // A value that is no text names no schema.
+    if (typeof target !== "string" || target === "") {
       continue;
     }
     const mappedRef = canonicalRef(target);
@@ -104,7 +113,7 @@ function collectDiscriminator(
   if (!Array.isArray(value.oneOf)) {
     return;
   }
-  const mapping = inferredMapping(value.oneOf);
+  const mapping = inferredMapping(value);
   if (discriminator.mapping) {
     addDefinedMapping(mapping, discriminator.mapping);
   }
@@ -180,9 +189,11 @@ function inheritDiscriminators(
     return;
   }
   const ref = appendPointer(ROOT_POINTER, path());
-  for (const item of value.allOf as (SchemaObject | ReferenceObject)[]) {
+  for (const index of value.allOf.keys()) {
+    // One by one: the scan may end before the last item, which is then not read.
+    const item = objectAt<SchemaObject | ReferenceObject>(value.allOf, index, EXPECTED.SCHEMA);
     if ("$ref" in item) {
-      if (!inheritFromRef(state, canonicalRef(item.$ref), ref)) {
+      if (!inheritFromRef(state, canonicalRef(refOfReference(item)), ref)) {
         return;
       }
     } else if (item.discriminator?.propertyName) {

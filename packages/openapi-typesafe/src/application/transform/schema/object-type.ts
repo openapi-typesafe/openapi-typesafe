@@ -2,6 +2,16 @@ import { irObject, irProperty, irStringIndexSignature } from "../../../domain/ir
 import type { IrMember, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
 import { isSameIrType } from "../../../domain/ir/same-type.js";
+import { derivedFrom, originOf } from "../../../domain/openapi/derived-object.js";
+import {
+  anyMapAt,
+  EXPECTED,
+  invalidValueAt,
+  presentMapAt,
+  refOfReference,
+  schemaAt,
+} from "../../../domain/openapi/document-reads.js";
+import { InvalidPropertyError } from "../../../domain/openapi/invalid-value-error.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { documentEntries } from "../document-entries.js";
@@ -13,7 +23,6 @@ import { type AccessFlags, propertyAccessFlags } from "./access-flags.js";
 import { withPropertyTypes } from "./index-signature-type.js";
 import { discriminatorMember, inheritedDiscriminator } from "./inherited-discriminator.js";
 import { isInputLocation } from "./input-location.js";
-import { InvalidPropertyError } from "./invalid-property-error.js";
 import { finishProperty, withReadWriteMarker } from "./property-finish.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
 import { requiredKeysOf } from "./required-keys.js";
@@ -36,8 +45,7 @@ function propertyFacts(value: Schema, request: SchemaRequest): PropertyFacts {
   if (typeof value !== "object") {
     return { ref: undefined, flags: { isReadOnly: false, isWriteOnly: false }, hasDefault: false };
   }
-  // `in` throws for a null value, as in the original (which also reads `$ref` first).
-  const ref = "$ref" in value && value.$ref ? value.$ref : undefined;
+  const ref = "$ref" in value && value.$ref ? refOfReference(value) : undefined;
   const flags = propertyAccessFlags(value, request.context);
   return { ref, flags, hasDefault: "default" in value && value.default !== undefined };
 }
@@ -105,9 +113,6 @@ function propertyMember(
   required: RequiredKeys,
   request: SchemaRequest,
 ): IrMember | null {
-  if ((typeof value !== "object" && typeof value !== "boolean") || Array.isArray(value)) {
-    throw new InvalidPropertyError(request.location.path, key, value);
-  }
   const facts = propertyFacts(value, request);
   if (isExcludedProperty(value, request.context)) {
     return null;
@@ -126,11 +131,21 @@ function propertyMember(
   return finishProperty(property, value, appendPointer(request.location.path, [key]), request);
 }
 
+function isPropertySchema(value: unknown): boolean {
+  const isObject = typeof value === "object" && value !== null && !Array.isArray(value);
+  return isObject || typeof value === "boolean";
+}
+
 function propertyMembers(schema: SchemaObject, request: SchemaRequest): IrMember[] {
   const members: IrMember[] = [];
   const keys = requiredKeysOf(schema);
   const required = keys === undefined ? undefined : new Set(keys);
-  for (const [key, value] of documentEntries(schema.properties ?? {}, request.context.options)) {
+  const properties = anyMapAt<Schema>(schema, "properties");
+  for (const [key, value] of documentEntries(properties, request.context.options)) {
+    if (!isPropertySchema(value)) {
+      const property = { key, value };
+      throw new InvalidPropertyError(request.location.path, property, originOf(schema));
+    }
     const member = propertyMember(key, value, required, request);
     if (member !== null) {
       members.push(member);
@@ -145,16 +160,14 @@ function propertyMembers(schema: SchemaObject, request: SchemaRequest): IrMember
  * value of the type needed a `$defs` key (docs/internal/research/legacy-bugs.md, item 17,
  * upstream #2664).
  */
-function defsMember(
-  defs: Readonly<Record<string, SchemaObject>>,
-  request: SchemaRequest,
-): IrMember {
+function defsMember(schema: SchemaObject, request: SchemaRequest): IrMember {
   const { options } = request.context;
+  const defs = presentMapAt<SchemaObject>(schema, "$defs", EXPECTED.SCHEMA);
   const members = Object.entries(defs).map(([key, value]) => {
     const path = appendPointer(request.location.path, ["$defs", key]);
     const flags = propertyAccessFlags(value, request.context);
     const type = withReadWriteMarker(
-      request.transformNested(value, { ...request.location, path }),
+      request.transformNested(schemaAt(defs, key, path), { ...request.location, path }),
       flags,
       options,
     );
@@ -192,14 +205,18 @@ export function recordValueAccess(
 /** Value types of the `[key: string]` index signature, in the original order. */
 function indexValueTypes(schema: SchemaObject, request: SchemaRequest): IrType[] {
   const { additionalProperties } = schema;
+  if (additionalProperties === null) {
+    throw invalidValueAt(schema, "additionalProperties", EXPECTED.SCHEMA);
+  }
   const isObject = typeof additionalProperties === "object";
   const hasExplicit = isObject && Object.keys(additionalProperties).length > 0;
   const hasImplicit =
     additionalProperties === true || (isObject && Object.keys(additionalProperties).length === 0);
+  const { path } = request.location;
   const types: IrType[] = [];
   if (hasExplicit) {
     types.push(
-      request.transformNested(additionalProperties as Schema, request.location, {
+      request.transformNested(schemaAt(schema, "additionalProperties", path), request.location, {
         ...sharedStepCall(request, ["additionalProperties"]),
         valueAccess: recordValueAccess(schema, "additionalProperties", request),
       }),
@@ -210,9 +227,11 @@ function indexValueTypes(schema: SchemaObject, request: SchemaRequest): IrType[]
   }
   const patterns = schema.patternProperties;
   if (typeof patterns === "object" && patterns !== null && Object.keys(patterns).length > 0) {
-    for (const [pattern, value] of documentEntries(patterns, request.context.options)) {
+    for (const [pattern] of documentEntries(patterns, request.context.options)) {
       const step = sharedStepCall(request, ["patternProperties", pattern]);
-      types.push(request.transformNested(value, request.location, step));
+      types.push(
+        request.transformNested(schemaAt(patterns, pattern, path), request.location, step),
+      );
     }
   }
   return types;
@@ -250,7 +269,7 @@ function discriminatorAndPropertyMembers(schema: SchemaObject, request: SchemaRe
   const isAllRequired =
     requiredKeysOf(schema) === undefined && request.context.options.propertiesRequiredByDefault;
   const required = isAllRequired ? undefined : [...(requiredKeysOf(schema) ?? []), name];
-  return propertyMembers({ ...schema, required } as SchemaObject, request);
+  return propertyMembers(derivedFrom(schema, { ...schema, required } as SchemaObject), request);
 }
 
 /**
@@ -267,13 +286,9 @@ export function objectType(schema: SchemaObject, request: SchemaRequest): IrType
   const propertyTypes = members.flatMap((member) =>
     member.kind === "property" ? [member.type] : [],
   );
-  // As in the original, a null `$defs` throws here (Object.keys) instead of being skipped.
-  if (
-    "$defs" in schema &&
-    typeof schema.$defs === "object" &&
-    Object.keys(schema.$defs).length > 0
-  ) {
-    members.push(defsMember(schema.$defs, request));
+  const defs: unknown = schema.$defs;
+  if (typeof defs === "object" && defs !== null && Object.keys(defs).length > 0) {
+    members.push(defsMember(schema, request));
   }
   const valueTypes = indexValueTypes(schema, request);
   if (valueTypes.length === 0) {

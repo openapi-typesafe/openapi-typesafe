@@ -3,6 +3,7 @@ import { createRedoclySchemaLoader } from "../adapters/redocly-loader/redocly-sc
 import type { Logger } from "../application/ports/logger.js";
 import { withStackOverflowReported } from "../application/stack-overflow.js";
 import type { IrDeclaration } from "../domain/ir/nodes.js";
+import { withPlacesNamed } from "../domain/openapi/named-places.js";
 import type { GeneratorOptions, OpenAPITSOptions, SchemaSource } from "../types.js";
 import {
   DEFAULT_REMOTE_DOCUMENT_LIMITS,
@@ -13,7 +14,6 @@ import {
   REMOTE_REF_TIMEOUT_MS,
 } from "./default-ports.js";
 import { createDocumentRun, type GeneratorPorts } from "./document-run.js";
-import { withInvalidObjectsReported } from "./invalid-object-errors.js";
 import { checkOptionTypes } from "./option-types.js";
 import transformSchema from "./transform-schema.js";
 
@@ -41,7 +41,7 @@ export async function generateDocument(
   const run = await createDocumentRun(source, options, ports, writtenSource);
   const { schema, localFiles, ctx } = run;
   const startedAt = ports.now();
-  const declarations = withInvalidObjectsReported(schema, () =>
+  const declarations = withPlacesNamed(schema, () =>
     withStackOverflowReported("transform", () => transformSchema(schema, ctx)),
   );
   ports.logger.debug(

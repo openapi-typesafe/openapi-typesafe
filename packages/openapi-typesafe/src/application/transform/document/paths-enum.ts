@@ -80,8 +80,9 @@ const INCLUDES_EVERY_OPERATION: OperationFilter = () => true;
 
 function pathOperations(paths: PathsObject, isIncluded: OperationFilter): PathOperation[] {
   return Object.entries(paths).flatMap(([url, pathItem]) =>
-    pathItemEntries(pathItem)
-      .filter(([, operation]) => isIncluded(operation as OperationEntry))
+    pathItemEntries(pathItem ?? {})
+      // An operation without a value (`get:`) is no operation, as in the path item's type.
+      .filter(([, operation]) => Boolean(operation) && isIncluded(operation as OperationEntry))
       .map(([method, operation]) => {
         const operationId = (operation as OperationObject).operationId || undefined;
         return { url, method, operationId };

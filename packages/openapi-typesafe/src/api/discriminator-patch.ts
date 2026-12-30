@@ -201,9 +201,12 @@ export function markHandled(state: ScanState, ref: string): void {
   }
 }
 
-function mappedValuesOf(mapping: Readonly<Record<string, string>>): Map<string, string[]> {
+function mappedValuesOf(mapping: Readonly<Record<string, unknown>>): Map<string, string[]> {
   const valuesByTarget = new Map<string, string[]>();
   for (const [value, target] of Object.entries(mapping)) {
+    if (typeof target !== "string") {
+      continue;
+    }
     const ref = canonicalRef(target);
     const values = valuesByTarget.get(ref);
     if (values === undefined) {

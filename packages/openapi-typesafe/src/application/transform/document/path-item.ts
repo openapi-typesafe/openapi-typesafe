@@ -1,6 +1,14 @@
 import { irKeyword, irObject, irProperty } from "../../../domain/ir/constructors.js";
 import type { IrMember, IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { derivedFrom } from "../../../domain/openapi/derived-object.js";
+import {
+  EXPECTED,
+  objectAt,
+  optionalMapAt,
+  refOfReference,
+  textAt,
+} from "../../../domain/openapi/document-reads.js";
 import { appendPointer, ROOT_POINTER } from "../../../domain/openapi/json-pointer.js";
 import type { OperationObject } from "../../../domain/openapi/operation-object.js";
 import {
@@ -17,7 +25,7 @@ import type { SchemaLocation } from "../schema/schema-context.js";
 import type { TransformContext } from "../transform-context.js";
 import { documentMember } from "./document-member.js";
 import { operationMembers } from "./operation.js";
-import { mergedParameters } from "./parameter-entries.js";
+import { listedParameters, mergedParameters } from "./parameter-entries.js";
 import { parametersMember } from "./parameters.js";
 
 /** Redocly reads `#` in an operation ID as a pointer, so it is replaced (upstream issue #1542). */
@@ -38,7 +46,7 @@ export function isIncludedOperation(
   }
   const resolved =
     "$ref" in operation
-      ? (context.refs.resolve(operation.$ref) as OperationObject | undefined)
+      ? (context.refs.resolve(refOfReference(operation)) as OperationObject | undefined)
       : operation;
   return !(context.options.excludeDeprecated && resolved?.deprecated);
 }
@@ -53,11 +61,14 @@ function operationType(
   location: SchemaLocation,
   context: TransformContext,
 ): IrType {
-  const merged = { ...operation, parameters: mergedParameters(pathItem, operation, context.refs) };
+  const merged = derivedFrom(operation, {
+    ...operation,
+    parameters: mergedParameters(pathItem, operation, context.refs),
+  });
   if (!operation.operationId) {
     return irObject(operationMembers(merged, location, context));
   }
-  const operationId = context.footer.operationKey(operationKeyOf(operation.operationId));
+  const operationId = context.footer.operationKey(operationKeyOf(textAt(operation, "operationId")));
   context.footer.addOperation(() =>
     irProperty(toPropertyName(operationId), irObject(operationMembers(merged, location, context)), {
       isReadonly: context.options.immutable,
@@ -81,7 +92,7 @@ function operationMember(
 ): IrPropertySignature {
   const type =
     "$ref" in operation
-      ? refType(operation.$ref)
+      ? refType(refOfReference(operation))
       : operationType(pathItem, operation, { ...location, path }, context);
   return documentMember(name, type, operation, { isReadonly: context.options.immutable });
 }
@@ -93,7 +104,10 @@ function methodMember(
   location: SchemaLocation,
   context: TransformContext,
 ): IrPropertySignature {
-  const operation = pathItem[method];
+  // An operation without a value (`get:`) is no operation.
+  const operation = pathItem[method]
+    ? objectAt<OperationEntry>(pathItem, method, EXPECTED.OPERATION)
+    : undefined;
   if (!isIncludedOperation(operation, context)) {
     const isReadonly = context.options.immutable;
     return irProperty(toPropertyName(method), irKeyword("never"), { isOptional: true, isReadonly });
@@ -111,13 +125,18 @@ function additionalOperationsMember(
   location: SchemaLocation,
   context: TransformContext,
 ): IrPropertySignature | null {
-  const entries = documentEntries(pathItem.additionalOperations ?? {}, context.options);
-  const members = entries
-    .filter(([, operation]) => isIncludedOperation(operation, context))
-    .map(([method, operation]) => {
-      const path = appendPointer(location.path, [ADDITIONAL_OPERATIONS_KEY, method]);
-      return operationMember({ name: method, operation, path }, pathItem, location, context);
-    });
+  const operations = optionalMapAt<OperationEntry>(
+    pathItem,
+    ADDITIONAL_OPERATIONS_KEY,
+    EXPECTED.OPERATION,
+  );
+  const members = documentEntries(operations, context.options).flatMap(([method, operation]) => {
+    if (!isIncludedOperation(operation, context)) {
+      return [];
+    }
+    const path = appendPointer(location.path, [ADDITIONAL_OPERATIONS_KEY, method]);
+    return [operationMember({ name: method, operation, path }, pathItem, location, context)];
+  });
   return members.length > 0
     ? irProperty(toPropertyName(ADDITIONAL_OPERATIONS_KEY), irObject(members), {
         isReadonly: context.options.immutable,
@@ -136,7 +155,7 @@ export function pathItemType(
 ): IrType {
   const parametersLocation = { ...location, path: appendPointer(location.path, ["parameters"]) };
   const members: IrMember[] = [
-    parametersMember(pathItem.parameters ?? [], parametersLocation, context),
+    parametersMember(listedParameters(pathItem), parametersLocation, context),
     ...HTTP_METHODS.map((method) => methodMember(method, pathItem, location, context)),
   ];
   if (pathItem[QUERY_METHOD] !== undefined) {

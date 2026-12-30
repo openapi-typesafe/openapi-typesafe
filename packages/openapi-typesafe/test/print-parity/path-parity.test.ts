@@ -32,8 +32,10 @@ import originalTransformWebhooksObject from "./original/webhooks-object.js";
 import {
   type ContextInput,
   contextInput,
+  failureText,
   hasBooleanPathKey,
   hasDuplicateEnumMembers,
+  hasPathWithoutValue,
   hasRedeclaredConstArrays,
   hasRepeatedEnumDeclarations,
   hasRepeatedOperationKeys,
@@ -99,7 +101,7 @@ function printEnum(make: (value: never) => IrEnumDeclaration | ts.Node, value: u
   try {
     return astToString([make(value as never)]);
   } catch (error) {
-    return `error: ${(error as Error).message}`;
+    return failureText(error);
   }
 }
 
@@ -173,6 +175,7 @@ describe("path transformer parity with the fork base", () => {
     "makeApiPathsEnum matches the original",
     () =>
       property(paths, (value) => {
+        fc.pre(!hasPathWithoutValue(value));
         const original = printEnum(originalMakeApiPathsEnum, value);
         fc.pre(!hasDuplicateEnumMembers(original) && !hasRedeclaredConstArrays(original));
         fc.pre(!hasRepeatedEnumDeclarations(original));

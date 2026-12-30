@@ -5,6 +5,7 @@ import type { FileCheck } from "../application/ports/file-system.js";
 import type { Logger } from "../application/ports/logger.js";
 import type { SchemaLoader } from "../application/ports/schema-loader.js";
 import { withStackOverflowReported } from "../application/stack-overflow.js";
+import { withPlacesNamed } from "../domain/openapi/named-places.js";
 import {
   ineffectiveFixNotices,
   type OutputFix,
@@ -152,12 +153,10 @@ export async function createDocumentRun(
     fix,
     // The scan walks every schema before the transform does, so on a larger stack, where loading
     // passed, it is the first step to run out.
-    discriminators: withStackOverflowReported("transform", () =>
-      findDiscriminators(schema, {
-        silent,
-        logger,
-        fixes: new Set(fix),
-      }),
+    discriminators: withPlacesNamed(schema, () =>
+      withStackOverflowReported("transform", () =>
+        findDiscriminators(schema, { silent, logger, fixes: new Set(fix) }),
+      ),
     ),
     injectFooter: [],
     redoc: ports.redoc,

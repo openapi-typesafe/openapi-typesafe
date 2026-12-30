@@ -75,14 +75,28 @@ which asks for the full version in quotes. Turning the number into text was reje
 
 ## Amendment (2026-12-30, second): values of a wrong kind name their place
 
-`get:` without a value, a parameter that is a name (`parameters: [id]`) or a number as an
-`operationId` pass the default lint and ended in a `TypeError` of Redocly or of the transform: exit
-code `70` and a stack trace that says nothing about the place. They now fail with
-`SCHEMA_OBJECT_INVALID`, as a schema that is no object does: `Expected an Operation Object, received
-null at #/paths/~1a/get`. The `TypeError` is the `cause`.
+A parameter that is a name (`parameters: [id]`), a number as an `operationId` or `allOf: 3` pass the
+default lint and ended in a `TypeError` of Redocly or of the transform: exit code `70` and a stack
+trace that says nothing about the place. They now fail with `SCHEMA_OBJECT_INVALID`, as a schema that
+is no object does: `Expected a string, received number at #/paths/~1a/get/operationId`.
 
-The document is searched only after a step failed with a `TypeError` (`invalid-objects.ts`), as for
-the keys Redocly cannot walk. Checking each document first was rejected: the generator reads past
-many wrong values (`parameters: null`), and documents that have types today would fail. A `TypeError`
-of a document without such a value stays a bug with exit code `70`. So does one from a wrong value in
-a `$ref`'d file while Redocly loads it, since the place of that file in the document is not known then.
+1. **The code that reads a value checks it** (`domain/openapi/document-reads.ts`), so the error is
+   about the value the run failed on. The reads accept what the generator always read past
+   (`parameters:` without a value, a number where a map belongs), so a document that has types keeps
+   them.
+2. **The reader knows the object that holds the value, not its place.** It throws with that object
+   and the key, and the run finds the object in its document by identity (`withPlacesNamed`). A copy
+   the generator makes of a document object remembers its original (`derivedFrom`). An object that is
+   not in the document (a callback made it) has no place, and the message names only the key.
+3. **Only these errors get a place.** A `TypeError` of a callback, of a Redocly plugin or of a bug
+   reaches the caller as it was thrown.
+4. **An operation without a value (`get:`) is no operation.** YAML's null means that the field is
+   absent, and openapi-typescript 7.13 types the method as `never` from its CLI. Redocly's rules for
+   operations read fields of it, so the lint gives it a type of its own that they do not visit
+   (`lint-types.ts`), for the default config and the user's.
+5. **Before the document is bundled the place is in the file that has the value**, which the message
+   names (`at #/get/... in path.yaml`). After that it is the place that the `$ref`s lead to.
+
+Rejected: searching the document for a wrong value after a `TypeError`. It named the first odd value
+of the document, such as an `x-` key under `paths`, where the run had failed on another one or in a
+callback. Checking each document first was rejected too: it refuses documents that have types today.

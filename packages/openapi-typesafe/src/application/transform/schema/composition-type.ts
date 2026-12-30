@@ -1,5 +1,7 @@
 import { irKeyword, irRecord } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
+import { derivedFrom } from "../../../domain/openapi/derived-object.js";
+import { EXPECTED, objectListAt, refOfReference } from "../../../domain/openapi/document-reads.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { requirableRefType } from "../ref-pointer/pointer-type.js";
@@ -24,10 +26,7 @@ import { unevaluatedPropertiesType } from "./unevaluated-properties.js";
 import { isCompositionNullable, isExcludedProperty } from "./value-schemas.js";
 import { variantsType } from "./variant-types.js";
 
-/**
- * Whether an `allOf` item is a `$ref`. Like the original, this uses `in`, so a boolean item throws
- * a TypeError instead of being accepted.
- */
+/** Whether an `allOf` item, which `allOfItems` checked to be an object, is a `$ref`. */
 function isRefItem(item: Schema): item is { readonly $ref: string } {
   return "$ref" in (item as object);
 }
@@ -85,9 +84,12 @@ function refItemType(
 
 /** An inline item merges the parent's `required` keys with its own. */
 function inlineItemType(item: Schema, required: readonly string[], request: SchemaRequest): IrType {
-  const own = typeof item === "object" ? (requiredKeysOf(item as SchemaObject) ?? []) : [];
+  const own = requiredKeysOf(item as SchemaObject) ?? [];
   return request.transformNested(
-    { ...(item as SchemaObject), required: [...required, ...own] },
+    derivedFrom(item as object, {
+      ...(item as SchemaObject),
+      required: [...required, ...own],
+    }),
     request.location,
     { baseSchemas: request.baseSchemas, inlineRank: request.inlineRank },
   );
@@ -129,7 +131,7 @@ interface AllOfItemShape {
  * the union's mapping names the schema: then it is a member, as the discriminator scan has it.
  */
 function allOfItemShape(item: Schema, request: SchemaRequest): AllOfItemShape {
-  const ref = isRefItem(item) ? item.$ref : undefined;
+  const ref = isRefItem(item) ? refOfReference(item) : undefined;
   const discriminator =
     (ref !== undefined && request.context.discriminators.objectAt(ref)) ||
     (item as SchemaObject).discriminator;
@@ -176,9 +178,7 @@ function allOfItemType(
  */
 function allOfRefBases(items: readonly Schema[], request: SchemaRequest): BaseSchema[] {
   return items.flatMap((item): BaseSchema[] => {
-    // A boolean item throws where `allOfItemType` meets it, as in the original, not here.
-    const isRef = typeof item === "object" && item !== null && isRefItem(item);
-    const shape = isRef ? allOfItemShape(item, request) : undefined;
+    const shape = isRefItem(item) ? allOfItemShape(item, request) : undefined;
     if (shape?.ref === undefined || shape.isOwnKeywords) {
       return [];
     }
@@ -248,9 +248,16 @@ function requiredKeys(schema: SchemaObject, presenceKeys: readonly string[]): re
   return presenceKeys.length === 0 ? own : [...new Set([...own, ...presenceKeys])];
 }
 
+/**
+ * The `allOf` items. As in the original, an item that is no object is an error, a boolean too.
+ */
+function allOfItems(schema: SchemaObject): readonly Schema[] {
+  return objectListAt<Schema>(schema, "allOf", EXPECTED.SCHEMA);
+}
+
 function composedType(schema: SchemaObject, request: SchemaRequest): IrType | null {
   let type: IrType | null = null;
-  const { members, required } = allOfMembers(schema.allOf ?? [], request);
+  const { members, required } = allOfMembers(allOfItems(schema), request);
   const based = withRefBases(schema, members, request);
   const parts = inlineParts(schema, members, request);
   const core = coreType(schema, partRequest(parts, OWN_KEYWORDS_PART, based));
