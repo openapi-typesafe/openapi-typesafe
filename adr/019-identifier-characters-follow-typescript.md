@@ -63,3 +63,9 @@ every kept character is also an identifier character for the newest TypeScript o
 characters become `_` in names built from document text, and an IR name that contains one is
 refused. TypeScript 7 has no scanner API; the type-check of the output with it (ADR-006) shows
 whether it accepts a different set.
+
+## Amendment (2026-12-30): Unicode 18
+
+Node.js 24.24 and 26.15 follow Unicode 18, and the test found its new letters. The table is
+generated again. It is longer than one source file may be, so the script writes two
+(`newer-identifier-start.ts`, `newer-identifier-part.ts`).

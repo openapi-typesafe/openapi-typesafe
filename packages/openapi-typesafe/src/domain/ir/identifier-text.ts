@@ -1,4 +1,5 @@
-import { NEWER_IDENTIFIER_PART, NEWER_IDENTIFIER_START } from "./newer-identifier-ranges.js";
+import { NEWER_IDENTIFIER_PART } from "./newer-identifier-part.js";
+import { NEWER_IDENTIFIER_START } from "./newer-identifier-start.js";
 
 /**
  * Identifier rules of ECMAScript (Unicode `ID_Start` / `ID_Continue`, plus `$`, `_`, ZWNJ and
