@@ -21,7 +21,7 @@ import { allOfMembers } from "./presence-members.js";
 import { requiredKeysOf } from "./required-keys.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
 import { unevaluatedPropertiesType } from "./unevaluated-properties.js";
-import { isCompositionNullable } from "./value-schemas.js";
+import { isCompositionNullable, isExcludedProperty } from "./value-schemas.js";
 import { variantsType } from "./variant-types.js";
 
 /**
@@ -32,8 +32,18 @@ function isRefItem(item: Schema): item is { readonly $ref: string } {
   return "$ref" in (item as object);
 }
 
+/** Whether the type of the target has the property: `--exclude-deprecated` may leave it out. */
+function hasTypedProperty(target: SchemaObject, key: string, request: SchemaRequest): boolean {
+  const { properties } = target;
+  if (properties === undefined || !Object.hasOwn(properties, key)) {
+    return false;
+  }
+  return Boolean(properties[key]) && !isExcludedProperty(properties[key], request.context);
+}
+
 /**
- * The parent's `required` keys that the target at `ref` defines. A target that the discriminator
+ * The parent's `required` keys that the type of the target at `ref` has: `WithRequired` with any
+ * other key does not compile. A target that the discriminator
  * scan gave its property got none: the scan made that property required, but the other keys were
  * lost too. With `discriminator-member-required` only keys the target requires already are left
  * out (#2162).
@@ -44,7 +54,7 @@ function keysToRequire(
   required: readonly string[],
   request: SchemaRequest,
 ): readonly string[] {
-  const defined = required.filter((key) => Boolean(target.properties?.[key]));
+  const defined = required.filter((key) => hasTypedProperty(target, key, request));
   if (!request.context.discriminators.isHandled(ref)) {
     return defined;
   }
