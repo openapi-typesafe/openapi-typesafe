@@ -7,12 +7,13 @@ import type { SourceString } from "../domain/source-migration.js";
 /**
  * Why a file is not read or not written. "outside-root": it resolves to a place outside the
  * project folder. "not-utf-8": its bytes are not UTF-8, so its text cannot be changed without
- * changing other characters. "io-error": the file system refused, with the error code it gave.
+ * changing other characters. "io-error": the file system refused, with the error code it gave, and
+ * for a write the path of the file that stands in the way when it is not the file itself.
  */
 export type FileProblem =
   | { readonly kind: "outside-root" }
   | { readonly kind: "not-utf-8" }
-  | { readonly kind: "io-error"; readonly code: string };
+  | { readonly kind: "io-error"; readonly code: string; readonly blockedBy?: string };
 
 /** A path that a listing named but the migration does not read or write. */
 export interface SkippedFile {

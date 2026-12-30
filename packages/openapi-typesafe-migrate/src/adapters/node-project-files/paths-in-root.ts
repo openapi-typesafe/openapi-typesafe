@@ -41,6 +41,19 @@ export async function realPathInRoot(root: string, path: string): Promise<string
 }
 
 /**
+ * The file that a failed call names, by its path in the root: where a rename fails, the file it
+ * should replace. Undefined for an error that names none (a full disk) or one outside the root.
+ */
+export async function pathOfFailure(root: string, error: unknown): Promise<string | undefined> {
+  const { path, dest } = error as NodeJS.ErrnoException & { readonly dest?: string };
+  const named = dest ?? path;
+  const realRoot = await realpath(root);
+  return named !== undefined && isInFolder(realRoot, named)
+    ? relative(realRoot, named).split(sep).join("/")
+    : undefined;
+}
+
+/**
  * Git also lists links and tracked files deleted from the working tree; only regular files that
  * exist are the project's files. A directory is a submodule or a nested repository. A path whose
  * real path is outside the root (by `..`, a linked parent folder, or a link itself) is "outside",

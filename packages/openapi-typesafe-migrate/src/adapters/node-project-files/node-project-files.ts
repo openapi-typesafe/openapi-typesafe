@@ -1,16 +1,6 @@
 import type { Dirent } from "node:fs";
-import {
-  chmod,
-  lstat,
-  readdir,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { join } from "node:path";
 import type {
   FileProblem,
   FileRead,
@@ -24,8 +14,9 @@ import type {
 } from "../../application/ports.js";
 import type { FolderListing } from "../../domain/make-wildcards.js";
 import type { GitFileList } from "../git-file-list/git-file-list.js";
+import type { FileReplacer } from "./file-replacement.js";
 import { decodeUtf8, errorCode } from "./file-text.js";
-import { entryAt, type ListedEntry, realPathInRoot } from "./paths-in-root.js";
+import { entryAt, type ListedEntry, pathOfFailure, realPathInRoot } from "./paths-in-root.js";
 import { listFolderEntries, readUnlistedFile } from "./unlisted-files.js";
 
 /**
@@ -48,24 +39,20 @@ const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
 ]);
 
 const CURRENT_DIRECTORY = ".";
-/** The new text is written next to the file under this suffix, then renamed over it. */
-const TEMPORARY_SUFFIX = ".openapi-typesafe-migrate.tmp";
-const PERMISSION_BITS = 0o7777;
-/** Only the owner can read the new text until it has the mode of the file it replaces. */
-const TEMPORARY_MODE = 0o600;
 const OUTSIDE_ROOT: FileProblem = { kind: "outside-root" };
 /** The error codes that say no file is at a path: none there, or a file where a folder is. */
 const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
 /** The problem of a failed file system call; an error without an error code is passed on. */
-function ioProblem(error: unknown): FileProblem {
+function ioProblem(error: unknown): Extract<FileProblem, { kind: "io-error" }> {
   return { kind: "io-error", code: errorCode(error) };
 }
 
-/** What the project files read besides the file system. */
+/** What the project files work with besides the file system they read. */
 export interface NodeProjectFilesOptions {
   readonly git: GitFileList;
   readonly logger: Logger;
+  readonly replacer: FileReplacer;
 }
 
 function isInSkippedDirectory(path: string): boolean {
@@ -203,33 +190,17 @@ class NodeProjectFiles implements ProjectFiles {
       if (target === undefined) {
         return { kind: "failed", reason: OUTSIDE_ROOT };
       }
-      await this.#replace(target, text, path);
+      // A hard link to a file outside the root keeps its old text, and is reported in the log.
+      const { linkCount } = await this.#options.replacer.replace(target, text);
+      if (linkCount > 1) {
+        this.#options.logger.warn("hard_link_separated", { path, linkCount });
+      }
       return { kind: "written" };
     } catch (error) {
-      return { kind: "failed", reason: ioProblem(error) };
-    }
-  }
-
-  /**
-   * Writes a new file and renames it over the old one, so the write never goes through a link: a
-   * hard link to a file outside the root keeps its old text, and is reported in the log. The new
-   * file keeps the mode of the old one.
-   */
-  async #replace(target: string, text: string, path: string): Promise<void> {
-    const { mode, nlink } = await lstat(target);
-    // `wx`: a leftover of a failed run is not overwritten; the error names it.
-    const temporary = join(dirname(target), `.${basename(target)}${TEMPORARY_SUFFIX}`);
-    await writeFile(temporary, text, { encoding: "utf8", flag: "wx", mode: TEMPORARY_MODE });
-    try {
-      // The mode is set after the write, because `writeFile`'s mode is reduced by the umask.
-      await chmod(temporary, mode & PERMISSION_BITS);
-      await rename(temporary, target);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
-    }
-    if (nlink > 1) {
-      this.#options.logger.warn("hard_link_separated", { path, linkCount: nlink });
+      const blockedBy = await pathOfFailure(this.#root, error);
+      const problem = ioProblem(error);
+      const isOtherFile = blockedBy !== undefined && blockedBy !== path;
+      return { kind: "failed", reason: isOtherFile ? { ...problem, blockedBy } : problem };
     }
   }
 }

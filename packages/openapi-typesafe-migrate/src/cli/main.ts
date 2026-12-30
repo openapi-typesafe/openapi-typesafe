@@ -9,10 +9,15 @@ import {
 } from "../adapters/json-lines-logger/json-lines-logger.js";
 import { createJsonTextReader } from "../adapters/json-text/json-text.js";
 import {
+  FileReplacer,
+  NODE_REPLACEMENT_FILE_SYSTEM,
+} from "../adapters/node-project-files/file-replacement.js";
+import {
   createNodeProjectFiles,
   inspectProjectRoot,
 } from "../adapters/node-project-files/node-project-files.js";
 import { createPipeSafeWriter } from "../adapters/pipe-safe-writer/pipe-safe-writer.js";
+import { createStopSignals } from "../adapters/stop-signals/stop-signals.js";
 import { createTypescriptCallbackRewriter } from "../adapters/typescript-parser/rewriter.js";
 import { createTypescriptStringScanner } from "../adapters/typescript-parser/source-strings.js";
 import { createYamlTextReader } from "../adapters/yaml-text/yaml-text.js";
@@ -52,13 +57,16 @@ const createGit = (root: string) =>
     projectRoot: root,
   });
 
+const replacer = new FileReplacer(NODE_REPLACEMENT_FILE_SYSTEM, createStopSignals(process));
+
 const dependencies: CliDependencies = {
   version: readVersion(),
   cwd: process.cwd(),
   writeStdout: createPipeSafeWriter(process.stdout),
   writeStderr: createPipeSafeWriter(process.stderr),
   inspectRoot: inspectProjectRoot,
-  createFiles: (root, logger) => createNodeProjectFiles(root, { git: createGit(root), logger }),
+  createFiles: (root, logger) =>
+    createNodeProjectFiles(root, { git: createGit(root), logger, replacer }),
   createLogger,
   rewriter: createTypescriptCallbackRewriter(),
   scanner: createTypescriptStringScanner(),

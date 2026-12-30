@@ -62,4 +62,12 @@ describe("writeFailedMessage", () => {
   it("writeFailedMessage describes every reason a file was not written", () => {
     expect(PROBLEMS.map((problem) => writeFailedMessage("a.ts", problem))).toMatchSnapshot();
   });
+
+  it("writeFailedMessage names the other file that stands in the way", () => {
+    const problem = { kind: "io-error", code: "EPERM", blockedBy: "src/.a.ts.tmp" } as const;
+
+    expect(writeFailedMessage("src/a.ts", problem)).toBe(
+      "Writing stopped: src/a.ts could not be written (EPERM at src/.a.ts.tmp).",
+    );
+  });
 });

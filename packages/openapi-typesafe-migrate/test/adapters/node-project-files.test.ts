@@ -19,14 +19,23 @@ import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitListing } from "../../src/adapters/git-file-list/git-file-list.js";
 import {
+  FileReplacer,
+  NODE_REPLACEMENT_FILE_SYSTEM,
+} from "../../src/adapters/node-project-files/file-replacement.js";
+import {
   createNodeProjectFiles,
   inspectProjectRoot,
 } from "../../src/adapters/node-project-files/node-project-files.js";
 import { FixedGitFileList } from "../fakes/fixed-git-file-list.js";
+import { ManualStopSignals } from "../fakes/manual-stop-signals.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { createRealGitFileList } from "./real-git.js";
 
 const NOT_A_REPOSITORY: GitListing = { kind: "unavailable", reason: "not a git repository" };
+
+const TEMPORARY = "src/.a.ts.openapi-typesafe-migrate.tmp";
+
+const newReplacer = () => new FileReplacer(NODE_REPLACEMENT_FILE_SYSTEM, new ManualStopSignals());
 
 /** How long a read of a named pipe may take before the test takes it as waiting for a writer. */
 const PIPE_WAIT_MS = 2000;
@@ -70,7 +79,8 @@ describe("NodeProjectFiles", () => {
   function filesWith(listing: GitListing, nested: ReadonlyMap<string, GitListing> = new Map()) {
     const git = new FixedGitFileList(listing, nested);
     const logger = new RecordingLogger();
-    return { files: createNodeProjectFiles(root, { git, logger }), git, logger };
+    const replacer = newReplacer();
+    return { files: createNodeProjectFiles(root, { git, logger, replacer }), git, logger };
   }
 
   it("listFiles lists what git lists, without skipped folders, links and deleted files", async () => {
@@ -239,7 +249,8 @@ describe("NodeProjectFiles", () => {
   function filesWithGit(directory: string) {
     const logger = new RecordingLogger();
     const git = createRealGitFileList(root);
-    return { files: createNodeProjectFiles(join(root, directory), { git, logger }), logger };
+    const options = { git, logger, replacer: newReplacer() };
+    return { files: createNodeProjectFiles(join(root, directory), options), logger };
   }
 
   it("listFiles with git walks a project that the repository around it ignores", async () => {
@@ -351,14 +362,24 @@ describe("NodeProjectFiles", () => {
     expect((await stat(join(root, "scripts/gen.sh"))).mode & 0o777).toBe(0o750);
   });
 
-  it("write does not overwrite a leftover temporary file", async () => {
+  it("write goes on past a leftover temporary file of a killed run", async () => {
     await put("src/a.ts", "old");
-    await put("src/.a.ts.openapi-typesafe-migrate.tmp", "leftover");
+    await put(TEMPORARY, "leftover");
     const { files } = filesWith(NOT_A_REPOSITORY);
 
-    expect(await files.write("src/a.ts", "new")).toEqual({
+    expect(await files.write("src/a.ts", "new")).toEqual({ kind: "written" });
+    expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("new");
+    expect(await readdir(join(root, "src"))).toEqual(["a.ts"]);
+  });
+
+  it("write that fails names the file that stands in the way", async () => {
+    await put("src/a.ts", "old");
+    await mkdir(join(root, TEMPORARY));
+    const { files } = filesWith(NOT_A_REPOSITORY);
+
+    expect(await files.write("src/a.ts", "new")).toMatchObject({
       kind: "failed",
-      reason: { kind: "io-error", code: "EEXIST" },
+      reason: { kind: "io-error", blockedBy: TEMPORARY },
     });
     expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("old");
   });
@@ -367,7 +388,10 @@ describe("NodeProjectFiles", () => {
     await put("src/a/b.ts", "");
     const { files } = filesWith(NOT_A_REPOSITORY);
 
-    expect(await files.write("src/a", "new")).toMatchObject({ kind: "failed" });
+    const failed = await files.write("src/a", "new");
+
+    expect(failed).toMatchObject({ kind: "failed", reason: { kind: "io-error" } });
+    expect(failed).not.toHaveProperty("reason.blockedBy");
     expect(await readdir(join(root, "src"))).toEqual(["a"]);
   });
 

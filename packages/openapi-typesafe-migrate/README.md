@@ -287,8 +287,12 @@ then: the renames of the other files go together with those the skipped file was
 dependency and the imports that use it, a script and its callers), so writing them alone would
 leave the project half renamed. A bug in a reader of the whole project stops the run before
 anything is written, and the message names the file it was reading. Please report such a bug.
-Every file is read and migrated before the first one is written. If a write fails, the writing stops, the command exits with `1`, and the report names
-the files written before it and the ones that were not.
+Every file is read and migrated before the first one is written. If a write fails, the writing
+stops, the command exits with `1`, and the report names the files written before it, the ones that
+were not, and the file that stands in the way when it is another one. A run that was stopped
+midway (Ctrl+C, a killed CI job) leaves each file with its old text or its new one: run the command
+again to finish. It writes each new text under a temporary name next to the file
+(`.<name>.openapi-typesafe-migrate.tmp`) and removes such a file that a killed run left.
 The report and the log show a spec with credentials (`git+https://<token>@…`) as
 `git+https://***@…`; the file keeps it as written.
 

@@ -78,7 +78,7 @@ function writeProblemMessage(reason: FileProblem): string {
     case "not-utf-8":
       return "its text is not UTF-8";
     case "io-error":
-      return reason.code;
+      return reason.blockedBy === undefined ? reason.code : `${reason.code} at ${reason.blockedBy}`;
     default:
       return assertNever(reason);
   }
