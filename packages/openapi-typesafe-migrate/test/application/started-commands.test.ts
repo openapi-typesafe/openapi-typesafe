@@ -14,7 +14,13 @@ import {
   UNCHANGED_POWERSHELL,
 } from "../support/powershell-command-cases.js";
 import { migratedProgram, startedRuns } from "../support/program-oracle.js";
-import { KEPT_PYTHON, RENAMED_PYTHON, UNCHANGED_PYTHON } from "../support/python-command-cases.js";
+import {
+  KEPT_LOOKUPS_PYTHON,
+  KEPT_PYTHON,
+  LOOKUP_PYTHON,
+  RENAMED_PYTHON,
+  UNCHANGED_PYTHON,
+} from "../support/python-command-cases.js";
 import { withNewNames } from "../support/runner-oracle.js";
 
 /** The generators that a program starts itself, against the real interpreter (program-oracle.ts). */
@@ -111,6 +117,26 @@ describe("migrateProject and a generator that Python starts", () => {
     expect(after).toEqual(before.map(withNewNames));
     expect(migrated.steps).toEqual([]);
     expect((await migratedProgram(PYTHON_FILE, migrated.text)).text).toBe(migrated.text);
+  });
+
+  it.each(LOOKUP_PYTHON)(
+    "python finds the installed generator before and after: %s",
+    async (_, text) => {
+      const migrated = await migratedProgram(PYTHON_FILE, text);
+
+      const before = startedRuns(PYTHON, PYTHON_FILE, text, ["openapi-typescript"]);
+      const after = startedRuns(PYTHON, PYTHON_FILE, migrated.text, ["openapi-typesafe"]);
+      expect(before).toEqual(["RUN [openapi-typescript] [a.yaml] [-it]"]);
+      expect(after).toEqual(before.map(withNewNames));
+      expect(migrated.steps).toEqual([]);
+    },
+  );
+
+  it.each(KEPT_LOOKUPS_PYTHON)("a lookup stays with a step: %s", async (_, text) => {
+    const migrated = await migratedProgram(PYTHON_FILE, text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toContainEqual(expect.objectContaining({ kind: "old-name-left" }));
   });
 
   it.each(KEPT_PYTHON)("a name stays with a step: %s", async (_, text, blockedBy) => {

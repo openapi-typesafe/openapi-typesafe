@@ -4,6 +4,7 @@ import {
   type HostPart,
   type HostWord,
   heldWord,
+  lookupCommand,
   openPart,
 } from "./host-scripts.js";
 import { PythonNames, splitTokens } from "./python-names.js";
@@ -34,6 +35,10 @@ const FORMS: ReadonlyMap<string, CommandForm> = new Map([
   ["asyncio.create_subprocess_shell", "line"],
   ["asyncio.create_subprocess_exec", "words"],
 ]);
+/** The function that looks a program up, and the words beside a call that only test its result. */
+const LOOKUP = "shutil.which";
+const TESTS_BEFORE: readonly string[] = ["if", "elif", "not"];
+const TEST_AFTER = "is";
 const SPREADS: readonly string[] = ["*", "**"];
 const LIST_OPENERS: readonly string[] = ["[", "("];
 const SHELL_OPTION = "shell=True";
@@ -56,34 +61,50 @@ class PythonCommands {
   }
 
   read(): HostCommand[] {
-    return this.tokens.flatMap(({ text, depth }, index) => {
-      const isCall = text === "(" && depth < MAX_DEPTH;
-      const form = isCall ? FORMS.get(this.calleeBefore(index) ?? "") : undefined;
-      return form === undefined ? [] : this.commandOf(form, this.argumentsAt(index));
-    });
+    return this.tokens.flatMap(({ text, depth }, index) =>
+      text === "(" && depth < MAX_DEPTH ? this.callAt(index) : [],
+    );
   }
 
-  /** The full name of the function whose arguments the bracket at `index` opens. */
-  private calleeBefore(index: number): string | undefined {
-    const names: string[] = [];
-    let at = index - 1;
-    while (this.tokens[at]?.kind === "name") {
-      names.unshift(this.tokens[at]?.text ?? "");
-      if (this.tokens[at - 1]?.text !== ".") {
-        return this.names.functionOf(names);
-      }
-      at -= 2;
+  /** The command of the call whose arguments the bracket at `open` opens. */
+  private callAt(open: number): HostCommand[] {
+    let start = open - 1;
+    while (this.tokens[start - 1]?.text === "." && this.tokens[start]?.kind === "name") {
+      start -= 2;
     }
-    return undefined;
+    const callee = this.tokens.slice(Math.max(start, 0), open);
+    const names = callee.filter(({ kind }) => kind === "name").map(({ text }) => text);
+    const isName = callee[0]?.kind === "name";
+    const called = isName ? (this.names.functionOf(names) ?? "") : "";
+    const form = FORMS.get(called);
+    if (called === LOOKUP) {
+      return this.lookupAt(start, open);
+    }
+    return form === undefined ? [] : this.commandOf(form, this.argumentsAt(open));
   }
 
-  private argumentsAt(open: number): Tokens[] {
+  /** The lookup of a program, where the file only tests whether the program is there. */
+  private lookupAt(start: number, open: number): HostCommand[] {
+    const before = this.tokens[start - 1]?.text ?? "";
+    const after = this.tokens[this.closeOf(open) + 1]?.text;
+    const [name = [], ...others] = this.argumentsAt(open).map((value) => this.partsOf(value));
+    const isPlain = others.length === 0 && name.length === 1 && name[0]?.isOpen === false;
+    const isTest = TESTS_BEFORE.includes(before) || after === TEST_AFTER;
+    return isPlain && isTest ? [lookupCommand(name)] : [];
+  }
+
+  private closeOf(open: number): number {
     const depth = this.tokens[open]?.depth ?? 0;
     let close = open + 1;
     while (this.tokens[close] !== undefined && this.tokens[close]?.depth !== depth) {
       close += 1;
     }
-    return splitTokens(this.tokens.slice(open + 1, close), ",", depth + 1);
+    return close;
+  }
+
+  private argumentsAt(open: number): Tokens[] {
+    const depth = this.tokens[open]?.depth ?? 0;
+    return splitTokens(this.tokens.slice(open + 1, this.closeOf(open)), ",", depth + 1);
   }
 
   private commandOf(form: CommandForm, values: readonly Tokens[]): HostCommand[] {

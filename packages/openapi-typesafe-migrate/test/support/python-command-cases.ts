@@ -45,6 +45,33 @@ export const RENAMED_PYTHON: readonly ProgramCase[] = [
   ],
 ];
 
+const RUN = 'subprocess.run(["openapi-typescript", "a.yaml", "-it"])\n';
+
+/** Lookups that guard a run: python finds the one generator that is installed before and after. */
+export const LOOKUP_PYTHON: readonly ProgramCase[] = [
+  ["a condition", `import shutil\n${SUB}if shutil.which("openapi-typescript"):\n    ${RUN}`],
+  [
+    "a condition with not",
+    `from shutil import which\n${SUB}if not which('openapi-typescript'):\n    raise SystemExit(0)\n${RUN}`,
+  ],
+  [
+    "a comparison",
+    `import shutil\n${SUB}found = shutil.which("openapi-typescript") is not None\nif found:\n    ${RUN}`,
+  ],
+];
+
+/** Lookups that keep the old name: the program they find is run, or the run is not seen. */
+export const KEPT_LOOKUPS_PYTHON: readonly ProgramCase[] = [
+  [
+    "a result that is run",
+    `import shutil\n${SUB}tool = shutil.which("openapi-typescript")\nsubprocess.run([tool, "a.yaml"])\n`,
+  ],
+  [
+    "a list in a variable",
+    `import shutil\n${SUB}cmd = ["openapi-typescript", "a"] if shutil.which("openapi-typescript") else ["npx", "openapi-typescript", "a"]\nsubprocess.run(cmd)\n`,
+  ],
+];
+
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_PYTHON: readonly KeptCase[] = [
   ["a spread", `${SUB}subprocess.run(["npx", "openapi-typescript", "a", *flags])\n`, "*flags"],
