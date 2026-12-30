@@ -1,4 +1,4 @@
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { fileUrlOf, resolveLocationUrl } from "../../src/cli/cli-output.js";
@@ -13,9 +13,9 @@ import { createFakeCli, type FakeCli, fakePath, fakeRedoclyConfig, fakeUrl } fro
 
 const CONFIG_PATH = fakePath("/work/api/redocly.yaml");
 
-function withConfig(cli: FakeCli, apis: Record<string, Record<string, unknown>>): FakeCli {
-  cli.redoclyConfigs.configs.set(CONFIG_PATH, fakeRedoclyConfig(apis, CONFIG_PATH));
-  cli.redoclyConfigs.found = CONFIG_PATH;
+function withConfig(cli: FakeCli, apis: Record<string, Record<string, unknown>>, configPath = CONFIG_PATH): FakeCli {
+  cli.redoclyConfigs.configs.set(configPath, fakeRedoclyConfig(apis, configPath));
+  cli.redoclyConfigs.found = configPath;
   return cli;
 }
 
@@ -119,6 +119,35 @@ describe("runCli: backslashes in redocly.yaml", () => {
 
     expect(await runCli([], cli.deps)).toBe(2);
     expect(cli.logger.messages("error").filter((line) => line.includes("(CLI_OUTPUT_DUPLICATE)"))).toHaveLength(2);
+    expect(writtenFiles(cli)).toEqual([]);
+  });
+});
+
+/**
+ * The system gives the path of the config it found, so there a backslash is part of a folder's
+ * name where the system allows that (Linux, macOS), and no separator to rewrite.
+ */
+describe("runCli: a redocly.yaml in a folder with a backslash in its name", () => {
+  const configPath = fakePath("/work/d\\e/redocly.yaml");
+  const inFolder = (name: string) => new URL(name, pathToFileURL(configPath));
+
+  it("runCli reads root and writes output next to the config", async () => {
+    const apis = { a: { root: "a.yaml", "x-openapi-ts": { output: "a.ts" } } };
+    const cli = withConfig(createFakeCli(), apis, configPath);
+
+    expect(await runCli([], cli.deps)).toBe(0);
+
+    expect(cli.generator.calls.map(({ source }) => String(source))).toEqual([inFolder("a.yaml").href]);
+    expect(writtenFiles(cli)).toEqual([fileURLToPath(inFolder("a.ts"))]);
+  });
+
+  it("runCli with that config as the output does not overwrite it", async () => {
+    const apis = { a: { root: "a.yaml", "x-openapi-ts": { output: "redocly.yaml" } } };
+    const cli = withConfig(createFakeCli(), apis, configPath);
+
+    expect(await runCli([], cli.deps)).toBe(2);
+
+    expect(cli.logger.messages("error")[0]).toContain("(CLI_OUTPUT_IS_INPUT)");
     expect(writtenFiles(cli)).toEqual([]);
   });
 });
