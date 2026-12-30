@@ -60,6 +60,11 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     base: 5000,
     run: (size) => withTasks(`"bash gen.sh"\n"${'\\"'.repeat(size)}`),
   },
+  "a command of N words that a script does not set": {
+    base: 1000,
+    run: (size) =>
+      stepsOf({ ...PROJECT, "gen.sh": `npx openapi-typescript ${`${HOLE}A} `.repeat(size)}\n` }),
+  },
   "N backquotes and tripled quotes that nothing closes": {
     base: 1000,
     run: (size) => withTasks(`"bash gen.sh"\n\`${"\"\"\"\n'''x".repeat(size)}`),
