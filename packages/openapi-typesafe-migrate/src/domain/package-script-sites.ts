@@ -1,8 +1,9 @@
 import { appendedRules } from "./appended-words.js";
+import { CONTAINER_PROGRAMS, startsOf } from "./command-folders.js";
 import { managerFolder } from "./github-env-scripts.js";
 import { pushTo } from "./list-append.js";
 import { type CallableScripts, scriptCalls } from "./package-script-calls.js";
-import type { ProjectCommand } from "./project-commands.js";
+import { type ProjectCommand, programName } from "./project-commands.js";
 import type { RunnerRules } from "./runner-rules.js";
 import { isExpandedName, NamePatterns, namePattern, patternText } from "./script-names.js";
 import { type ManifestNames, WorkspacePackages } from "./workspace-packages.js";
@@ -48,32 +49,53 @@ const withExpanded = (names: ReadonlySet<string>) => ({
   has: (name: string) => names.has(name) || isExpandedName(name),
 });
 
+/** The manifests a command may start in; none where one of its folders is not known. */
+function startManifests(
+  command: ProjectCommand,
+  values: readonly string[],
+  packages: WorkspacePackages,
+): readonly string[] {
+  const isContained =
+    command.innerAt !== undefined && CONTAINER_PROGRAMS.has(programName(command.values));
+  const found = startsOf(command).map((one) => {
+    const start = one === undefined || isContained ? undefined : managerFolder(values, one);
+    return start === undefined ? undefined : packages.nearest(start);
+  });
+  return found.includes(undefined) ? [] : [...new Set(found as string[])];
+}
+
 /** The scripts one command runs, with the words it passes. */
 function callSitesOf(command: ProjectCommand, packages: WorkspacePackages): ScriptCallSite[] {
   const values = command.values.slice(command.innerAt ?? 0);
-  const folder = command.folder === undefined ? undefined : managerFolder(values, command.folder);
-  const own = folder === undefined ? undefined : packages.nearest(folder);
+  const owns = startManifests(command, values, packages);
+  // A text that does not say its folder may start in any other one too.
+  const [own] = command.packageFolder === undefined ? owns : [];
   const scripts: CallableScripts = {
     own: withExpanded(
       (own === undefined ? undefined : packages.scriptsOf(own)) ?? packages.scripts,
     ),
     workspace: withExpanded(packages.scripts),
   };
+  const { folder } = command;
+  const from = folder === undefined ? undefined : managerFolder(values, folder);
   const isPassing = command.isLast && command.takesAppended === true;
   const passing = isPassing ? appendedRules(values, scripts) : undefined;
   const calls = scriptCalls(values, scripts);
   return calls.flatMap(({ name, passed, isWorkspace, workspaces, place }) => {
     const appendedBy = passing?.get(name);
     if (isExpandedName(name)) {
-      const manifest = isWorkspace ? ANY_MANIFEST : (own ?? ANY_MANIFEST);
+      const [first = ANY_MANIFEST, ...others] = isWorkspace ? [] : owns;
+      const manifest = others.length === 0 ? first : ANY_MANIFEST;
       const pattern = patternText(namePattern(name));
       return [{ manifest, name: pattern, command, passed, appendedBy, isSure: false }];
     }
-    const targets =
-      isWorkspace || own === undefined ? packages.withScript(name, workspaces, folder) : [own];
+    const having = owns.filter(
+      (path) => !isWorkspace && packages.scriptsOf(path)?.has(name) === true,
+    );
+    const targets = having.length > 0 ? having : packages.withScript(name, workspaces, from);
     const isHere = (place?.kind ?? HERE) === HERE;
     const isOwn = command.innerAt === undefined;
-    const isSure = isOwn && isHere && !isWorkspace && own !== undefined && calls.length === 1;
+    const isSure = isOwn && isHere && having.length === 1 && calls.length === 1;
     return targets.map((manifest) => ({ manifest, name, command, passed, appendedBy, isSure }));
   });
 }

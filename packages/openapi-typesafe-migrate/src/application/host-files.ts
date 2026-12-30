@@ -1,8 +1,13 @@
 import { HostTextCalls } from "../domain/call-graph/host-text-calls.js";
-import type { DocumentString } from "../domain/config-documents.js";
-import { HEAD_KEYS } from "../domain/config-tree.js";
+import {
+  FOLDER_KEYS,
+  type StartFolders,
+  startIn,
+  type WrittenFolder,
+} from "../domain/command-folders.js";
+import type { DocumentPlace, DocumentString } from "../domain/config-documents.js";
+import { placeLookup, TOP_PLACE } from "../domain/config-tree.js";
 import { execWordsLine } from "../domain/file-command-texts.js";
-import { folderFrom } from "../domain/github-env-scripts.js";
 import { type CodeFile, codeTexts } from "../domain/host-code-texts.js";
 import type { HostText } from "../domain/host-command-texts.js";
 import { hookScripts } from "../domain/pre-commit-migration.js";
@@ -11,6 +16,7 @@ import {
   baseName,
   DENO_CONFIG_FILES,
   extensionOf,
+  isShellScriptPath,
   LINT_STAGED_JSON_FILE,
   LINT_STAGED_YAML_FILES,
   MANIFEST_FILE,
@@ -18,9 +24,9 @@ import {
   NX_WORKSPACE_FILE,
   PRE_COMMIT_FILES,
   SIMPLE_GIT_HOOKS_FILES,
-  TASKFILE_NAMES,
   YAML_EXTENSIONS,
 } from "./project-file-names.js";
+import { MOVES_FOLDER_RE, startFolders } from "./start-folders.js";
 import { readingFile } from "./tool-bugs.js";
 import type { CiCallers } from "./yaml-callers-reach.js";
 import { isComposeFile } from "./yaml-file-kinds.js";
@@ -31,11 +37,9 @@ import { isComposeFile } from "./yaml-file-kinds.js";
  * call graph ask for the same texts of a file, which is read once.
  */
 
-const PATH_SEPARATOR = "/";
-const PATH_KEY_SEPARATOR = "\u0000";
-const WORKING_DIRECTORY = "working-directory";
-const JOB_PATH_LENGTH = 2;
-const DEFAULTS_RUN = ["defaults", "run", WORKING_DIRECTORY];
+const DEFAULTS = "defaults";
+const TOML_EXTENSION = ".toml";
+const GO_EXTENSION = ".go";
 const TASKS_RE = /(?:^|\/)\.vscode\/tasks\.json$/;
 /** The JSON files whose commands have keys of their own, and those whose every string is one. */
 const JSON_CONFIGS: ReadonlySet<string> = new Set([
@@ -47,9 +51,6 @@ const HASH_COMMENTS = { hasHashComments: true, hasSlashComments: false };
 /** A key of a command: a YAML file with none (most API descriptions) is not parsed for one. */
 const YAML_COMMAND_RE =
   /(?:run|script|sh|powershell|entry|entrypoint|install|cmds?|commands?)["']?[ \t]*:/;
-
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 const isYamlFile = (path: string): boolean =>
   YAML_EXTENSIONS.has(extensionOf(path)) || LINT_STAGED_YAML_FILES.has(baseName(path));
@@ -67,8 +68,9 @@ const HASH_CODE_FILES: ReadonlySet<string> = new Set([
 ]);
 const JENKINSFILE = "Jenkinsfile";
 
+const isJenkinsfile = (path: string): boolean => baseName(path).startsWith(JENKINSFILE);
 const isSlashCode = (path: string): boolean =>
-  SLASH_CODE_EXTENSIONS.has(extensionOf(path)) || baseName(path).startsWith(JENKINSFILE);
+  SLASH_CODE_EXTENSIONS.has(extensionOf(path)) || isJenkinsfile(path);
 const isHashCode = (path: string): boolean =>
   HASH_CODE_EXTENSIONS.has(extensionOf(path)) || HASH_CODE_FILES.has(baseName(path));
 
@@ -83,8 +85,12 @@ function codeFileOf(path: string): CodeFile | undefined {
   if (!isConfig && !isProgramFile(path)) {
     return undefined;
   }
-  const language = isHashCode(path) ? HASH_COMMENTS : SLASH_COMMENTS;
-  return { language, isTable, isManifest: name === MANIFEST_FILE };
+  const hasSections = extensionOf(path) === TOML_EXTENSION;
+  const language = isHashCode(path)
+    ? { ...HASH_COMMENTS, hasSections }
+    : { ...SLASH_COMMENTS, hasRawBackquotes: extensionOf(path) === GO_EXTENSION };
+  const isData = isConfig || hasSections;
+  return { language, isTable, isManifest: name === MANIFEST_FILE, isData };
 }
 
 /**
@@ -104,31 +110,20 @@ export const mayRunCommands = (path: string, text: string): boolean =>
 export const isHostFile = (path: string): boolean =>
   isYamlFile(path) || codeFileOf(path) !== undefined;
 
-/** A folder that a `working-directory` names from the project root, or undefined. */
-function namedFolder(written: string | undefined): string | undefined {
-  return written === undefined ? "" : folderFrom("", written);
+/** The object that a folder key speaks for: GitHub's `defaults.run` is a setting of its owner. */
+function folderHolder({ parent }: DocumentPlace): DocumentPlace | undefined {
+  return parent?.parent?.key === DEFAULTS ? parent.parent.parent : parent;
 }
 
-const keyOf = (keys: readonly (string | number)[]): string => keys.join(PATH_KEY_SEPARATOR);
-
-/**
- * The folder a CI command string runs in: its step's (a `working-directory` beside it), its
- * job's or the workflow's default. The places are read by their parent and their first keys,
- * never by their whole key path: a string nested N levels deep (a chain of aliased lists) would
- * build a path of N keys for each of N strings.
- */
+/** The folder that a YAML file writes for a string: that of the nearest object around it. */
 function yamlFolders(strings: readonly DocumentString[]) {
-  const named = strings.filter(({ place }) => place.key === WORKING_DIRECTORY);
-  const besides = new Map(named.map(({ place, value }) => [place.parent, value]));
-  const byHead = new Map(named.map(({ place, value }) => [keyOf(place.head), value]));
-  const at = (...keys: (string | number)[]) =>
-    keys.length > HEAD_KEYS ? undefined : byHead.get(keyOf(keys));
-  return ({ place }: DocumentString): string | undefined =>
-    namedFolder(
-      (place.parent === undefined ? undefined : besides.get(place.parent)) ??
-        at(...place.head.slice(0, JOB_PATH_LENGTH), ...DEFAULTS_RUN) ??
-        at(...DEFAULTS_RUN),
-    );
+  const named = strings.filter(({ place }) => FOLDER_KEYS.has(String(place.key)));
+  const folders = new Map(named.map(({ place, value }) => [folderHolder(place), { path: value }]));
+  const folderAt = placeLookup<WrittenFolder | undefined>(
+    folders.get(TOP_PLACE),
+    (above, place) => folders.get(place) ?? above,
+  );
+  return ({ place }: DocumentString) => folderAt(place);
 }
 
 /**
@@ -156,16 +151,14 @@ const hookTexts = (text: string, strings: readonly DocumentString[]): HostText[]
   });
 
 /**
- * The shell texts of a YAML file: its command strings, each in the folder its step or job names;
- * a Taskfile's in its own folder, where task runs them.
+ * The shell texts of a YAML file: its command strings, each with the folder the file writes for it.
  */
 function yamlTexts(path: string, text: string, ciCallers: CiCallers | undefined): HostText[] {
   const { strings, commands } = ciCallers?.commandStrings(path, text) ?? NO_STRINGS;
   if (PRE_COMMIT_FILES.has(baseName(path))) {
     return hookTexts(text, strings);
   }
-  const named = yamlFolders(strings);
-  const folderAt = TASKFILE_NAMES.has(baseName(path)) ? () => folderOf(path) : named;
+  const folderAt = yamlFolders(strings);
   const run = LINT_STAGED_YAML_FILES.has(baseName(path)) ? strings : commands;
   const groups = isComposeFile(path)
     ? execFormGroups(run)
@@ -176,10 +169,11 @@ function yamlTexts(path: string, text: string, ciCallers: CiCallers | undefined)
     const line = isList ? execWordsLine(words) : first?.value;
     return first === undefined || line === undefined
       ? []
-      : [{ offset: first.content.start, text: line, folder: folderAt(first), isShown: false }];
+      : [{ ...placed(first.content.start, line), startsIn: folderAt(first), isShown: false }];
   });
 }
 
+const placed = (offset: number, text: string) => ({ offset, text, folder: undefined });
 const NO_STRINGS = { strings: [], commands: [] };
 
 /** The shell texts of the host files of a project, each file read once. */
@@ -187,9 +181,11 @@ export class HostFiles {
   private readonly ciCallers: CiCallers | undefined;
   private readonly known = new Map<string, readonly HostText[]>();
   private readonly calls = new Map<string, HostTextCalls>();
+  private readonly project: ReadonlySet<string>;
 
-  constructor(ciCallers: CiCallers | undefined) {
+  constructor(ciCallers: CiCallers | undefined, project: ReadonlySet<string>) {
     this.ciCallers = ciCallers;
+    this.project = project;
   }
 
   /** The shell texts of the file at `path`; none for a file this module does not read. */
@@ -211,7 +207,24 @@ export class HostFiles {
     return calls;
   }
 
+  /** Where a text of a file starts that writes no folder. */
+  startOf(path: string): StartFolders {
+    const isScript = isShellScriptPath(path) || (isProgramFile(path) && !isJenkinsfile(path));
+    return startFolders(path, this.project, isScript);
+  }
+
+  /** The texts of a file, each with the folders it may start in. */
   private read(path: string, text: string): readonly HostText[] {
+    const start = this.startOf(path);
+    const isMoved =
+      isProgramFile(path) && codeFileOf(path)?.isData !== true && MOVES_FOLDER_RE.test(text);
+    return this.readTexts(path, text).map((one) => {
+      const own = isMoved ? { folder: undefined } : start;
+      return { ...one, ...(one.startsIn === undefined ? own : startIn(start, one.startsIn)) };
+    });
+  }
+
+  private readTexts(path: string, text: string): readonly HostText[] {
     const code = codeFileOf(path);
     if (code !== undefined) {
       return codeTexts(text, code);

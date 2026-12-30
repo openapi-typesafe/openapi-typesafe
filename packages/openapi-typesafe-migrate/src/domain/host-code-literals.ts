@@ -52,9 +52,9 @@ class PartBuilder {
     this.offsets.push(offset);
   }
 
-  open(offset: number): void {
+  open(offset: number, hole = ""): void {
     this.close();
-    this.parts.push({ text: "", offsets: [offset], isOpen: true });
+    this.parts.push({ text: "", offsets: [offset], isOpen: true, hole });
   }
 
   close(): void {
@@ -133,8 +133,9 @@ export function codeLiteralAt(
     } else if (character === BACKSLASH && !prefix.isRaw) {
       at = readEscape(text, at, built);
     } else if (hole !== undefined) {
-      built.open(at);
-      at = holeEnd(text, hole, isMultiline);
+      const end = holeEnd(text, hole, isMultiline);
+      built.open(at, text.slice(at, end));
+      at = end;
     } else {
       built.character(character, at);
       at += 1;

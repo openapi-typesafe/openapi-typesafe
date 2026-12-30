@@ -1,3 +1,4 @@
+import { folderOf, movedFolders, type StartFolders } from "./command-folders.js";
 import type { CommandText } from "./file-command-texts.js";
 import { projectPathFrom } from "./relative-references.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
@@ -21,11 +22,9 @@ import { WordRunners } from "./word-runners.js";
  */
 
 /** A command of a project file. */
-export interface ProjectCommand {
+export interface ProjectCommand extends StartFolders {
   readonly path: string;
   readonly line: number;
-  /** The project folder it starts in (`""` for the root); undefined after a `cd` before it. */
-  readonly folder: string | undefined;
   /** Its words after quote removal; an expansion keeps its `$`. */
   readonly values: readonly string[];
   /**
@@ -48,8 +47,7 @@ export interface ProjectCommand {
 export const APPENDED_PROBE = "-it";
 
 /** A shell text of a file, with where its commands start running. */
-export interface PlacedCommandText extends CommandText {
-  readonly folder: string | undefined;
+export interface PlacedCommandText extends CommandText, StartFolders {
   readonly script?: string | undefined;
   /**
    * Where the character at an index of the text stands in the file, for a text that is not
@@ -213,7 +211,7 @@ export function fileCommands(
   const linesOf = textLines(fileText);
   const isKept = (next: string) => isFolder(next) || isFolder(folderOf(next));
   return texts.flatMap((placed) => {
-    const { text, folder, script, holes } = placed;
+    const { text, script, holes } = placed;
     const { invocations } = findInvocations(text, holes);
     const names = variableNames(invocations);
     const commands = invocations.filter(({ words }) => words.length > 0);
@@ -222,7 +220,8 @@ export function fileCommands(
     const lineAt = linesOf(placed);
     const readings = folderReadings(text);
     const runners = new WordRunners(invocations);
-    let at = folder;
+    // A text that does not say its folder is followed from both it may start in.
+    let at: StartFolders = { folder: placed.folder, packageFolder: placed.packageFolder };
     return commands.map((invocation) => {
       const { words } = invocation;
       const values = programValues(invocation, names);
@@ -230,11 +229,13 @@ export function fileCommands(
       const line = lineAt(start);
       const isLast = start === lastStart;
       const read = readings.get(start);
-      const here = read?.isLater === true ? undefined : at;
+      const here = read?.isLater === true ? { folder: undefined } : at;
       const innerAt = runners.commandAt(invocation, values);
-      const command = { path, line, folder: here, values, innerAt, script, isLast, takesAppended };
-      const next = readFolderAfter(here, words, read);
-      at = next === undefined || isKept(next) ? next : undefined;
+      const command = { path, line, ...here, values, innerAt, script, isLast, takesAppended };
+      at = movedFolders(here, (from) => {
+        const next = readFolderAfter(from, words, read);
+        return next === undefined || isKept(next) ? next : undefined;
+      });
       return command;
     });
   });
@@ -256,7 +257,3 @@ export function lastTakesAppended(text: string, lastStart = lastCommandStart(tex
 /** Where the last command of a text's own shell starts. */
 const lastCommandStart = (text: string): number | undefined =>
   (ownParsedCommands(text).at(-1)?.[0] as ShellWord | undefined)?.start;
-
-/** The folder of a project path, `""` for the root. */
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));

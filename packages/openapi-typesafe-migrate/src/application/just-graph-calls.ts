@@ -19,6 +19,7 @@ import {
   NO_NAME,
   type TargetedCall,
 } from "../domain/call-graph/just-line-calls.js";
+import { SeenFlags } from "../domain/call-graph/seen-flags.js";
 import {
   anyRecipeBody,
   namedRecipeBody,
@@ -28,6 +29,7 @@ import {
 import type { ShellCalls } from "../domain/call-graph/shell-calls.js";
 import { type ShellsOf, SiteCalls, shellsBySegment } from "../domain/call-graph/site-calls.js";
 import type { LineTarget } from "../domain/call-graph/text-line-calls.js";
+import { startsOf } from "../domain/command-folders.js";
 import { JustModules } from "../domain/just-modules.js";
 import type { JustSource } from "../domain/just-source.js";
 import { pushTo } from "../domain/list-append.js";
@@ -76,7 +78,7 @@ export class JustGraphCalls {
   private readonly known = new Map<JustSource, ReadFile>();
   private readonly entries = new Map<string, JustEntry | undefined>();
   private calls: ReadonlyMap<BodyKey, readonly GraphCall[]> | undefined;
-  private read: ReadonlySet<string> | undefined;
+  private seen: ReadonlyMap<string, SeenFlags> | undefined;
 
   /** The texts of the justfiles by path; `shellsOf` gives the shell calls of other files. */
   constructor(
@@ -156,14 +158,24 @@ export class JustGraphCalls {
     return names;
   }
 
-  /** Whether a call at a `path:line` runs a recipe by one of its names. */
-  isCallRead(location: string, name: string): boolean {
-    this.read ??= new Set(
-      [...this.recipeNames()].flatMap(([body, names]) =>
-        this.callsOf(body).flatMap((call) => names.map((one) => `${one} ${call.location}`)),
-      ),
-    );
-    return this.read.has(`${name} ${location}`);
+  /** The calls that run a recipe by one of its names, with the old flags they pass. */
+  callsNamed(name: string): SeenFlags | undefined {
+    this.seen ??= this.seenCalls();
+    return this.seen.get(name);
+  }
+
+  private seenCalls(): Map<string, SeenFlags> {
+    const seen = new Map<string, SeenFlags>();
+    for (const [body, names] of this.recipeNames()) {
+      for (const name of names) {
+        const calls = seen.get(name) ?? new SeenFlags();
+        for (const call of this.callsOf(body)) {
+          calls.addCall(call);
+        }
+        seen.set(name, calls);
+      }
+    }
+    return seen;
   }
 
   /** The justfile at a path as a call runs it. */
@@ -246,9 +258,13 @@ export class JustGraphCalls {
       read: shellJustCalls,
       written: ({ command }: (typeof sites)[number]) => writtenJustCall(command),
     };
-    const found = new SiteCalls(reading)
-      .callsOf(sites)
-      .map((call, index) => ({ call, folder: sites[index]?.command.folder, justfile: undefined }));
+    const found = new SiteCalls(reading).callsOf(sites).flatMap((call, index) =>
+      startsOf(sites[index]?.command ?? { folder: undefined }).map((folder) => ({
+        call,
+        folder,
+        justfile: undefined,
+      })),
+    );
     const own = this.files.flatMap(({ file, runs }) =>
       runs.flatMap(({ path, text, calls }) => {
         const place = runFolder(file.source, path, text);

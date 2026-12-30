@@ -1,4 +1,5 @@
 import { bunScriptText, changedCommands, mayRunBun } from "../domain/bun-scripts.js";
+import { folderOf } from "../domain/command-folders.js";
 import {
   type CommandText,
   dockerfileCommandTexts,
@@ -76,11 +77,7 @@ interface IndexReading extends CommandIndexReading {
   readonly hosts: HostFiles;
 }
 
-const PATH_SEPARATOR = "/";
 const MAKE_FLAGS_RE = /\b(?:GNU)?MAKEFLAGS\b|\bMFLAGS\b/;
-
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 const isManifest = (path: string): boolean => baseName(path) === MANIFEST_FILE;
 
@@ -139,7 +136,7 @@ function textsOf(path: string, text: string, reading: IndexReading): PlacedComma
   if (isDockerfileName(baseName(path))) {
     return placed(dockerfileCommandTexts(text), undefined);
   }
-  return [{ offset: 0, text, folder: "" }];
+  return [{ offset: 0, text, ...reading.hosts.startOf(path) }];
 }
 
 /** The folders that hold the project's files, however deep, the top one ("") too. */
@@ -186,7 +183,7 @@ function bunCommands(manifests: Iterable<string>, reading: IndexReading): Projec
 /** Reads the index (above) once every file that may hold commands is read. */
 async function readIndex(files: CommandIndexReading): Promise<ProjectCommandIndex> {
   const { context } = files;
-  const hosts = new HostFiles(files.ciCallers);
+  const hosts = new HostFiles(files.ciCallers, context.project);
   const reading = { ...files, hosts };
   const paths = [...context.project].filter(holdsCommands);
   const pending = paths.filter((path) => isPending(path, context));

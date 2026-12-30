@@ -1,17 +1,25 @@
 import type { CallerGraph } from "../domain/call-graph/caller-graph.js";
 import type { BodyKey } from "../domain/call-graph/graph-calls.js";
 import type { ReachedBody } from "../domain/call-graph/reached-bodies.js";
+import { SeenFlags } from "../domain/call-graph/seen-flags.js";
 import { bodyParts, textFile } from "../domain/call-graph/shell-bodies.js";
 import type { ShellCalls } from "../domain/call-graph/shell-calls.js";
+import { HostFiles } from "./host-files.js";
+import { IndexAnswers } from "./index-answers.js";
 import type { JustGraphCalls } from "./just-graph-calls.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
-import { type IsRunRead, readRuns } from "./read-runs.js";
 import { lastSegment } from "./segment-index.js";
 
 /**
  * The bodies whose callers' words reach a renamed generator, by the names a text calls them
  * (project-caller-graph.ts gives them to call-flag-accounting.ts).
  */
+
+/**
+ * Whether there is an answer record for a call at a `path:line`, which writes the callee as `word`:
+ * a reader saw it reach the body with all the flags, or proved that it runs another.
+ */
+type IsAnswered = (location: string, word: string, flags: readonly string[]) => boolean;
 
 /** What a text names to run a body: a script file, a package.json script, a recipe, a function. */
 export type CalleeKind = "file" | "script" | "recipe" | "function";
@@ -27,10 +35,20 @@ export interface ReachedCallee {
   readonly paths: ReadonlySet<string>;
   /** The file of the first generator that gets their words, whose report names the step. */
   readonly owner: string;
-  /** Whether the graph read a call of the name at a `path:line`. */
-  readonly isReadAt: (location: string) => boolean;
-  readonly isRunRead: IsRunRead;
+  readonly isAnswered: IsAnswered;
 }
+
+/** The callees of a plan, and the reader of the texts that may call them. */
+export interface ReachedCallees {
+  readonly callees: readonly ReachedCallee[];
+  readonly hosts: HostFiles;
+}
+
+/** No callee: a plan with no call graph, whose files the net reads for make alone. */
+export const noCallees = (project: ReadonlySet<string> = new Set()): ReachedCallees => ({
+  callees: [],
+  hosts: new HostFiles(undefined, project),
+});
 
 /** Whether the plan renamed a generator in a file, or in one script of a manifest. */
 export type IsRenamed = (path: string, script: string | undefined) => boolean;
@@ -70,55 +88,69 @@ interface FrontEnds {
 }
 
 /**
- * Whether the graph reads a call of a function's name at a place of a shell text. It knows which
- * definition the call runs, so its answer holds also where that one is no callee.
+ * The calls of a function's name that the graph reads in a shell text. It knows which definition
+ * each runs, so its answer holds also where that one is no callee.
  */
-function functionCalls({ callsOf }: FrontEnds): (location: string, name: string) => boolean {
-  const known = new Map<string, ReadonlySet<string>>();
+function functionCalls({ callsOf }: FrontEnds): (location: string, name: string) => SeenFlags {
+  const known = new Map<string, SeenFlags>();
   return (location, name) => {
     const path = location.slice(0, location.lastIndexOf(LOCATION_SEPARATOR));
     const key = [path, name].join(KEY_SEPARATOR);
-    const places =
-      known.get(key) ??
-      new Set(
-        callsOf(path)
-          ?.callsOf(name)
-          .map((call) => call.location),
-      );
-    known.set(key, places);
-    return places.has(location);
+    const seen = known.get(key) ?? new SeenFlags();
+    if (!known.has(key)) {
+      for (const call of callsOf(path)?.callsOf(name) ?? []) {
+        seen.addCall(call);
+      }
+      known.set(key, seen);
+    }
+    return seen;
   };
+}
+
+/**
+ * How the calls of each kind of callee are answered, `seen` holding those of its bodies: a call
+ * that was seen answers for its own flags alone.
+ */
+function answersOf(read: FrontEnds, index: IndexAnswers) {
+  const functions = functionCalls(read);
+  const ownCalls = (kind: CalleeKind, name: string, location: string) =>
+    kind === "function"
+      ? [functions(location, name)]
+      : // The words after `just` may be written where a script of the name is looked for.
+        [read.justfiles.callsNamed(name), kind === "script" ? index.scripts.get(name) : undefined];
+  return (kind: CalleeKind, name: string, seen: readonly SeenFlags[]): IsAnswered =>
+    (location, word, flags) => {
+      const calls = [...seen, ...ownCalls(kind, name, location)].filter(
+        (one) => one?.hasCall(location) === true,
+      );
+      const isOther = kind === "script" || kind === "recipe";
+      return calls.length > 0
+        ? calls.some((one) => one?.hasFlags(location, flags))
+        : isOther && index.runsOther(kind === "recipe", location, word, flags);
+    };
 }
 
 /** The callees of the bodies by kind and name (above). */
 function calleesOf(
   bodies: readonly ReachedBody[],
   read: FrontEnds,
-  isRunRead: IsRunRead,
+  answered: ReturnType<typeof answersOf>,
 ): ReachedCallee[] {
-  const found = new Map<string, ReachedCallee & { paths: Set<string>; readAt: Set<string> }>();
+  const found = new Map<string, ReachedCallee & { paths: Set<string>; seen: SeenFlags[] }>();
   const recipes = read.justfiles.recipeNames();
-  const isFunctionRead = functionCalls(read);
-  for (const { body, owner, readAt } of bodies) {
+  for (const { body, owner, seen } of bodies) {
     const [part = "", textPath = ""] = bodyParts(body);
     const kind = KINDS.get(part);
     for (const name of kind === undefined ? [] : namesOf(body, kind, recipes).filter(Boolean)) {
       const key = [kind, name].join(KEY_SEPARATOR);
-      const places = found.get(key)?.readAt ?? new Set<string>();
-      const isReadAt = (location: string) =>
-        places.has(location) ||
-        (kind === "function"
-          ? isFunctionRead(location, name)
-          : read.justfiles.isCallRead(location, name));
+      const calls = found.get(key)?.seen ?? [];
       const callee = found.get(key) ?? {
-        ...{ kind: kind as CalleeKind, name, paths: new Set<string>(), readAt: places },
-        ...{ owner: textFile(bodyParts(owner)[1] ?? ""), isReadAt, isRunRead },
+        ...{ kind: kind as CalleeKind, name, paths: new Set<string>(), seen: calls },
+        owner: textFile(bodyParts(owner)[1] ?? ""),
+        isAnswered: answered(kind as CalleeKind, name, calls),
       };
       callee.paths.add(textFile(textPath));
-      // A line may hold several runs of a script, so the index answers for each of them.
-      for (const place of kind === "script" ? [] : readAt) {
-        places.add(place);
-      }
+      calls.push(seen);
       found.set(key, callee);
     }
   }
@@ -127,8 +159,9 @@ function calleesOf(
 
 /** The callees of the graph whose words reach a generator that the plan renamed (above). */
 export const calleesIn =
-  (graph: CallerGraph, read: FrontEnds, index: ProjectCommandIndex | undefined) =>
-  (isRenamed: IsRenamed): readonly ReachedCallee[] => {
+  (graph: CallerGraph, read: FrontEnds, index: ProjectCommandIndex | undefined, hosts: HostFiles) =>
+  (isRenamed: IsRenamed): ReachedCallees => {
     const bodies = graph.reachedFrom((body) => isRenamedBody(body, isRenamed));
-    return calleesOf(bodies, read, readRuns(index?.commands ?? []));
+    const answered = answersOf(read, new IndexAnswers(index));
+    return { callees: calleesOf(bodies, read, answered), hosts };
   };

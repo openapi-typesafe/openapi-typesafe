@@ -10,8 +10,9 @@ const HOLE = "$" + "{x}";
 const SLASH: CodeLanguage = { hasHashComments: false, hasSlashComments: true };
 const HASH: CodeLanguage = { hasHashComments: true, hasSlashComments: false };
 
+const FILE = { isTable: false, isManifest: false, isData: false, hasSections: false };
 const texts = (text: string, language = SLASH, kind = {}) =>
-  codeTexts(text, { language, isTable: false, isManifest: false, ...kind });
+  codeTexts(text, { ...FILE, language, ...kind });
 const run = (text: string, language = SLASH, kind = {}) =>
   texts(text, language, kind)
     .filter((one) => !one.isShown)
@@ -83,7 +84,7 @@ describe("codeTexts of Python, Ruby and Groovy", () => {
     ["another method", 'run("sh a".upper())', [`sh a${OPEN}`]],
     ["a list and a comment", 'run([npx, "a", # "b"\n str(c), ""])', [`"${OPEN}" 'a' "${OPEN}" ''`]],
     ["a condition", 'run("sh a" if ci else "sh b")', ["sh a", "sh b"]],
-    ["a command in a name", 'cmd: list[str] = ["npm", "run"] + more', [`'npm' 'run' "${OPEN}"`]],
+    ["a command in a name", 'cmd: list[str] = ["npm", "run"] + more', [`'npm' 'run' ${OPEN}`]],
     ["a value in brackets", 'run(("sh a "\n "-it"), cwd="a b")', ["sh a -it"]],
     ["an index", 'run(names["a"], "b")', [`"${OPEN}" 'b'`]],
   ])("codeTexts with %s given to a run gives its text", (_name, text, expected) => {

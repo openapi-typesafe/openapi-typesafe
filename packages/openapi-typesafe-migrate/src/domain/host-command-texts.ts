@@ -1,3 +1,4 @@
+import type { WrittenFolder } from "./command-folders.js";
 import type { PlacedCommandText } from "./project-commands.js";
 
 /**
@@ -14,6 +15,8 @@ export interface HostText extends PlacedCommandText {
    * keeps a name, and its unknown words say nothing.
    */
   readonly isShown: boolean;
+  /** The folder that the file writes for the command, where it writes one. */
+  readonly startsIn?: WrittenFolder | undefined;
 }
 
 /** A text built of parts of the file, which knows the place of each character. */
@@ -26,10 +29,23 @@ export interface HostPart {
   readonly text: string;
   readonly offsets: readonly number[];
   readonly isOpen: boolean;
+  /** For an open part of a string, the hole as written (`${workspaceFolder}`). */
+  readonly hole?: string;
+  /** Whether an open part of a list may be any number of words (`anyWords`). */
+  readonly isMany?: boolean;
 }
 
 /** A word of a command, or a whole command line, as the parts the host joins. */
 export type HostWord = readonly HostPart[];
+
+/**
+ * An element of a list that the reader cannot give exactly: any number of words, none too
+ * (`...(ci ? ["-it"] : [])`, `*(["-it"] if ci else [])`). It is written into the shell text as an
+ * expansion with no quotes, which every reader of the text takes for just that.
+ */
+export const anyWords = (offset: number): HostPart[] => [
+  { text: "", offsets: [offset], isOpen: true, isMany: true },
+];
 
 /**
  * What stands for a part the host fills: an expansion, so every reader of the text takes it for
@@ -73,7 +89,6 @@ class PlacedText {
   read(isShown: boolean): PlacedHostText {
     const { offsets, last } = this;
     const offsetOf = (index: number) => offsets[index] ?? last;
-    // A tool runs its commands in the project's root, where nothing in the file says another.
     const placed = { offset: offsetOf(0), text: this.pieces.join(""), folder: "", offsetOf };
     return { ...placed, isShown };
   }
@@ -96,7 +111,7 @@ export function wordsText(words: readonly HostWord[], isShown: boolean): PlacedH
   for (const [index, word] of words.entries()) {
     placed.add(index === 0 ? "" : " ");
     for (const part of word) {
-      const quote = part.isOpen ? DOUBLE_QUOTE : SINGLE_QUOTE;
+      const quote = part.isMany === true ? "" : part.isOpen ? DOUBLE_QUOTE : SINGLE_QUOTE;
       placed.add(quote, part.offsets[0]);
       placed.addPart(part, (one) => (one === SINGLE_QUOTE ? QUOTED_QUOTE : one));
       placed.add(quote);

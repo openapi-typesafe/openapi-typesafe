@@ -28,6 +28,8 @@ export interface FlaggedCall {
 const VALUE_MARK = "=";
 const END_OF_OPTIONS = "--";
 const JUST = "just";
+const EXEC = "exec";
+const RUN = "run";
 /** The programs that run a script, and whether they pass on only the words after `--`. */
 const SCRIPT_RUNNERS: ReadonlyMap<string, boolean> = new Map([
   ...(["pnpm", "yarn", "bun", "turbo", "nx"] as const).map((one) => [one, false] as const),
@@ -138,12 +140,12 @@ function isSeen({ kind }: ReachedCallee, before: Before, hasUnread: boolean): bo
   return kind === "file" || !isOpen;
 }
 
-/** What stands before the next word; nothing stands before the first one. */
+/** What stands before the next word; `kubectl -n $NS exec` is no package manager in a variable. */
 function withWord(before: Before | undefined, word: string): Before {
   const program = programOf(word);
   return {
     runner: SCRIPT_RUNNERS.has(program) || program === JUST ? program : before?.runner,
-    hasExpansion: before?.hasExpansion || EXPANSION_RE.test(word),
+    hasExpansion: (before?.hasExpansion && word !== EXEC) || EXPANSION_RE.test(word),
     isAssigned: before?.isAssigned || word.endsWith(VALUE_MARK),
     hasKey: before?.hasKey || word.endsWith(KEY_MARK),
   };
@@ -180,6 +182,8 @@ export class CalledNames {
         }
       }
       before = withWord(before, word);
+      // The words after a program that stands elsewhere (`const args = ["run", "gen", "-it"]`).
+      before = index === 0 && word === RUN ? { ...before, hasExpansion: true } : before;
     }
     return [...found.values()];
   }

@@ -1,7 +1,10 @@
+import { lineLiterals } from "../domain/host-code-literals.js";
+import type { HostText } from "../domain/host-command-texts.js";
 import { lineLocator } from "../domain/text-lines.js";
 import { documentCode, isDocumentFile } from "./document-code.js";
-import { HostFiles, isProgramFile } from "./host-files.js";
+import { type HostFiles, isProgramFile } from "./host-files.js";
 import { isNonRunFile, nonCommandLines } from "./non-run-files.js";
+import { commentMarkOf } from "./project-file-names.js";
 
 /**
  * The commands that the lines of any text file may hold, for the check at the exit of a plan
@@ -28,6 +31,7 @@ const CONTINUATIONS: readonly string[] = ["\\", "^"];
 /** PowerShell's mark, which also closes a substitution: it goes on where no other opens it. */
 const BACKQUOTE = "`";
 const PAIR = 2;
+const LIST_SEPARATOR = ",";
 /** The start of a shell array: `args=(`, `args+=(`. */
 const ARRAY_RE = /=\(/;
 /** The lines read as one list; past them a bracket is taken for one that nothing closes. */
@@ -40,6 +44,29 @@ function isContinued(line: string): boolean {
   const end = line.trimEnd();
   const isOpenQuote = end.endsWith(BACKQUOTE) && countOf(end, BACKQUOTE) % PAIR === 1;
   return isOpenQuote || CONTINUATIONS.some((mark) => end.endsWith(mark));
+}
+
+const isLine = (text: string): boolean => /^\w\S*\s+\S/.test(text);
+
+/** Where each string of a line starts that is a command of its own after another one. */
+function commandStarts(line: string): number[] {
+  const strings = lineLiterals(line);
+  return strings.slice(1).flatMap(({ start, end }, index) => {
+    const before = strings[index] as (typeof strings)[number];
+    const isNext = line.slice(before.end, start).trim() === LIST_SEPARATOR;
+    const isPair = [before, { start, end }].every((one) =>
+      isLine(line.slice(one.start + 1, one.end)),
+    );
+    return isNext && isPair ? [start] : [];
+  });
+}
+
+/** A line without the comment at its end, where `mark` stands after a blank outside quotes. */
+function withoutComment(line: string, mark: string | undefined): string {
+  const at = mark === undefined ? -1 : line.search(/\s#\s/);
+  const code = line.slice(0, Math.max(at, 0));
+  const isQuoted = ["'", '"'].some((quote) => countOf(code, quote) % PAIR === 1);
+  return at < 0 || isQuoted ? line : code;
 }
 
 /** Collects the commands of texts fed piece by piece. */
@@ -85,6 +112,7 @@ function documentCommands(scan: CommandScan, lines: readonly string[]): void {
 /** The commands of the lines of a file, but for its comments and word lists. */
 function lineCommands(scan: CommandScan, path: string, lines: readonly string[]): void {
   const skipped = nonCommandLines(path, lines);
+  const mark = commentMarkOf(path);
   let depth = 0;
   let start = 0;
   for (const [index, line] of lines.entries()) {
@@ -95,14 +123,20 @@ function lineCommands(scan: CommandScan, path: string, lines: readonly string[])
     const isInList = depth > 0 ? index - start < MAX_LIST_LINES : ARRAY_RE.test(line);
     start = depth > 0 ? start : index;
     depth = isInList ? Math.max(depth + opened, 0) : 0;
-    scan.feed(line, () => index + 1, depth > 0 || isContinued(line));
+    const code = withoutComment(line, mark);
+    let from = 0;
+    for (const start of commandStarts(code)) {
+      scan.feed(code.slice(from, start), () => index + 1, false);
+      from = start;
+    }
+    scan.feed(code.slice(from), () => index + 1, depth > 0 || isContinued(code));
   }
 }
 
 /** The commands of the lists and strings that a program writes over several lines. */
-function programCommands(scan: CommandScan, path: string, text: string): void {
+function programCommands(scan: CommandScan, texts: readonly HostText[], text: string): void {
   const lineOf = lineLocator(text);
-  for (const { text: command, offset, offsetOf } of new HostFiles(undefined).textsOf(path, text)) {
+  for (const { text: command, offset, offsetOf } of texts) {
     scan.end();
     const placeOf = offsetOf ?? ((index: number) => offset + index);
     let next = 0;
@@ -115,7 +149,11 @@ function programCommands(scan: CommandScan, path: string, text: string): void {
 }
 
 /** The commands a file may hold (above); none for a file that never runs its text. */
-export function scannedCommands(path: string, text: string): readonly ScannedCommand[] {
+export function scannedCommands(
+  path: string,
+  text: string,
+  hosts: HostFiles,
+): readonly ScannedCommand[] {
   const scan = new CommandScan();
   const lines = text.split(NEWLINE);
   if (isDocumentFile(path)) {
@@ -124,7 +162,7 @@ export function scannedCommands(path: string, text: string): readonly ScannedCom
     // The mark of a generated file is no reason here: a program that a tool wrote still runs.
     lineCommands(scan, path, lines);
     if (isProgramFile(path)) {
-      programCommands(scan, path, text);
+      programCommands(scan, hosts.textsOf(path, text), text);
     }
   }
   scan.end();

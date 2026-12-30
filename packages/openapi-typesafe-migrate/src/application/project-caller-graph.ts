@@ -30,7 +30,7 @@ import {
   isShellScriptPath,
   MANIFEST_FILE,
 } from "./project-file-names.js";
-import { calleesIn, type IsRenamed, type ReachedCallee } from "./reached-callees.js";
+import { calleesIn, type IsRenamed, noCallees, type ReachedCallees } from "./reached-callees.js";
 import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js";
 import { readingFile } from "./tool-bugs.js";
 
@@ -214,16 +214,16 @@ export interface ProjectCallerGraphs {
   /** For a shell run of a justfile's recipe, given where it starts and its text. */
   readonly ofRecipe: (path: string, at: number, text: string) => ScriptCallerGraph | undefined;
   /** What the texts migrated so far asked: the callees whose words reach a renamed generator. */
-  readonly calleesOf: (isRenamed: IsRenamed) => readonly ReachedCallee[];
+  readonly calleesOf: (isRenamed: IsRenamed) => ReachedCallees;
 }
 
-const NO_GRAPHS: ProjectCallerGraphs = {
+const noGraphs = (project: ReadonlySet<string>): ProjectCallerGraphs => ({
   ofFile: () => undefined,
   ofScript: () => undefined,
   ofRecipe: () => undefined,
-  calleesOf: () => [],
+  calleesOf: () => noCallees(project),
   justSourceOf: () => undefined,
-};
+});
 
 /** Whether a manifest or a justfile, as read, names the generator, which its scripts may run. */
 const namesGenerator = (path: string, texts: ReadonlyMap<string, string>): boolean =>
@@ -282,7 +282,7 @@ export async function projectCallerGraphs(
   await files.read([...project].filter((path) => isManifest(path) || holdsRecipes(path)));
   const readers = new Set(scripts.filter((path) => readsCallers(texts.get(path) ?? "")));
   if (readers.size === 0 && ![...project].some((path) => namesGenerator(path, texts))) {
-    return NO_GRAPHS;
+    return noGraphs(project);
   }
   const commands = await files.commandIndex?.();
   // The commands give every call of a manifest's script or a recipe; only a word that a call
@@ -295,7 +295,7 @@ export async function projectCallerGraphs(
   const read = frontEnds({ texts, project, commands, isShellText, siteOf });
   const { manifests, justfiles, callsOf, fileCallsOf } = read;
   const index = segmentIndex([...project], texts);
-  const hosts = commands?.hosts ?? new HostFiles(undefined);
+  const hosts = commands?.hosts ?? new HostFiles(undefined, project);
   const outer = outerCalls({ ...read, index, texts, hosts });
   const graph = new CallerGraph(shellGraphSource(callsOf, outer));
   const withCalls = (calls: ShellCalls | undefined) => calls && { graph, calls };
@@ -307,6 +307,6 @@ export async function projectCallerGraphs(
       ),
     justSourceOf: (path) => justfiles.sourceOf(path),
     ofRecipe: (path, at, text) => withCalls(justfiles.runCalls(path, at, text)),
-    calleesOf: calleesIn(graph, read, commands),
+    calleesOf: calleesIn(graph, read, commands, hosts),
   };
 }

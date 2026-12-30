@@ -1,3 +1,4 @@
+import { folderOf } from "../domain/command-folders.js";
 import { composeGeneratorRunNames } from "../domain/compose-image-arguments.js";
 import {
   type ContainerRun,
@@ -40,11 +41,7 @@ export interface ImageRunReading {
   readonly commandIndex: () => Promise<ProjectCommandIndex>;
 }
 
-const PATH_SEPARATOR = "/";
 const EXTENDS_RE = /\bextends\b/;
-
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 async function textOf(path: string, files: ProjectFiles): Promise<string | undefined> {
   const read = await files.read(path);

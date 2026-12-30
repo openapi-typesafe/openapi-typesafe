@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import {
+  type CallingFile,
+  HIDDEN_WORD_FILES,
+  OPEN_FOLDER_FILES,
+  OTHER_COMMAND_FILES,
+  WEB_FOLDER_FILES,
+} from "../support/answer-record-cases.js";
+import { migratedMakefile } from "../support/gnu-make.js";
+
+/**
+ * The answer record of the net (docs/architecture/migrate-call-graph.md, "The answer record"): a
+ * call with an old flag is answered only where a reader saw it reach the body with that flag.
+ */
+
+const manifest = (...names: readonly string[]): string => {
+  const scripts = names.map((name) => [name, "openapi-typescript a.yaml -o a.ts"]);
+  return `${JSON.stringify({ scripts: Object.fromEntries(scripts) }, null, 2)}\n`;
+};
+const NEW_NAME = "openapi-typesafe a.yaml";
+const ROOT = "package.json";
+const WEB = "web/package.json";
+
+/** Which manifests got the new name, and whether a step names a line of the calling file. */
+async function outcome(manifests: Record<string, string>, { path, text }: CallingFile) {
+  const result = await migratedMakefile({ ...manifests, [path]: text }, {});
+  const isRenamed = (file: string) => result.files[file]?.includes(NEW_NAME) === true;
+  const steps = result.allSteps.filter(
+    (one) => "location" in one && one.location.startsWith(`${path}:`),
+  );
+  return { root: isRenamed(ROOT), web: isRenamed(WEB), steps: steps.length };
+}
+
+describe("migrateProject and a call that starts in another folder", () => {
+  for (const file of [...WEB_FOLDER_FILES, ...OPEN_FOLDER_FILES]) {
+    it(`migrateProject finds the script of the folder: ${file.name}`, async () => {
+      const found = await outcome({ [ROOT]: manifest(), [WEB]: manifest("gen") }, file);
+
+      expect(found.steps).toBeGreaterThan(0);
+    });
+  }
+
+  for (const file of WEB_FOLDER_FILES) {
+    it(`migrateProject renames only the script of the root: ${file.name}`, async () => {
+      const found = await outcome({ [ROOT]: manifest("gen"), [WEB]: manifest("gen") }, file);
+
+      expect(found).toMatchObject({ root: true, web: false });
+      expect(found.steps).toBeGreaterThan(0);
+    });
+  }
+
+  for (const file of OPEN_FOLDER_FILES) {
+    it(`migrateProject keeps each script that may run: ${file.name}`, async () => {
+      const found = await outcome({ [ROOT]: manifest("gen"), [WEB]: manifest("gen") }, file);
+
+      expect(found).toMatchObject({ root: false, web: false });
+      expect(found.steps).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe("migrateProject and words that a reader sees in part", () => {
+  const SCRIPT_FILE = 'npx openapi-typescript a.yaml "$@"\n';
+
+  for (const file of HIDDEN_WORD_FILES) {
+    it(`migrateProject gives a step for a package script: ${file.name}`, async () => {
+      const found = await outcome({ [ROOT]: manifest("gen") }, file);
+
+      expect(found.steps).toBeGreaterThan(0);
+    });
+
+    it(`migrateProject gives a step for a script file: ${file.name}`, async () => {
+      const text = file.text
+        .replace(/"npm",\s*"run",\s*"gen",\s*"--"/, '"bash", "gen.sh"')
+        .replace(/"npm", \[\s*"run",\s*"gen",\s*"--"/, '"bash", ["gen.sh"')
+        .replace("npm run gen --", "bash gen.sh")
+        .replace(/\[\s*"run",\s*"gen",\s*"--"/, '["bash", "gen.sh"');
+      const found = await outcome({ [ROOT]: manifest(), "gen.sh": SCRIPT_FILE }, { ...file, text });
+
+      expect(found.steps).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe("migrateProject and an old flag that another command gets", () => {
+  for (const file of OTHER_COMMAND_FILES) {
+    it(`migrateProject gives no step: ${file.name}`, async () => {
+      const found = await outcome({ [ROOT]: manifest("api", "gen") }, file);
+
+      expect(found).toMatchObject({ root: true, steps: 0 });
+    });
+  }
+});
