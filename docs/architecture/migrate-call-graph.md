@@ -930,7 +930,7 @@ the tool keeps such a name with a step today, never mixed.
 |---|---|---|
 | the callables, `receiverScripts`, `commandCalls`, `lineCalls`, `addTextCalls` for scripts and files, and their three word splits | `application/call-flag-accounting.ts` | ~170 of 298; ~90 for make targets stay until stage 4, ~40 are the exit check |
 | `quotedTexts`, `lineCalls`, `hasWordLists`: the reading of a line's quotes and lists | `call-graph/text-line-calls.ts` | ~90 of 302 |
-| `withAssignedFlags`, `assignedWords`: a second reading of assignments by a regular expression | `call-graph/text-line-calls.ts` | ~50 of 302; the use for a Makefile's `$(ARGS)` stays until stage 4 |
+| `withAssignedFlags`, `assignedWords`: a second reading of assignments by a regular expression | `call-graph/assigned-flags.ts` | ~50 of 302; the use for a Makefile's `$(ARGS)` stays until stage 4 |
 | `isYamlCommandFile`, `yamlTexts`, `execFormGroups` | `application/project-command-index.ts` | ~45 of 315, moved into the front-end below |
 | the own list scanner, where a host list is read | `application/inline-lists.ts` | up to 127, if `command-arrays.ts` can read the new lists |
 

@@ -38,6 +38,9 @@ function misnamedSteps(text: string): string[] {
   });
 }
 
+/** An expansion that gives any number of words, in quotes too. */
+const ARRAY = '"$' + '{FLAGS[@]}"';
+
 describe("the steps of a shell script", () => {
   it("name each word as the Source writes it, over the fuzz corpus and the fixtures", () => {
     const fuzzTexts = FUZZ_SEEDS.flatMap((seed) =>
@@ -90,6 +93,20 @@ describe("the steps of a shell script", () => {
 
     expect(scriptFindings(text, String).manualSteps).toEqual([
       { kind: "variable-not-only-generator", location: "37", variable: "$G", flags: ["-it"] },
+    ]);
+  });
+
+  it.for([
+    ["an array after a quoted spec", `"$SPEC" ${ARRAY}`, ARRAY],
+    ["an unquoted value after a quoted spec", '"$SPEC" -o "$OUT" $FLAGS', "$FLAGS"],
+    ["the first of two unquoted values", "$SPEC $FLAGS", "$SPEC"],
+    ["the first of two quoted values", '"$SPEC" "$MORE"', '"$SPEC"'],
+    ["a known flag before an array", `a.yaml -i"t" ${ARRAY}`, '-i"t"'],
+  ] as const)("a step names the first word that is open in number: %s", ([, words, blockedBy]) => {
+    const { manualSteps } = scriptFindings(`npx openapi-typescript ${words}\n`, String);
+
+    expect(manualSteps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", blockedBy }),
     ]);
   });
 

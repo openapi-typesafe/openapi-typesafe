@@ -12,7 +12,7 @@ import { RENAME_PROOF, type RenameProof } from "../rename-proof.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { writtenSpanOf } from "../word-places.js";
-import { argvReading } from "./argv-roles.js";
+import { argvReading, type OpenWord } from "./argv-roles.js";
 import type { RenameRefusal } from "./rename-refusals.js";
 import { spelledFlags } from "./spelled-flags.js";
 import {
@@ -137,8 +137,26 @@ function findingRefusal(
 interface ReadArgv {
   readonly findings: readonly Finding[];
   readonly refusals: readonly RenameRefusal[];
+  /** The refusing word that the step of a kept name names. */
+  readonly blocker: Finding | undefined;
   readonly openSpec: Span | undefined;
   readonly openValues: readonly Span[];
+}
+
+/**
+ * The refusing word that a step names. Of the open words it is the first that may be any number
+ * of words: in `gen "$SPEC" "${FLAGS[@]}"` the spec alone would refuse nothing. A word whose old
+ * flags are known is named where it comes first.
+ */
+function namedBlocker(findings: readonly Finding[], refused: readonly OpenWord[]) {
+  const first = findings.find(({ blockerSpan }) => blockerSpan !== undefined);
+  if (first === undefined || !isOnlyRefusal(first)) {
+    return first;
+  }
+  const many = refused.find(({ isAnyNumber }) => isAnyNumber);
+  const isMany = (one: Finding) =>
+    isOnlyRefusal(one) && one.blockerSpan?.start === many?.span.start;
+  return findings.find(isMany) ?? first;
 }
 
 /** The findings and refusals of the words after a program. */
@@ -163,6 +181,7 @@ function readArgv(input: RenameInput, context: ArgvContext): ReadArgv {
   return {
     findings,
     refusals,
+    blocker: namedBlocker(findings, reading.refused),
     openSpec: reading.openSpec,
     openValues: reading.openValues,
   };
@@ -294,7 +313,6 @@ function decidedFindings(input: RenameInput, context: ArgvContext): Finding[] {
     return [...others, ...argv.findings];
   }
   const isNameWritten = context.isWrittenAsIs(rename);
-  const blocker = argv.findings.find((finding) => finding.blockerSpan !== undefined);
   if (isNameWritten && argv.refusals.length === 0) {
     const renamed = provenRename(input, rename, argv, context.locate);
     return [...others, renamed, ...argv.findings.filter((finding) => !isOnlyRefusal(finding))];
@@ -303,7 +321,7 @@ function decidedFindings(input: RenameInput, context: ArgvContext): Finding[] {
   const kept = {
     rename,
     location,
-    blocker: isNameWritten ? blocker : undefined,
+    blocker: isNameWritten ? argv.blocker : undefined,
   };
   const step = keptNameStep(input, kept, argv);
   return [...others, step, ...argv.findings.filter((finding) => !isFlagFinding(finding))];

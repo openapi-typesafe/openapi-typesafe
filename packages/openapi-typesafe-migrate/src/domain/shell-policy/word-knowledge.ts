@@ -201,6 +201,14 @@ export const isWholeExpansion = (knowledge: WordKnowledge): boolean =>
 export const isOpenWord = (knowledge: WordKnowledge): boolean =>
   knowledge.pieces.some((piece) => piece.kind === "open");
 
+/**
+ * Whether the run may give any number of words for a word: an array, or an open value outside
+ * quotes, which the shell splits. A value in quotes is one word, whatever it holds.
+ */
+export const isOpenInNumber = (knowledge: WordKnowledge): boolean =>
+  knowledge.isManyWords ||
+  knowledge.pieces.some((piece) => piece.kind === "open" && !piece.isQuoted);
+
 /** The reason of the first open piece of a word, if it has one. */
 export function openReasonOf(knowledge: WordKnowledge): OpenReason | undefined {
   const open = knowledge.pieces.find((piece) => piece.kind === "open");

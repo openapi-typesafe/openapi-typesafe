@@ -81,6 +81,11 @@ export const KEPT_PYTHON: readonly KeptCase[] = [
   ["an empty word", `${SUB}subprocess.run(["npx", "openapi-typescript", "a", ""])\n`, '""'],
   ["a spread", `${SUB}subprocess.run(["npx", "openapi-typescript", "a", *flags])\n`, "*flags"],
   [
+    "a value and a spread",
+    `${SUB}subprocess.run(["npx", "openapi-typescript", str(spec), *flags])\n`,
+    "*flags",
+  ],
+  [
     "a list and more",
     `${SUB}subprocess.run(["npx", "openapi-typescript", "a"] + flags)\n`,
     "+ flags",

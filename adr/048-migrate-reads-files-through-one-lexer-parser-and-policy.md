@@ -2041,6 +2041,10 @@ that is, no free word follows it. So `npx openapi-typescript "$1" -o "$2"` stays
 `$FLAGS a.yaml`, `${FLAGS:-} a.yaml`, `-o x.ts $FLAGS a.yaml` and an unquoted `$ARGS` alone are
 steps.
 
+*What the step names.* Of the refused open words, the step names the first that may be any number of
+words: an array, or an expansion outside quotes. In `gen "$SPEC" "${FLAGS[@]}"` the quoted spec alone
+would refuse nothing, so a step that names it sends the reader to the wrong word.
+
 *Decided: an open word that is the only free word is the spec.* A single open free word is the
 spec, quoted or not (`openapi-typescript $API_URL -o x.ts` and `npx openapi-typescript $ARGS`
 stay renamed), except a word that gives many words by definition (`"$@"`, `$*`,

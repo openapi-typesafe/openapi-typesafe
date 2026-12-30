@@ -5,6 +5,7 @@ import type { Span } from "../source/span.js";
 import { type WordSpan, writtenSpanOf } from "../word-places.js";
 import { mayGlueFlag } from "./spelled-flags.js";
 import {
+  isOpenInNumber,
   isOpenWord,
   knownFields,
   openPrefix,
@@ -50,6 +51,8 @@ interface RoleState {
 export interface OpenWord {
   readonly span: WordSpan;
   readonly reason: OpenReason;
+  /** Whether it may be any number of words (`isOpenInNumber`). */
+  readonly isAnyNumber: boolean;
 }
 
 const START: RoleState = {
@@ -121,7 +124,7 @@ class ArgvReader {
       this.refuse(state.openSpec);
     }
     if (state.freeWords > 0 && !isSafeText(field)) {
-      this.refuse({ span, reason: NO_ROLE });
+      this.refuse({ span, reason: NO_ROLE, isAnyNumber: false });
     }
     return {
       ...state,
@@ -147,7 +150,8 @@ class ArgvReader {
 
   /** The state after a word with an open piece. */
   open(before: RoleState, knowledge: WordKnowledge, span: WordSpan): RoleState {
-    const word = { span, reason: openReasonOf(knowledge) ?? NO_ROLE };
+    const reason = openReasonOf(knowledge) ?? NO_ROLE;
+    const word = { span, reason, isAnyNumber: isOpenInNumber(knowledge) };
     if (before.isValueNext) {
       this.openValues.set(span.start, span);
       return { ...before, isValueNext: false };
