@@ -190,6 +190,13 @@ describe("migrateJustfile", () => {
         keptFlags: ["--redoc"],
         blockedBy: "{{out}}",
       },
+      // {{empty}} is the text of gen, a word after the spec.
+      {
+        kind: "extra-schema",
+        location: "justfile:3",
+        word: "openapi-typescript",
+        reason: { kind: "second-schema" },
+      },
     ]);
   });
 
