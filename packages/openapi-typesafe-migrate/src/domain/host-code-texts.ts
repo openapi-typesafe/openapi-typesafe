@@ -7,7 +7,8 @@ import {
 } from "./host-code-expressions.js";
 import { FoundTexts, optionsFolder, writtenFolder } from "./host-code-folders.js";
 import { type CodeLanguage, HostCodeReader } from "./host-code-reader.js";
-import { type HostText, type HostWord, lineText, wordsText } from "./host-command-texts.js";
+import { commandText, type HostText } from "./host-command-texts.js";
+import { type HostCommand, type HostWord, heldText, pointAt } from "./host-words.js";
 import { appendAll } from "./list-append.js";
 
 /**
@@ -64,6 +65,10 @@ class CommandTexts {
 
   constructor(file: CodeFile) {
     this.file = file;
+  }
+
+  private add(form: HostCommand["form"], words: readonly HostWord[], isShown: boolean): void {
+    this.found.add(commandText({ form, words }, isShown));
   }
 
   /** Reads what a bracket holds, or one value of the top of the file. */
@@ -132,10 +137,10 @@ class CommandTexts {
   private addLine(values: readonly HostValue[], tail?: HostValue): void {
     const [program, ...words] = values;
     const line = program === undefined ? [] : valueWord(program);
-    const blank = { text: " ", offsets: [line[0]?.offsets[0] ?? 0], isOpen: false };
+    const blank = heldText(" ", pointAt(line[0]?.offsets[0] ?? 0));
     const rest = [...words, ...(tail === undefined ? [] : [tail])];
     const parts = rest.flatMap((word) => [blank, ...valueWord(word)]);
-    this.found.add(lineText([...line, ...parts], false));
+    this.add("line", [[...line, ...parts]], false);
   }
 
   private readValue(value: HostValue, isTable: boolean): void {
@@ -147,7 +152,7 @@ class CommandTexts {
     } else if (isWritten(value) && (isRun || isLine(value))) {
       const line =
         head?.startsWith(EXECA) === true ? onOneLine(valueWord(value)) : valueWord(value);
-      this.found.add(lineText(line, !isRun));
+      this.add("line", [line], !isRun);
     }
   }
 
@@ -166,14 +171,14 @@ class CommandTexts {
     const words = values.filter(hasNoList);
     if (isTable || words.some(isLine)) {
       for (const word of words.filter(isWritten)) {
-        this.found.add(lineText(valueWord(word), isShown));
+        this.add("line", [valueWord(word)], isShown);
       }
     }
     // Two lines are two commands, not the words of one.
     const isOne = values.length > 1 && words.filter(isLine).length < 2;
     if (isOne && !isTable && words.some(isWritten)) {
       const shown = isShown ? values.flatMap(conditionalWords) : values;
-      this.found.add(wordsText(shown.map(valueWord), isShown));
+      this.add("words", shown.map(valueWord), isShown);
     }
   }
 
@@ -186,13 +191,13 @@ class CommandTexts {
     const own = values.filter(({ key }) => key === undefined || RUN_KEYS.has(key));
     const lines = own.filter((value) => hasNoList(value) && isLine(value));
     for (const value of lines) {
-      this.found.add(lineText(valueWord(value), isShown));
+      this.add("line", [valueWord(value)], isShown);
     }
     const listAt = own.findIndex((value) => !hasNoList(value));
     const before = own.slice(0, listAt < 0 ? own.length : listAt);
     const words = [...before.filter((value) => !isLine(value)), ...(own[listAt]?.list ?? [])];
     if (words.some(isWritten)) {
-      this.found.add(wordsText(words.map(valueWord), isShown));
+      this.add("words", words.map(valueWord), isShown);
     }
   }
 }

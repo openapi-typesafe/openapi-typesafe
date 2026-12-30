@@ -5,7 +5,9 @@ import { codeTexts } from "../../src/domain/host-code-texts.js";
 import { lineAt } from "../../src/domain/text-lines.js";
 
 /** The hole that stands for a part the host fills. */
-const OPEN = "$" + "{HOST}";
+const OPEN = "$" + "{__host_value}";
+/** Any number of words of the program. */
+const MANY = '"$' + '{__host_words[@]}"';
 const HOLE = "$" + "{x}";
 const SLASH: CodeLanguage = { hasHashComments: false, hasSlashComments: true };
 const HASH: CodeLanguage = { hasHashComments: true, hasSlashComments: false };
@@ -28,7 +30,7 @@ describe("codeTexts of JavaScript", () => {
     ["a template", `exec(\`npm run gen ${HOLE} -it\`);`, [`npm run gen ${OPEN} -it`]],
     ["a tagged template", "await $`pnpm gen -it`;", ["pnpm gen -it"]],
     ["a tag with options", 'await $({ cwd: "a" })`pnpm gen -it`;', ["pnpm gen -it"]],
-    ["a program and its list", 'spawn("npm", ["run",\n"gen"], o);', ["'npm' 'run' 'gen'"]],
+    ["a program and its list", 'spawn("npm", ["run",\n"gen"], o);', ["npm run gen"]],
     ["both branches", 'exec(ci ? "npm run a" : "npm run b");', ["npm run a", "npm run b"]],
     ["an alternative", 'exec(a?.b ?? "npm run a");', ["npm run a"]],
     ["a regular expression before", 'const r = /[`"]/g; exec(`npm run a`);', ["npm run a"]],
@@ -47,13 +49,13 @@ describe("codeTexts of JavaScript", () => {
 
   it("codeTexts with a list for a function of its own shows its words", () => {
     expect(shown('start("npm", [...base, "run", don`t, "-it"]);')).toEqual([
-      `'npm' "${OPEN}" 'run' "${OPEN}" '-it'`,
+      `npm "${OPEN}" run "${OPEN}" -it`,
     ]);
   });
 
   it("codeTexts with a table given to a function of its own shows each row", () => {
     expect(shown('all("x", [["npm", "run"], ["npm", "ci"]], { a: ["b", "c"] });')).toEqual(
-      expect.arrayContaining(["'npm' 'run'", "'npm' 'ci'", "'b' 'c'"]),
+      expect.arrayContaining(["npm run", "npm ci", "b c"]),
     );
   });
 
@@ -67,7 +69,7 @@ describe("codeTexts of JavaScript", () => {
     const [found] = texts(text);
     const at = found?.text.indexOf("s'") ?? 0;
 
-    expect(found?.text).toBe("'npm' 'run' 'it'\\''s'");
+    expect(found?.text).toBe("npm run it\\'s");
     expect(lineAt(text, found?.offsetOf?.(at) ?? 0)).toBe(4);
     expect(lineAt(text, found?.offsetOf?.(1000) ?? 0)).toBe(4);
   });
@@ -82,11 +84,11 @@ describe("codeTexts of Python, Ruby and Groovy", () => {
     ["an f-string", "run(f'sh {{a}} {b} -it')", [`sh {a} ${OPEN} -it`]],
     ["a raw string", "run(r'sh \\d -it')", ["sh \\d -it"]],
     ["another method", 'run("sh a".upper())', [`sh a${OPEN}`]],
-    ["a list and a comment", 'run([npx, "a", # "b"\n str(c), ""])', [`"${OPEN}" 'a' "${OPEN}" ''`]],
+    ["a list and a comment", 'run([npx, "a", # "b"\n str(c), ""])', [`"${OPEN}" a "${OPEN}" ''`]],
     ["a condition", 'run("sh a" if ci else "sh b")', ["sh a", "sh b"]],
-    ["a command in a name", 'cmd: list[str] = ["npm", "run"] + more', [`'npm' 'run' ${OPEN}`]],
+    ["a command in a name", 'cmd: list[str] = ["npm", "run"] + more', [`npm run ${MANY}`]],
     ["a value in brackets", 'run(("sh a "\n "-it"), cwd="a b")', ["sh a -it"]],
-    ["an index", 'run(names["a"], "b")', [`"${OPEN}" 'b'`]],
+    ["an index", 'run(names["a"], "b")', [`"${OPEN}" b`]],
   ])("codeTexts with %s given to a run gives its text", (_name, text, expected) => {
     expect(run(text, HASH)).toEqual(expected);
   });
@@ -104,10 +106,7 @@ describe("codeTexts of Python, Ruby and Groovy", () => {
   });
 
   it("codeTexts with the tuples of a loop shows each", () => {
-    expect(shown('for c in (("a", "b"), ("c", "d")):\n  go(c)', HASH)).toEqual([
-      "'c' 'd'",
-      "'a' 'b'",
-    ]);
+    expect(shown('for c in (("a", "b"), ("c", "d")):\n  go(c)', HASH)).toEqual(["c d", "a b"]);
   });
 
   it("codeTexts with a comparison takes it for no name", () => {

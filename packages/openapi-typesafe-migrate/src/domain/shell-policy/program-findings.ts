@@ -59,8 +59,9 @@ function argvFindings(invocation: Invocation, read: ReadProgram, context: Comman
   // Never a rename across a hole: a step, unless the policy gave one (`pkg@${{ matrix.v }}`).
   const isHoleStep = variable?.isHoleValue === true && found.length === 0 && rename === undefined;
   const others = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, context.locate) : found;
+  const places = new Map(words.map((word, at) => [word, at]));
   const readsCopiedSlot = (word: ShellWord) =>
-    context.readsCopiedSlot?.(invocation, words.indexOf(word)) === true;
+    context.readsCopiedSlot?.(invocation, places.get(word) ?? -1) === true;
   const { placeholderArgs } = invocation.script;
   const argvContext = { ...context, placeholderArgs, readsCopiedSlot };
   const place = programPlace(program, variable);

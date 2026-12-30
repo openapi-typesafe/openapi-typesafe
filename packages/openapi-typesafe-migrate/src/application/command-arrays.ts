@@ -3,7 +3,7 @@ import type { TreeNode } from "../domain/config-documents.js";
 import { appendAll } from "../domain/list-append.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
 import { lineLocator } from "../domain/text-lines.js";
-import { tomlArrays } from "../domain/toml-lists.js";
+import { readToml } from "../domain/toml-reader.js";
 import { InlineLists, type ListItem } from "./inline-lists.js";
 import type { DocumentReaders } from "./ports.js";
 
@@ -15,7 +15,7 @@ import type { DocumentReaders } from "./ports.js";
  * path; options between), or the first item, run by its path or with an option after it. A
  * list of names (`["openapi-typescript", "openapi-fetch"]`) or a name and a file is data.
  * JSON (with comments) and YAML are read by the project's parsers, so comments, nesting and
- * escapes are theirs, and TOML is read by its own reader (toml-lists.ts, round 25); JSON5 and a
+ * escapes are theirs, and TOML is read by its own reader (toml-reader.ts); JSON5 and a
  * file the parser rejects are scanned (inline-lists.ts).
  */
 
@@ -155,10 +155,10 @@ export function commandArrayLine(
   return read?.kind === "read" ? treeCommandLine(read.documents, text) : scannedCommandLine(text);
 }
 
-/** The first line of a TOML array that holds a command, read by the TOML reader (toml-lists.ts). */
+/** The first line of a TOML array that holds a command (toml-reader.ts). */
 function tomlCommandLine(text: string): number | undefined {
   const lineOf = lineLocator(text);
-  const found = tomlArrays(text).flatMap((items) => {
+  const found = readToml(text).lists.flatMap((items) => {
     const line = commandLineOf(items.map(({ value, start }) => ({ value, line: lineOf(start) })));
     return line === undefined ? [] : [line];
   });

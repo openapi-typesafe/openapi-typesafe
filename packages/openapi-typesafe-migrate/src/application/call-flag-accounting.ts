@@ -1,9 +1,10 @@
 import { pushTo } from "../domain/list-append.js";
 import type { Change, ManualStep } from "../domain/migration-findings.js";
-import { FLAG_RENAMES } from "../domain/package-names.js";
+import { FLAG_RENAMES, MIGRATED_GENERATOR_COMMAND } from "../domain/package-names.js";
+import { tomlCommands } from "../domain/toml-commands.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { CalledNames, type FlaggedCall } from "./reached-call-flags.js";
-import type { ReachedCallees } from "./reached-callees.js";
+import type { ReachedCallee, ReachedCallees } from "./reached-callees.js";
 import { type ScannedCommand, scannedCommands } from "./scanned-commands.js";
 import { lastSegment } from "./segment-index.js";
 import type { CoversLine } from "./step-coverage.js";
@@ -16,7 +17,8 @@ import { readingFile } from "./tool-bugs.js";
  * a command of any text file that gives one of them an old flag (`npm run gen -- -it` in a
  * README, `$PM gen -it` in a script) needs a step or an answer record of the graph (seen-flags.ts),
  * else the generator's file gets a `caller-arguments` step. A make target whose recipe reads a
- * variable is a callee of the same kind, found here until make is in the graph (stage 4).
+ * variable is a callee of the same kind, found here until make is in the graph (stage 4), and so
+ * is a task of mise, poe or pixi (`mise run gen -it`, `depends = ["gen -it"]`).
  */
 
 /** A planned file as the call scan sees it. */
@@ -41,6 +43,7 @@ const MAKE_PROGRAMS: ReadonlySet<string> = new Set(["make", "gmake"]);
 const RULE_COLON = ":";
 const COMMENT_MARK = "#";
 const BLANKS_RE = /\s+/;
+const TOML_FILE_RE = /\.toml$/;
 /** A make variable a recipe line reads: `$(F)`, `${F}`. */
 const MAKE_REFERENCE_RE = /\$[({]([A-Za-z_][\w.-]*)[)}]/g;
 const RECIPE_PREFIX = "\t";
@@ -92,6 +95,17 @@ function addTargets(targets: Map<string, Target>, file: CallScanFile): void {
       targets.set(name, { path: known.path, variables: joined });
     }
   }
+}
+
+/** The tasks of a TOML file that run a renamed generator: a runner gives them more words. */
+function taskCallees({ path, text, changes }: CallScanFile): ReachedCallee[] {
+  const isRenamed =
+    TOML_FILE_RE.test(path) && changes.some(({ kind }) => kind === "command-renamed");
+  const names = tomlCommands(isRenamed ? (text ?? "") : "").flatMap(({ task, value }) =>
+    task !== undefined && value.includes(MIGRATED_GENERATOR_COMMAND) ? [task] : [],
+  );
+  const place = { paths: new Set([path]), owner: path, isAnswered: () => false };
+  return [...new Set(names)].map((name) => ({ kind: "task", name, ...place }));
 }
 
 /** The old flags that `NAME=flag` words give the variables a target reads. */
@@ -193,7 +207,8 @@ export function callFlagSteps(
       readingFile(file.path, () => addTargets(targets, file));
     }
   }
-  const callees = { covers, names: new CalledNames(reached), targets };
+  const tasks = callers.length === 0 ? [] : files.flatMap(taskCallees);
+  const callees = { covers, names: new CalledNames([...reached, ...tasks]), targets };
   const steps = new CallSteps();
   for (const file of callers) {
     readingFile(file.path, () => {

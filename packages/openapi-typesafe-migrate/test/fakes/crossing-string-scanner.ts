@@ -1,4 +1,5 @@
 import type { SourceStringScanner } from "../../src/application/ports.js";
+import type { HostCommand } from "../../src/domain/host-words.js";
 import type { SourceString } from "../../src/domain/source-migration.js";
 
 /**
@@ -7,6 +8,10 @@ import type { SourceString } from "../../src/domain/source-migration.js";
  * treats such a file.
  */
 export class CrossingStringScanner implements SourceStringScanner {
+  commands(): HostCommand[] {
+    return [];
+  }
+
   scan(text: string): SourceString[] {
     if (!text.includes("openapi-fetch")) {
       return [];

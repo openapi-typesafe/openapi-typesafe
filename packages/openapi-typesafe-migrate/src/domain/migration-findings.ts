@@ -162,6 +162,8 @@ export type ManualStep =
       readonly calledWith?: CallerFlags;
       /** A program that gets the value in its environment, unread, so the value was kept. */
       readonly readBy?: string;
+      /** Whether the command only looks the program up, and its result is used for more. */
+      readonly isLookup?: boolean;
       readonly searchPath?: "wrapper" | "open";
       /** Where a variable whose value the step keeps runs it after that PATH change. */
       readonly pathUse?: string;

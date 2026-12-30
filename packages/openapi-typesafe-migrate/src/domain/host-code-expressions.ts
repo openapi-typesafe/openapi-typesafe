@@ -1,5 +1,6 @@
 import type { WrittenFolder } from "./command-folders.js";
-import { anyWords, type HostPart, type HostWord } from "./host-command-texts.js";
+import { anyWords, type HostPart, type HostWord, openPart, pointAt } from "./host-words.js";
+import { sliceCharacters } from "./source/embedded-script.js";
 
 /**
  * The values of a program or a data file as host-code-reader.ts reads them: what a call, a list,
@@ -45,9 +46,8 @@ export interface HostFrame {
 /** A `printf` or `format` place of a template string. */
 const PLACEHOLDER_RE = /%\(\w+\)[sdr]|%[sdr]|\{\w*\}/g;
 
-const slicePart = ({ text, offsets }: HostPart, start: number, end?: number): HostPart => ({
-  text: text.slice(start, end),
-  offsets: offsets.slice(start, end),
+const slicePart = (part: HostPart, start: number, end?: number): HostPart => ({
+  ...sliceCharacters(part, start, end),
   isOpen: false,
 });
 
@@ -59,7 +59,7 @@ function templateParts(part: HostPart): HostPart[] {
   const parts: HostPart[] = [];
   let from = 0;
   for (const match of part.text.matchAll(PLACEHOLDER_RE)) {
-    const open = { text: "", offsets: part.offsets.slice(match.index), isOpen: true };
+    const open = openPart(pointAt(part.offsets[match.index] ?? 0));
     parts.push(slicePart(part, from, match.index), open);
     from = match.index + match[0].length;
   }
@@ -68,7 +68,11 @@ function templateParts(part: HostPart): HostPart[] {
 
 /** The string of a value as the host joins it; a list in a list is any number of words. */
 export const valueWord = ({ parts, isTemplate, list, start = 0 }: HostValue): HostWord =>
-  list !== undefined ? anyWords(start) : isTemplate === true ? parts.flatMap(templateParts) : parts;
+  list !== undefined
+    ? anyWords(pointAt(start))
+    : isTemplate === true
+      ? parts.flatMap(templateParts)
+      : parts;
 
 /** Whether the tool sees characters of a value's string. */
 export const isWritten = ({ parts }: HostValue): boolean => parts.some(({ isOpen }) => !isOpen);

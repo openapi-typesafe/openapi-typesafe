@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
+import { NPM_FOLDER_COMMANDS } from "../support/npm-folder-cases.js";
 import { withoutProofs } from "../support/proven-renames.js";
 
 describe("migrateCommand", () => {
@@ -25,6 +26,19 @@ describe("migrateCommand", () => {
 
     expect(migrated.text).toBe(expected);
     expect(migrated.manualSteps).toEqual([]);
+  });
+
+  it.each(NPM_FOLDER_COMMANDS)("migrateCommand renames past a folder option: %s", (command) => {
+    const migrated = migrateCommand(command.replace("{name}", "openapi-typescript"), "x");
+
+    expect(migrated.text).toBe(command.replace("{name}", "openapi-typesafe"));
+    expect(migrated.manualSteps).toEqual([]);
+  });
+
+  it("migrateCommand keeps the name of a script that npm runs in a folder", () => {
+    const text = "npm --prefix web run openapi-typescript";
+
+    expect(migrateCommand(text, "x").text).toBe(text);
   });
 
   it("migrateCommand reports a file of the old package and an argument it cannot tell", () => {

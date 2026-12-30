@@ -95,6 +95,7 @@ function byFirstWord<T extends Entry>(entries: readonly T[]): ReadonlyMap<string
   return groups;
 }
 
+const NO_OPTIONS: ReadonlySet<string> = new Set();
 const INSTALLERS_BY_FIRST_WORD = byFirstWord(INSTALLERS);
 const LAUNCHERS_BY_FIRST_WORD = byFirstWord(LAUNCHERS);
 
@@ -107,6 +108,32 @@ function matchingPrefix<T extends Entry>(
   return entries
     .get(nameAt(index) ?? "")
     ?.find((entry) => entry.words.every((name, offset) => nameAt(index + offset) === name));
+}
+
+/** The index after the options of `names`, each with its value, that stand at `from`. */
+function skipValued(words: ShellCommand, from: number, names: ReadonlySet<string>): number {
+  let at = from;
+  for (let word = words[at]; word !== undefined; word = words[at]) {
+    const [name = "", inline] = word.value.split("=", 2);
+    if (!names.has(name)) {
+      break;
+    }
+    at += inline === undefined ? 2 : 1;
+  }
+  return at;
+}
+
+/** The first launcher that starts at `index`, and the index after the words that start it. */
+function launcherAt(words: ShellCommand, nameAt: EntryNameAt, index: number) {
+  const group = LAUNCHERS_BY_FIRST_WORD.get(nameAt(index) ?? "") ?? [];
+  for (const launcher of group) {
+    const [, ...rest] = launcher.words;
+    const next = skipValued(words, index + 1, launcher.optionsBefore ?? NO_OPTIONS);
+    if (rest.every((name, offset) => nameAt(next + offset) === name)) {
+      return { launcher, start: next + rest.length };
+    }
+  }
+  return undefined;
 }
 
 /** An option with its value in the same word (`--package=x`): the package it names, if any. */
@@ -181,11 +208,11 @@ export function commandRoles(words: ShellCommand): CommandRoles {
       appendAll(packages, isData ? [] : installArguments(words, start, installer.isRemoval));
       return { program: undefined, packages };
     }
-    const launcher = matchingPrefix(LAUNCHERS_BY_FIRST_WORD, nameAt, index);
-    if (launcher === undefined) {
+    const found = launcherAt(words, nameAt, index);
+    if (found === undefined) {
       return { program: index, packages };
     }
-    const start = index + launcher.words.length;
+    const { launcher, start } = found;
     const afterOptions = launchedProgram(words, start, launcher, packages);
     index = skipAssignments(words, afterOptions + launcher.operands);
   }

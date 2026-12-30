@@ -138,11 +138,12 @@ jobs:
         run: >-
           ORACLE_SAMPLE_SEED="$(date -u +%Y%m%d)"
           BASH5="$HOME/shell-oracles/bin/bash" GNU_MAKE="$HOME/shell-oracles/bin/make"
-          JUST="$HOME/shell-oracles/bin/just"
+          JUST="$HOME/shell-oracles/bin/just" PWSH="$(command -v pwsh)"
           pnpm exec vitest run test/application/shell-fuzz.test.ts test/application/runner-fuzz.test.ts
           test/application/gnu-make-parity.test.ts test/application/make-oracle-cases.test.ts
           test/application/decision-changes.test.ts test/application/script-shadow.test.ts
           test/application/oracle-answers.test.ts
+          test/application/started-commands.test.ts test/application/host-fuzz.test.ts
           test/domain/shell-lexer test/domain/shell-parser
 
   # How the work of the migration tool grows with its input. Each case counts executed blocks in a

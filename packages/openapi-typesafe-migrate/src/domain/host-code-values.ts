@@ -1,5 +1,5 @@
 import { type HostValue, valueWord } from "./host-code-expressions.js";
-import { anyWords } from "./host-command-texts.js";
+import { anyWords, heldText, openPart, pointAt } from "./host-words.js";
 import { appendAll } from "./list-append.js";
 
 /**
@@ -24,9 +24,9 @@ export function addOpenPart(value: HostValue, offset: number): void {
     return;
   }
   if (value.list !== undefined) {
-    value.list.push({ parts: anyWords(offset) });
+    value.list.push({ parts: anyWords(pointAt(offset)) });
   } else if (value.parts.at(-1)?.isOpen !== true) {
-    value.parts.push({ text: "", offsets: [offset], isOpen: true });
+    value.parts.push(openPart(pointAt(offset)));
   }
 }
 
@@ -50,14 +50,14 @@ export function callListMethod(value: HostValue, args: readonly HostValue[], at:
   value.method = undefined;
   if (method === JOIN) {
     const text = args[0]?.parts[0]?.text ?? BLANK;
-    const between = { text, offsets: [...text].map(() => at), isOpen: false };
+    const between = heldText(text, pointAt(at));
     value.parts = list.flatMap((word, index) => [
       ...(index === 0 ? [] : [between]),
       ...valueWord(word),
     ]);
     value.list = undefined;
   } else if (!LIST_METHODS.has(method)) {
-    value.list?.push({ parts: anyWords(at) });
+    value.list?.push({ parts: anyWords(pointAt(at)) });
   }
 }
 

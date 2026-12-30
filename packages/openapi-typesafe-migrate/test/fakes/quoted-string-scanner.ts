@@ -1,4 +1,5 @@
 import type { SourceStringScanner } from "../../src/application/ports.js";
+import type { HostCommand } from "../../src/domain/host-words.js";
 import type { SourceString } from "../../src/domain/source-migration.js";
 
 const QUOTED_RE = /(["'`])([^"'`\n]*)\1/g;
@@ -12,6 +13,11 @@ export class QuotedStringScanner implements SourceStringScanner {
 
   constructor({ isModuleSpecifier = true }: { readonly isModuleSpecifier?: boolean } = {}) {
     this.#isModuleSpecifier = isModuleSpecifier;
+  }
+
+  /** It knows no calls, so it finds no command. */
+  commands(): HostCommand[] {
+    return [];
   }
 
   scan(text: string): SourceString[] {

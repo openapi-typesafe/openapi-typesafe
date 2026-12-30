@@ -55,6 +55,47 @@ describe("callFlagSteps through migrateProject", () => {
     ]);
   });
 
+  it.each([
+    ["mise.toml", "[tasks.gen]\nrun", "mise run gen -it"],
+    ["mise.toml", "[tasks.gen]\nrun", "mise r gen -- -it"],
+    ["mise.toml", "[tasks.gen]\nrun", "mise gen -it"],
+    ["pyproject.toml", "[tool.poe.tasks]\ngen", "uv run poe gen -it"],
+    ["pixi.toml", "[tasks]\ngen", "pixi run gen -it"],
+  ])(
+    "callFlagSteps gives the old flag that a call of a task in %s passes: %s, %s",
+    async (path, key, call) => {
+      const steps = await callerSteps({
+        [path]: `${key} = "npx openapi-typescript a.yaml"\n`,
+        "ci.sh": `${call}\n`,
+      });
+
+      expect(steps).toEqual([{ kind: CALLER, location: "ci.sh:1", flags: ["-it"] }]);
+    },
+  );
+
+  it.each(["depends = ['types -it']", "run = [{ task = 'types', args = ['-it'] }]"])(
+    "callFlagSteps gives the old flag that a task passes to another: %s",
+    async (line) => {
+      const steps = await callerSteps({
+        "mise.toml": `[tasks.types]\nrun = "npx openapi-typescript a.yaml"\n[tasks.all]\n${line}\n`,
+      });
+
+      expect(steps).toEqual([{ kind: CALLER, location: "mise.toml:4", flags: ["-it"] }]);
+    },
+  );
+
+  it.each(["mise run gen", "mise run other -it", "npm run other -- -it"])(
+    "callFlagSteps gives no step for a call that passes a task no old flag: %s",
+    async (call) => {
+      const steps = await callerSteps({
+        "mise.toml": '[tasks.gen]\nrun = "npx openapi-typescript a.yaml"\n',
+        "ci.sh": `${call}\n`,
+      });
+
+      expect(steps).toEqual([]);
+    },
+  );
+
   it("callFlagSteps gives one step for a list that starts on another line than its call", async () => {
     const steps = await callerSteps({ "run.ts": 'start(root,\n  ["pnpm", "gen", "-it"]);\n' });
 

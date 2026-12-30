@@ -37,6 +37,7 @@ import {
   yamlConfig,
 } from "./config-steps.js";
 import { dotenvData, sourcedDotenv } from "./dotenv-kinds.js";
+import { HOST_FILE_KINDS } from "./host-file-kinds.js";
 import { migrateProjectJustfile } from "./justfile-modules.js";
 import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.js";
 import {
@@ -216,6 +217,7 @@ const FILE_KINDS: readonly FileKind[] = [
     matches: isDotenvPath,
     migrate: dotenvData,
   },
+  ...HOST_FILE_KINDS,
 ];
 
 /** The files that other files make of a kind whatever their name. */

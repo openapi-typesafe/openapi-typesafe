@@ -11,7 +11,7 @@ import { actionNames } from "../../src/domain/shell-invocations/find-predicates.
 import { lexShell } from "../../src/domain/shell-lexer/shell-lexer.js";
 import { parseShell } from "../../src/domain/shell-parser/shell-parser.js";
 import type { ShellCommand } from "../../src/domain/shell-word-parts.js";
-import { tomlArrays, tomlStrings } from "../../src/domain/toml-lists.js";
+import { readToml } from "../../src/domain/toml-reader.js";
 import { tomlStringAt } from "../../src/domain/toml-strings.js";
 
 /** The readers the twenty-fifth review added (ADR-048, twenty-seventh review). */
@@ -162,9 +162,9 @@ describe("tomlStringAt", () => {
   });
 });
 
-describe("tomlArrays", () => {
+describe("readToml", () => {
   const values = (text: string): string[][] =>
-    tomlArrays(text).map((items) => items.map(({ value }) => value));
+    readToml(text).lists.map((items) => items.map(({ value }) => value));
 
   it.each([
     ['gen = ["npx", "openapi-typescript"]', [["npx", "openapi-typescript"]]],
@@ -172,12 +172,12 @@ describe("tomlArrays", () => {
     ['jobs = [["a"], 1]', [["a"], ["", ""]]],
     ['g = { c = ["a", "#x"] } # ["no"]', [["a", "#x"]]],
     ['["a]"]\ng = ["b"]\n[[x]]\nh = ["c"]', [["b"], ["c"]]],
-  ])("tomlArrays reads %j", (text, expected) => {
+  ])("readToml gives the lists of %j", (text, expected) => {
     expect(values(text)).toEqual(expected);
   });
 
-  it("tomlStrings reads every string, keys too, decoded", () => {
-    const found = tomlStrings('"k\\u0065y" = "openapi-typ\\u0065script"');
+  it("readToml gives every string, keys too, decoded", () => {
+    const found = readToml('"k\\u0065y" = "openapi-typ\\u0065script"').strings;
 
     expect(found.map(({ value }) => value)).toEqual(["key", "openapi-typescript"]);
   });

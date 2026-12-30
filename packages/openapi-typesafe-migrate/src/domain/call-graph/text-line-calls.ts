@@ -1,10 +1,12 @@
-import { closedSet, type OpenEdge } from "../closed-set.js";
+import type { OpenEdge } from "../closed-set.js";
 import { lineLiterals } from "../host-code-literals.js";
-import { lineText } from "../host-command-texts.js";
+import { commandText } from "../host-command-texts.js";
 import { appendAll } from "../list-append.js";
+import { FLAG_RENAMES } from "../package-names.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { Span } from "../source/span.js";
 import type { ArgPiece } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
 import { UNCHANGED_WORDS } from "./parameter-shifts.js";
@@ -63,18 +65,26 @@ const UNREAD_SITE: OpenEdge = "unread-site";
 const STRING_PREFIX_RE = /[A-Za-z]/;
 const LIST_SEPARATORS = "[,";
 const BLANK_RE = /\s/;
+const WORD_BREAK_RE = /[^\w-]+/;
 
-/** The numbers of the lines that name `name` as a whole name, from 1. */
+/** Where a text has `name` as a whole name. */
+function namePlaces(text: string, name: string): number[] {
+  const places: number[] = [];
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const around = [text[at - 1] ?? "", text[at + name.length] ?? ""];
+    if (!around.some((character) => NAME_CHARACTER_RE.test(character))) {
+      places.push(at);
+    }
+  }
+  return places;
+}
+
+/** The numbers of the lines that name `name` as a whole name, from 1, with where each starts. */
 function namingLines(text: string, name: string): Map<number, number> {
   const lines = new Map<number, number>();
   let line = 1;
   let counted = 0;
-  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
-    const before = text[at - 1] ?? "";
-    const after = text[at + name.length] ?? "";
-    if (NAME_CHARACTER_RE.test(before) || NAME_CHARACTER_RE.test(after)) {
-      continue;
-    }
+  for (const at of namePlaces(text, name)) {
     for (let next = text.indexOf(NEWLINE, counted); next >= 0 && next < at; ) {
       line += 1;
       counted = next + 1;
@@ -144,7 +154,7 @@ const textAt = (text: string, start: number) => ({
  */
 function quotedTexts(line: string): LineText[] {
   return lineLiterals(line).map((literal): LineText => {
-    const { text, offsetOf } = lineText(literal.parts, true);
+    const { text, offsetOf } = commandText({ form: "line", words: [literal.parts] }, true);
     // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
     const isPrefixed = STRING_PREFIX_RE.test(line[literal.start - 1] ?? "");
     return {
@@ -155,15 +165,25 @@ function quotedTexts(line: string): LineText[] {
   });
 }
 
+/** A run in a line, and the span in the line of the word that names the target. */
+interface LineRun {
+  readonly call: GraphCall;
+  readonly named: Span;
+}
+
 /** The runs of the target in one text of a line, each a call at `location`. */
-function runsIn(text: LineText, target: LineTarget, location: string): GraphCall[] {
+function runsIn(text: LineText, target: LineTarget, location: string): LineRun[] {
   const { invocations } = findInvocations(text.text);
   return invocations.flatMap((invocation) =>
-    namingWords(invocation, target).map((at): GraphCall => {
-      const word = invocation.words[at] as ShellWord;
-      const run = { ...wordRun(invocation, at, location), at: text.offsetOf(word.start) };
-      // Words the line adds past the quotes reach the run unread.
-      return text.isContinued ? { ...run, edge: UNREAD_SITE } : run;
+    namingWords(invocation, target).map((index): LineRun => {
+      const word = invocation.words[index] as ShellWord;
+      const at = text.offsetOf(word.start);
+      const run = { ...wordRun(invocation, index, location), at };
+      return {
+        // Words the line adds past the quotes reach the run unread.
+        call: text.isContinued ? { ...run, edge: UNREAD_SITE } : run,
+        named: { start: at, end: text.offsetOf(word.end - 1) + 1 },
+      };
     }),
   );
 }
@@ -178,21 +198,31 @@ export function wordRun(invocation: Invocation, at: number, location: string): G
 
 const ROOT = { from: undefined, isSure: false, isEditable: false } as const;
 
+/** Whether a line names the target at a place where no run was read. */
+function hasUnreadName(line: string, segment: string, runs: readonly LineRun[]): boolean {
+  const read = new Set(
+    runs.map(({ named: { start, end } }) => start + line.slice(start, end).lastIndexOf(segment)),
+  );
+  return namePlaces(line, segment).some((at) => !read.has(at));
+}
+
 /**
  * The calls of one naming line: the runs in it as it is and in each of its quotes, all of
  * them, once each. A run in a quoted element of a list of words is a call the tool did not
- * read; a line that names a script and runs it nowhere is one too.
+ * read. So is each line that names a script where no run was read; beside a run that was, only
+ * with an old flag in the line (`if (Get-Command "gen.sh") { bash gen.sh -it }`).
  */
 function lineCalls(line: string, target: LineTarget, location: string, reading: LineReading) {
-  const whole = textAt(line, 0);
+  const whole = runsIn(textAt(line, 0), target, location);
   const quoted = quotedTexts(line).flatMap((part) => {
-    const calls = runsIn(part, target, location);
-    return calls.length > 0 && part.isListElement && reading.hasWordLists
-      ? [unreadCall(location)]
-      : calls;
+    const isWord = part.isListElement && reading.hasWordLists;
+    return runsIn(part, target, location).map((run) =>
+      isWord ? { ...run, call: unreadCall(location) } : run,
+    );
   });
+  const runs = [...whole, ...quoted];
   const byPlace = new Map<number, GraphCall>();
-  for (const call of [...runsIn(whole, target, location), ...quoted]) {
+  for (const { call } of runs) {
     // A run the line holds also as a quote's text (`bash -c "bash gen.sh"`) is read once, as
     // the reading that does not see all its words says, where one does not.
     const known = byPlace.get(call.at);
@@ -200,7 +230,11 @@ function lineCalls(line: string, target: LineTarget, location: string, reading: 
   }
   const calls = [...byPlace.values()];
   // A line that names a script inside a word (`srcs = ["gen.sh"]`) runs it unread.
-  return calls.length > 0 || target.kind === "name" ? calls : [unreadCall(location)];
+  const mayPass =
+    runs.length === 0 || line.split(WORD_BREAK_RE).some((word) => FLAG_RENAMES.has(word));
+  return target.kind === "segment" && mayPass && hasUnreadName(line, target.segment, runs)
+    ? [...calls, unreadCall(location)]
+    : calls;
 }
 
 /** A line that names a script and that the tool did not read as a run of it. */
@@ -226,8 +260,8 @@ function documentLineCalls(
   const name = target.kind === "segment" ? target.segment : target.name;
   return code.flatMap((piece) => {
     const text = textAt(piece, line.indexOf(piece));
-    const calls = runsIn(text, target, location);
-    const isNamed = target.kind === "segment" && namingLines(piece, name).size > 0;
+    const calls = runsIn(text, target, location).map(({ call }) => call);
+    const isNamed = target.kind === "segment" && namePlaces(piece, name).length > 0;
     return calls.length > 0 || !isNamed ? calls : [unreadCall(location)];
   });
 }
@@ -286,57 +320,4 @@ export function textLineCalls(text: string, target: LineTarget, reading: LineRea
     );
   }
   return calls;
-}
-
-/** A word that is one variable: `$ARGS`, `${ARGS}`, a make `$(ARGS)`. */
-const VARIABLE_WORD_RE = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\}|\(([A-Za-z_]\w*)\))$/;
-const QUOTES_RE = /["']/g;
-const BLANKS_RE = /\s+/;
-const ASSIGN = "=";
-/** The characters of make's assignment operators before their `=` (`:=`, `?=`, `+=`, `!=`). */
-const OPERATOR_CHARACTERS = ":?+!";
-/** The words that may come before an assigned name: `export`, make's `override`, `local`. */
-const DECLARERS: ReadonlySet<string> = new Set([
-  ...["export", "override", "local", "readonly", "declare"],
-]);
-
-/** A name with the operator characters before its `=` taken off its end. */
-function withoutOperator(word: string): string {
-  let end = word.length;
-  while (end > 0 && OPERATOR_CHARACTERS.includes(word[end - 1] as string)) {
-    end -= 1;
-  }
-  return word.slice(0, end);
-}
-
-/**
- * The words the assignments of a variable in a text give it (`ARGS = -it` in a Makefile,
- * `ARGS="-it"` in a script), split at blanks: the old flags a use of it may pass are named.
- */
-function assignedWords(text: string, name: string): string[] {
-  return text.split(NEWLINE).flatMap((line) => {
-    const [head, ...rest] = line.split(ASSIGN);
-    // The operator may stand apart from the name: `ARGS := -it`.
-    const words = withoutOperator((head ?? "").trimEnd())
-      .trim()
-      .split(BLANKS_RE);
-    const target = words.at(-1) ?? "";
-    const isAssignment =
-      rest.length > 0 && target === name && words.slice(0, -1).every((w) => DECLARERS.has(w));
-    return isAssignment ? rest.join(ASSIGN).replace(QUOTES_RE, "").split(BLANKS_RE) : [];
-  });
-}
-
-/**
- * A call of another file with the old flags that the assignments in that file's text give the
- * variables its words are (`bash gen.sh $(ARGS)` after `ARGS = -it`).
- */
-export function withAssignedFlags(call: GraphCall, text: string): GraphCall {
-  const assigned = call.pieces.flatMap((piece) => {
-    const match = piece.kind === "written" ? VARIABLE_WORD_RE.exec(piece.value) : null;
-    const name = match?.[1] ?? match?.[2] ?? match?.[3];
-    return name === undefined ? [] : assignedWords(text, name);
-  });
-  const flags = passedFlags(assigned).items;
-  return flags.length === 0 ? call : { ...call, passed: closedSet(flags) };
 }

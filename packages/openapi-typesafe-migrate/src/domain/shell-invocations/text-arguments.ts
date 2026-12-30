@@ -1,8 +1,9 @@
 import { commandRoles } from "../command-roles.js";
+import { mayNameGenerator } from "../package-names.js";
 import { lexShell } from "../shell-lexer/shell-lexer.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { findInvocations } from "./invocation-finder.js";
+import { findInvocations, type Invocation } from "./invocation-finder.js";
 import { WRITERS } from "./producer-texts.js";
 import { isTextArgument, takesTextArguments } from "./safe-programs.js";
 
@@ -57,13 +58,13 @@ interface PlacedOperator {
   readonly target: string;
 }
 
-/** The index of the first operator at or after `end`, by binary search over their starts. */
-function firstAtOrAfter(operators: readonly PlacedOperator[], end: number): number {
+/** The index of the first item at or after `end`, by binary search over their starts. */
+function firstAtOrAfter(operators: readonly { readonly start: number }[], end: number): number {
   let low = 0;
   let high = operators.length;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if ((operators[middle] as PlacedOperator).start < end) {
+    if ((operators[middle] as Span).start < end) {
       low = middle + 1;
     } else {
       high = middle;
@@ -113,6 +114,15 @@ function isNestedCommand(
   );
 }
 
+/** Whether a word holds a command that runs the generator: only the output of that is printed. */
+function runsInWords(invocations: readonly Invocation[], text: string): (word: Span) => boolean {
+  const runs = invocations
+    .filter(({ script }) => script.text !== text)
+    .flatMap(({ words }) => words.filter(({ value }) => mayNameGenerator(value)))
+    .sort((one, other) => one.start - other.start);
+  return ({ start, end }) => (runs[firstAtOrAfter(runs, start)]?.start ?? end) < end;
+}
+
 /**
  * Which arguments count: `text`, the text arguments (above); `printed`, only what `echo` and
  * `printf` print to a stream or a prose file, which no program reads (round 28).
@@ -141,6 +151,7 @@ export function textArgumentSpans(text: string, reading: ArgumentReading = "text
   // A printed command inside a word (`x=$(echo $G)`) gives its output to that word, a value.
   const isInWord = (words: ShellCommand) =>
     reading === "printed" && isNestedCommand(words, invocations);
+  const holdsRun = runsInWords(invocations, text);
   return invocations.flatMap(({ script, words }) => {
     const program = commandRoles(words).program;
     if (script.text !== text || program === undefined || !isTextProgram(words, program)) {
@@ -150,7 +161,7 @@ export function textArgumentSpans(text: string, reading: ArgumentReading = "text
       ? []
       : words
           .slice(program + 1)
-          .filter((word) => isTextArgument(word.value) && !isWrittenValue(word))
+          .filter((word) => isTextArgument(word.value) && !isWrittenValue(word) && !holdsRun(word))
           .map(({ start, end }) => ({ start, end }));
   });
 }

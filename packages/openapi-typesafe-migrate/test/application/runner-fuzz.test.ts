@@ -21,10 +21,14 @@ import {
  * each other run before and after the migration. The worst defect is a silent mixed run, the new
  * generator with an old flag and no step, so none may stand; and the migration changes no word
  * but the names it renames. A clean project (no old flag reaches the generator) should be
- * renamed: the share is a floor, for a word the graph cannot prove may keep the name.
+ * renamed: the share is a floor, for a word the graph cannot prove may keep the name. A small random
+ * sample has any share, so the floors hold for the fixed seed alone.
  */
 
-const SEED = Number(process.env.ORACLE_SAMPLE_SEED ?? 19);
+/** The seed that the floors are measured on; CI adds the date as another one. */
+const FIXED_SEED = 19;
+const SEEDS = [...new Set([FIXED_SEED, Number(process.env.ORACLE_SAMPLE_SEED ?? FIXED_SEED)])];
+const CASES = SEEDS.flatMap((seed) => RUNNER_KINDS.map((kind) => ({ kind, seed })));
 /** The wrappers have more forms, and each project takes less time. */
 const PROJECTS_PER_KIND: Readonly<Record<RunnerKind, number>> = {
   manifest: 30,
@@ -69,18 +73,21 @@ async function checked(project: RunnerProject, programs: RunnerPrograms) {
 }
 
 describe("the call graph against npm and just", () => {
-  it.for(RUNNER_KINDS)(
-    "migrateProject of random %s projects leaves no silent mixed run",
+  it.for(CASES)(
+    "migrateProject of random $kind projects of seed $seed leaves no silent mixed run",
     { timeout: FUZZ_TIMEOUT_MS },
-    async (kind, context) => {
+    async ({ kind, seed }, context) => {
       const programs = programsFor(kind, context);
 
       const results = [];
-      for (const project of runnerProjects(kind, SEED, PROJECTS_PER_KIND[kind])) {
+      for (const project of runnerProjects(kind, seed, PROJECTS_PER_KIND[kind])) {
         results.push(await checked(project, programs));
       }
 
       expect(results.flatMap(({ problems }) => problems)).toEqual([]);
+      if (seed !== FIXED_SEED) {
+        return;
+      }
       const run = results.filter(({ isRun }) => isRun);
       const clean = run.filter(({ isClean }) => isClean);
       expect(run.length / results.length).toBeGreaterThanOrEqual(MIN_RUN_SHARE);

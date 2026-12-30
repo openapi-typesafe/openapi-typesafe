@@ -1,7 +1,7 @@
 import { type HostFrame, type HostValue, isLine } from "./host-code-expressions.js";
 import { writtenFolder } from "./host-code-folders.js";
 import { addGroup, addMethod, addOpenPart, callListMethod } from "./host-code-values.js";
-import type { HostPart } from "./host-command-texts.js";
+import { type HostPart, heldText, pointAt } from "./host-words.js";
 import { appendAll } from "./list-append.js";
 
 /**
@@ -221,7 +221,7 @@ export class HostFrames {
     this.isJoining = true;
     const { value } = this.frame;
     if (value.isEnded === true && value.isSplit === true) {
-      value.parts.push({ text: " ", offsets: [at], isOpen: false });
+      value.parts.push(heldText(" ", pointAt(at)));
     }
     value.isEnded = false;
   }

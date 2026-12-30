@@ -38,6 +38,9 @@ const PASS_THROUGH_NAMES: ReadonlySet<string> = new Set([
 ]);
 /** The options of launchers that run the command in another folder, in any written form. */
 const RELOCATING_OPTIONS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["npx", ["-C", "--prefix"]],
+  ["npm exec", ["-C", "--prefix"]],
+  ["npm x", ["-C", "--prefix"]],
   ["env", ["-C", "--chdir"]],
   ["sudo", ["-D", "--chdir"]],
 ]);

@@ -2041,6 +2041,10 @@ that is, no free word follows it. So `npx openapi-typescript "$1" -o "$2"` stays
 `$FLAGS a.yaml`, `${FLAGS:-} a.yaml`, `-o x.ts $FLAGS a.yaml` and an unquoted `$ARGS` alone are
 steps.
 
+*What the step names.* Of the refused open words, the step names the first that may be any number of
+words: an array, or an expansion outside quotes. In `gen "$SPEC" "${FLAGS[@]}"` the quoted spec alone
+would refuse nothing, so a step that names it sends the reader to the wrong word.
+
 *Decided: an open word that is the only free word is the spec.* A single open free word is the
 spec, quoted or not (`openapi-typescript $API_URL -o x.ts` and `npx openapi-typescript $ARGS`
 stay renamed), except a word that gives many words by definition (`"$@"`, `$*`,
@@ -3520,6 +3524,31 @@ same reason: the folder was guessed wrong, and no list of the ways to change one
 *Gate.* 696 real repositories against stage 2: no lost rename and one new step, a needless one.
 Growth is linear for thirteen new shapes. Branch coverage is 91.5%. The silent forms that are left are
 listed in "Left after stage 3".
+
+#### Two readers of a host file
+
+A file of another language is read by two readers, a named exception to "one reader". The reader of
+the call graph asks "could this be a call?" and must miss nothing. The reader of the edits asks "is this
+exactly a command?" and must never be wrong. They share the string decoders and the word builder
+(`host-words.ts`). A new language needs the exact reader only for edits. The alternative, one reader with a
+mark for sure and unsure texts, was rejected: each rule for a guess would then stand beside a rule for
+an edit. The risk is a command that only the exact reader sees, whose old flag would be silent; a test
+holds the two together. In the 696 real repositories the graph finds all 369 commands of the exact readers.
+
+Three rules decide where the edits stop, and each prefers a kept name with a step to a wrong edit:
+
+- a lookup (`which`, `Get-Command`, `shutil.which`) is renamed with a run beside it, and only where its
+  result is proven to be just tested. A result that is run may get old flags that no reader sees, so a
+  use that no reader knows counts as a run: each place of the variable's name in the text must be a test;
+- a value of the program is one word only where that is likely by its form, and a joined one only where it is
+  proven that the function makes a path. A value that may be several words may hold an old flag, and so
+  may a value that is the only word after the generator. A few commands with one plain value
+  (`npx openapi-typescript ${spec}`) keep the name for it;
+- tasks of mise, poe and pixi are no bodies of the call graph: the net gives a step to a call with an old
+  flag. Bodies would also rename that flag, for about 220 lines more.
+
+`test/application/host-fuzz.test.ts` holds the first two against node, python and pwsh: with only the new
+generator installed, each block of a random program runs it with the same words, or has a step.
 
 ### Build or reuse
 

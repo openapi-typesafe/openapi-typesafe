@@ -1,4 +1,5 @@
 import type { DocumentRead } from "../domain/config-documents.js";
+import type { HostCommand } from "../domain/host-words.js";
 import type { FolderListing } from "../domain/make-wildcards.js";
 import type { FileMigration } from "../domain/migration-findings.js";
 import type { SourceString } from "../domain/source-migration.js";
@@ -93,6 +94,8 @@ export class SourceTooDeepError extends Error {
  */
 export interface SourceStringScanner {
   scan(text: string, path: string): SourceString[];
+  /** The commands that the file starts itself, in the order of the text. */
+  commands(text: string, path: string): HostCommand[];
 }
 
 /**

@@ -26,7 +26,7 @@ import {
 } from "./mention-outcomes.js";
 import { isNixPackageBinding } from "./nix-bindings.js";
 import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files.js";
-import { namesOldName, OLD_NAME_RE, withoutUrls } from "./old-name-words.js";
+import { namesOldName, OLD_NAME_RE, oldNameWord, withoutUrls } from "./old-name-words.js";
 import type { DocumentReaders } from "./ports.js";
 import {
   noShellMentions,
@@ -73,6 +73,7 @@ export interface AccountedFile {
 
 const NEWLINE = "\n";
 const ESCAPE = "\\";
+const MAKE_EVAL_RE = /\$[({]eval\b/;
 /** A text file is read for command shape only, except these, which run their lines. */
 const TEXT_FILE_RE = /\.txt$/i;
 const COMMAND_TEXT_FILE_RE = /(?:^|\/)CMakeLists\.txt$/;
@@ -109,7 +110,9 @@ function outsideOutcome(line: string, view: ShellView | undefined, isStructured:
   if (view === undefined) {
     return lineOutcome(line, isStructured);
   }
-  return hasCommandShape(withoutUrls(line)) ? UNACCOUNTED : safe("data-value");
+  // make runs what an `eval` writes, in quotes and dollars that these line rules do not undo.
+  const isRun = MAKE_EVAL_RE.test(line) || hasCommandShape(withoutUrls(line));
+  return isRun ? UNACCOUNTED : safe("data-value");
 }
 
 /** Whether a text file's lines are read for command shape only (not a CMake list, not run). */
@@ -236,10 +239,11 @@ export function accountingSteps(
     .filter(({ outcome }) => outcome.kind === "unaccounted")
     .map(({ line }) => line)
     .sort((one, other) => one - other);
+  const texts = lines.length === 0 ? [] : file.text.split(NEWLINE);
   const step = (line: number, alsoLines?: readonly number[]): ManualStep => ({
     kind: "old-name-left",
     location: `${file.path}:${line}`,
-    word: GENERATOR_COMMAND,
+    word: oldNameWord(texts[line - 1] ?? "") ?? GENERATOR_COMMAND,
     ...(alsoLines === undefined || alsoLines.length === 0 ? {} : { alsoLines }),
   });
   // A document gets one step, at its first line of code that runs the old name.

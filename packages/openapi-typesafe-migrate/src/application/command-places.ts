@@ -22,6 +22,12 @@ const RUNNERS: ReadonlySet<string> = new Set([
  * `yarn dlx`, `npm exec`): in a data file, a name after one is a command, with or without words.
  */
 const LAUNCHERS: ReadonlySet<string> = new Set(["npx", "bunx", "pnpx", "dlx", "exec"]);
+/** The programs that look the next word up, as a program or in a file. */
+const LOOKUPS: ReadonlySet<string> = new Set([
+  ...["which", "command", "where", "Get-Command", "get-command", "gcm", "grep", "findstr"],
+]);
+const INSTALLERS: ReadonlySet<string> = new Set(["i", "install", "add"]);
+const GLOBAL_OPTIONS: ReadonlySet<string> = new Set(["-g", "--global"]);
 /** Characters that end a value: no argument follows the name before them. */
 const VALUE_ENDS: ReadonlySet<string> = new Set([..."\"'`,]})"]);
 /** Characters after which a value or a command starts. */
@@ -61,6 +67,7 @@ const WINDOWS_PROGRAM_SUFFIX_RE = /\.(?:cmd|exe|bat)$/i;
 const NAME_CHAR_RE = /[\w-]/;
 const WORD_RE = /\S+/g;
 const BLANK_RE = /\s/;
+const LETTER_RE = /[a-z]/i;
 
 const isBlank = (char: string | undefined): boolean => char !== undefined && BLANK_RE.test(char);
 
@@ -225,6 +232,11 @@ function wordsAfter(line: string, end: number, segments: readonly ValueSegment[]
   return line.slice(end, next === -1 ? valueEnd : Math.min(next, valueEnd));
 }
 
+/** Whether the package at `at` is installed as a program (`npm i -g openapi-typescript`). */
+const isGlobalInstall = (line: string, at: number): boolean =>
+  GLOBAL_OPTIONS.has(wordBack(line, skipBlanksBack(line, at)).word) &&
+  followsRunner(line, at, INSTALLERS);
+
 /**
  * Whether the old name at `at` of a line is in a command-like place (above, round 27): after a
  * runner, run by a path into `node_modules` or `bin`, at the start of a value whose words after
@@ -239,7 +251,11 @@ const isCommandPlace: PlaceCheck = (line, at, segments) => {
   if (followsRunner(line, at) || isRunPath(line, at)) {
     return true;
   }
-  if (isValueStart(line, at)) {
+  const isLookup = followsRunner(line, at, LOOKUPS) || isGlobalInstall(line, at);
+  if (isLookup && !LETTER_RE.test(line.slice(end).trimStart()[0] ?? "")) {
+    return true;
+  }
+  if (isLookup || isValueStart(line, at)) {
     return !isProseAfter(segments(), end);
   }
   return isMidLineCommand(wordsAfter(line, end, segments()));
