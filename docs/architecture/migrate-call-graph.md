@@ -2,7 +2,7 @@
 
 Status: proposed on 2026-12-27; the one-graph option was accepted in review the same day,
 with seven points that this version answers ("Review of the first version", at the end).
-Stages 0 and 1 are built on `refactor/migrate-call-graph`. Applies to
+Stages 0 to 3 are built, but for one part of stage 3 ("Stage 3 as built"). Applies to
 `packages/openapi-typesafe-migrate`. It extends [migrate-reader.md](migrate-reader.md)
 (binding) and ADR-048 "Fail closed".
 
@@ -589,7 +589,7 @@ stage:
 | 0 | the acceptance cases as tests (expected outcomes above; each open one an expected failure keyed to its stage); the growth cases | nothing in `src/` | none | 0 / 0 |
 | 1 | `call-graph/` model, the one pass, `decideCallers`, `entry` table; shell front-end with positions; unmodelled-text reading of the files that name a script | `script-run-callers.ts`, `callerSitesIn` of `script-run-flags.ts`, the walks of `script-function-callers.ts` and `shell-callers.ts` | 2, 4, 6, chain control, p3 | +600 / -950 |
 | 2 | manifest and just front-ends | `manifest-script-callers.ts`, `just-run-callers.ts`, `just-command-line-values.ts`, the forward part of `package-script-sites.ts`, the paste-only keep rule | 3, 3b, jr-via-script, jr-via-npm, jc-export-var | +250 / -320; redone as +1,100 / -600 ("Stage 2 as designed") |
-| 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290; redone as +1,560 / -420 ("Stage 3 as designed") |
+| 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290; redone as +2,200 / -440 ("Stage 3 as built") |
 | 4 | make and image front-ends, sub-make forwards | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | p4 sub-make | +280 / -530 |
 | 5 (optional) | the caller list of a shell function from the graph | the caller half of `sourced-function-callers.ts`, `sourced-caller-graph.ts` | none | +60 / -200 |
 
@@ -645,7 +645,7 @@ passes an old flag.
 - A text line is read whole (`text-line-calls.ts`): its own runs and the runs of each of its
   quoted parts are joined, and a part continued after its closing quote, a comment, or a part
   that is not closed is `unread-site`. Stages 2 to 4 read their texts by the same rule.
-- A quoted part is a host-language string literal (`host-string-literals.ts`, one decoder):
+- A quoted part is a host-language string literal (`host-code-literals.ts` since stage 3, one decoder):
   `\"`, `\'` and `\\` are decoded to their characters, a tripled quote reads to the same three,
   and any other escape or a `#{` interpolation makes the part open (`unread-site`), never read
   raw. So `execSync("bash gen.sh \"-it\"")` gives `gen.sh` the word `-it`. Each decoded
@@ -1026,42 +1026,106 @@ now expect the step at the generator.
 **Decided: held commands and rare just forms are not modelled.** They fall under the one rule above.
 The corpus has a package manager in a variable in 19 repositories, never with an old flag.
 
-### Left for stage 3
+### Stage 3 as built
 
-Texts whose calls the graph does not read yet, beside the plan's list: commands in Python and
-JavaScript (`subprocess.run`, `execa`), a Jenkinsfile, a Procfile, and lint-staged and similar
-tables of commands. A `cd` in a subshell (`(cd web && just gen)`) leaves the folder unknown, for
-just as for the package managers. A flag glued from two parts (`-{{a}}` with `just gen it`) is not
-seen. `just` started by its own path inside a recipe (`{{just_executable()}} gen -it`) is a program
-the tool does not know: the name is kept. In `npm run gen $@`, without quotes and `--`, npm takes
-the flags, but the words may be split first, so the tool still counts them as passed. A recipe
-that sources a file and gives `{{args}}` to a function of it gets a step at that line, also where
-every call of the recipe is seen: a caller found through a source reads the hole as an open word.
+Three parts, seven commits, **+2,200 / -438** lines in `src/`. The rule of this section wins where
+the design above differs.
 
-These calls pass an old flag with no step, as they did before stage 2:
+| Part | What | Lines (+/-) |
+|---|---|---|
+| 1 | the host texts and their readers, the command index and the graph on them, action files, continued lines | +1,244 / -108 |
+| 2 | one decoder of string literals (`host-string-literals.ts` is deleted), shown texts in the graph | +151 / -144 |
+| 3 | the check at the exit on the bodies of the graph, with the one rule for a program that is not known; the planned parts 3 and 4 in one commit, as they are one reading | +841 / -214 |
+| fixes | what the gate of part 3 found | +137 / -145 |
 
-- a package manager in a variable with a default (`PM=${PM:-pnpm}; $PM gen -it`), chosen by an `if`,
-  or found by a command (`NPM=$(command -v npm)`);
-- a program and its first words in one variable (`RUN="npm run"; $RUN gen -- -it`) or in an array;
-- a function that adds words to those it runs (`n() { "$@" -it; }; n npm run gen --`) or that holds a
-  part of the command (`n() { "$1" run gen -- -it; }; n npm`);
-- a variable of a module set by its path (`just ci::f=-it gen`);
-- the variable `JUST_JUSTFILE`, which names the justfile, and a justfile with another case of its name
-  (`JUSTFILE`);
-- a recipe's option (`[arg("a", long="flag")]`);
-- a line break in the arguments of a dependency;
-- a flag glued in a recipe (`-{{a}}`), as above;
+The commits add up to more than the total, as a later one rewrites lines of an earlier one. The
+estimate was +1,400 without part 5. Part 1 took twice its share: strings, brackets, joined values
+and calls of many languages need a real reader. Part 3 took 490 more, for the forms of a command
+that no reader models.
+
+**Readers.**
+
+- *Programs and data* (`host-code-reader.ts`): one pass for JavaScript, Python, Ruby, Groovy, TOML and
+  JSON. `host-code-literals.ts` decodes a literal, `host-code-frames.ts` keeps the open brackets, and
+  `host-code-texts.ts` says which call or key runs a text. No syntax tree was needed. A part the
+  host fills is an open word, and a value is never taken for exact when something beside it is
+  not known.
+- *YAML* and the choice of a reader by the name of the file: `application/host-files.ts`. The
+  command index and the graph ask it for the same texts, and a file is read once.
+- A text of a program knows the offset of each of its characters (`HostText.offsetOf`).
+- *A text is run or shown.* A run text keeps the name for an old flag. A shown text (a message, a
+  document, a call of a function the tool does not know) never does; its line gets a step.
+
+**The check at the exit** (`call-flag-accounting.ts`):
+
+- `call-graph/reached-bodies.ts` gives every body whose words reach a renamed generator, over any
+  number of forwards; `reached-callees.ts` names them.
+- `scanned-commands.ts` cuts any text file into commands: lines that go on, arrays, code of a
+  document, lists and strings of a program. No file is left out.
+- `reached-call-flags.ts` finds a callee with an old flag after it, behind a program that runs such
+  a callee or behind a word that is not known.
+- A call needs a step at one of its lines, or an answer of the graph or of the command index that
+  read it there. Else the generator's file gets a step at the call.
+
+**Why the check matches names itself.** The bodies come from the graph only. A name that the check
+matches counts only where the graph read no call, so there is none that the graph could resolve.
+Where it read one, its answer holds: it knows which definition of a function a call runs, and which recipe a
+dependency names. So no two places answer "which body does this name mean" for one call.
+
+**The one rule for a program that is not known** covers `$PM gen -it`, `$RUN gen -- -it`, arrays,
+`just ci::f=-it gen` and the options of a recipe. The name may change; the step is at the line of the
+flag.
+
+**A line of just goes on** inside parentheses and after a `\`, as in just 1.60. `endsLine` in
+`just-expressions.ts` says so for headers, defaults, dependencies and values. The graph reads a
+dependency over lines, which was planned as a case of the one rule. The tool follows indented
+lines only, so that many open headers stay linear; a header that goes on without an indent gets a
+step.
+
+**Not built:**
+
+- Part 5. A word that one path splits still counts as split on every path, and
+  `run npx openapi-typescript a.yaml -it` keeps its name. Both give a step, never a silent run.
+- Slots for workflow inputs and Taskfile variables ("Stage 3 as designed" gives the reason).
+- `make` in the texts of programs (`sh 'make gen F=-it'`). A program's `make` commands are dropped from
+  the index until stage 4; the make half of the check gives the step.
+- The generator started directly by Python or JavaScript (the planned part 6). It is not
+  designed yet. Its name is kept with a step.
+
+**Gate.** The acceptance table (`host-call-cases.ts`) runs each kind of calling file against each kind of
+callee: no cell is mixed without a step, and there is no list of exceptions. On the 696 real
+repositories no rename is lost and one step is new. It is needless:
+`subprocess.run(["scripts/openapi-typescript.sh", str(schema_path), "-o", …])` in
+`backend/scripts/check_generated_api.py` of Clawdi-AI/clawdi passes a path that the tool cannot read.
+No repository passes an old flag to a body, so the safety itself rests on the acceptance cases
+and the 21 reviewer sets. Branch coverage is 91.5%.
+
+### Left after stage 3
+
+These calls pass an old flag with no step, as they did before stage 3:
+
+- the name and the flag in two commands: `RUN="npm run gen --"` and then `$RUN -it`; `CMD=(npm run gen --)`
+  and then `CMD+=(-it)`; a function that adds the flag (`n() { "$@" -it; }; n npm run gen --`) or
+  gives it to a second shell (`bash -c "$1 -it"`);
+- a flag glued in a recipe (`-{{a}}` with `just gen it`);
+- a recipe that runs a script, called through `JUST_JUSTFILE`, through a justfile with another
+  case of its name (`JUSTFILE`), or by a script that another one starts in the folder of a second
+  justfile (`cd ci && bash run.sh`);
 - a field separator that `printf -v`, `read` or a sourced file sets (`read -r IFS`);
-- a script that another one writes with a heredoc, and a second shell whose text is a word of the
-  call (`bash -c "$1 -it"`);
-- a justfile above the folder of the script that calls it (`ci/run.sh`);
-- a workflow input between two commands of one line (`${{ inputs.flags }}`).
+- a workflow input between two commands of one line (`${{ inputs.flags }}`), before a call of a
+  sourced function.
 
 These get a step although the tool could decide:
 
-- a word split on one path to the generator counts as split on every path, so `pnpm_in_ui exec
-  openapi-typescript … -o "$tmp"` gets a step when another call of the function leaves it unquoted;
-- `run npx openapi-typescript a.yaml -it`, with `run() { "$@"; }`, keeps the name.
+- the two forms of part 5 above;
+- words after the text of a second shell: in `bash -c 'npm run gen -- "$1"' -it` the flag is `$0`;
+- a `cd` in a subshell (`(cd web && just gen)`) leaves the folder unknown, for just as for the package
+  managers;
+- `just` started by its own path inside a recipe (`{{just_executable()}} gen -it`) keeps the name;
+- `npm run gen $@`, without quotes and `--`: npm takes the flags, but the words may be split first,
+  so the tool still counts them as passed;
+- a recipe that sources a file and gives `{{args}}` to a function of it, also where every call of the
+  recipe is seen: a caller found through a source reads the hole as an open word.
 
 ## Open questions, decided
 
