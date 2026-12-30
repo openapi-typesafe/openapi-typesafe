@@ -113,6 +113,7 @@ Command lines that openapi-typescript misread without a word now fail with `2`:
 
 - a second schema argument, often an unquoted `*.yaml` that the shell expanded (only the first schema was generated);
 - a boolean flag with a value other than `true` or `false` (`--enum=1` turned the flag off);
+- a path joined to `-o` when it starts with a letter (`-oapi.ts`): the types went to stdout and no file was written. Write `-o api.ts` or `-o=api.ts`;
 - an empty `--output` or schema argument, such as `-o "$OUT"` with `OUT` unset;
 - `--no-output`, which counted as no `--output`: the types went to stdout;
 - a Windows path with a doubled slash (`C://specs/api.yaml`), which is read as a URL: exit code `2` for an output, `3` for a schema. Write `C:/specs/api.yaml`;
