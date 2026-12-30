@@ -15,6 +15,8 @@ export const OLD_NAME_RE =
 /** A URL's mark: a blank-separated piece with it is a link to the package's page, no command. */
 const URL_MARK = "://";
 const BLANKS_RE = /(\s+)/;
+/** What parts the words of a line: quotes, the operators of a shell and the marks of a list. */
+const WORD_EDGES_RE = /[\s;&|(){}[\],'"`]+/;
 
 /** A text without its URLs: each blank-separated piece with a URL mark is dropped. */
 export const withoutUrls = (text: string): string =>
@@ -22,6 +24,12 @@ export const withoutUrls = (text: string): string =>
     .split(BLANKS_RE)
     .map((piece) => (piece.includes(URL_MARK) ? "" : piece))
     .join("");
+
+/** The first word of a line that names the old generator, as written: `openapi-typescript/x`. */
+export const oldNameWord = (line: string): string | undefined =>
+  withoutUrls(line)
+    .split(WORD_EDGES_RE)
+    .find((word) => OLD_NAME_RE.test(word));
 
 /** Whether a piece of text names the old generator outside its URLs. */
 export const namesOldName = (text: string): boolean => OLD_NAME_RE.test(withoutUrls(text));

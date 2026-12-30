@@ -26,7 +26,7 @@ import {
 } from "./mention-outcomes.js";
 import { isNixPackageBinding } from "./nix-bindings.js";
 import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files.js";
-import { namesOldName, OLD_NAME_RE, withoutUrls } from "./old-name-words.js";
+import { namesOldName, OLD_NAME_RE, oldNameWord, withoutUrls } from "./old-name-words.js";
 import type { DocumentReaders } from "./ports.js";
 import {
   noShellMentions,
@@ -236,10 +236,11 @@ export function accountingSteps(
     .filter(({ outcome }) => outcome.kind === "unaccounted")
     .map(({ line }) => line)
     .sort((one, other) => one - other);
+  const texts = lines.length === 0 ? [] : file.text.split(NEWLINE);
   const step = (line: number, alsoLines?: readonly number[]): ManualStep => ({
     kind: "old-name-left",
     location: `${file.path}:${line}`,
-    word: GENERATOR_COMMAND,
+    word: oldNameWord(texts[line - 1] ?? "") ?? GENERATOR_COMMAND,
     ...(alsoLines === undefined || alsoLines.length === 0 ? {} : { alsoLines }),
   });
   // A document gets one step, at its first line of code that runs the old name.
