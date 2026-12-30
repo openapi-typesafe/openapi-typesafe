@@ -73,6 +73,54 @@ describe("--enum-values location check in templated paths", () => {
     expect(warnings.join("\n")).toContain("ENUM_VALUES_EXCLUDED");
   });
 
+  it("generateDeclarations types the array by its values where another path's template matches the URL", async () => {
+    const kind = { name: "kind", in: "path", required: true, schema: { type: "string", enum: ["cat", "dog"] } };
+    const responses = { 200: { description: "ok" } };
+    const { output, warnings } = await run({
+      // `delete` makes the intersection of both path items never: the other one has none.
+      "/pets/{id}": { ...operation("string", false), delete: { responses } },
+      "/pets/{kind}/toys": { get: { parameters: [kind], responses } },
+    });
+
+    expect(warnings).toEqual([]);
+    expect(output).toContain('Values: ReadonlyArray<"cat" | "dog"> = ["cat", "dog"];');
+    expect(typeErrorsOf(output)).toEqual([]);
+  });
+
+  it("generateDeclarations reports no contradiction that only another path's enum makes", async () => {
+    const sorted = (values: string[]) => ({
+      get: {
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+          { name: "sort", in: "query", required: true, schema: { type: "string", enum: values } },
+        ],
+        responses: { 200: { description: "ok" } },
+      },
+    });
+    const { output, warnings } = await run({
+      "/pets/{id}": sorted(["asc", "desc"]),
+      "/pets/{id}/toys": sorted(["name", "price"]),
+    });
+
+    expect(warnings).toEqual([]);
+    expect(output).toContain('Values: ReadonlyArray<"name" | "price"> = ["name", "price"];');
+    expect(typeErrorsOf(output)).toEqual([]);
+  });
+
+  it("generateDeclarations reports the path's own contradiction where another path matches the URL", async () => {
+    const both = { allOf: [{ enum: ["asc"] }, { enum: ["desc"] }] };
+    const order = { name: "order", in: "query", schema: both };
+    const id = { name: "id", in: "path", required: true, schema: { type: "integer" } };
+    const responses = { 200: { description: "ok" } };
+    const { output, warnings } = await run({
+      "/pets/{id}": { ...operation("string", false), delete: { responses } },
+      "/pets/{id}/toys/{toy}": { get: { parameters: [id, { ...id, name: "toy" }, order], responses } },
+    });
+
+    expect(warnings.join("\n")).toContain("ENUM_VALUES_EXCLUDED");
+    expect(typeErrorsOf(output)).toEqual([]);
+  });
+
   it("generateDeclarations types the array by the URL after another string path", async () => {
     const { output, warnings } = await run({
       "/users/{id}": operation("string", false),

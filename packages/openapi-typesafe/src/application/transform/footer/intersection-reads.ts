@@ -6,7 +6,8 @@ import { keyShapesOf, UNKNOWN_KEY } from "./index-keys.js";
 import { flatParts, hasDisjointPrimitives } from "./intersection-parts.js";
 import { type RawKeyTypes, targetsOf } from "./signature-candidates.js";
 import { TemplateTrie } from "./template-trie.js";
-import { isNeverIntersection, type TypeExpansion } from "./type-rules.js";
+import type { TypeExpansion } from "./type-expansion.js";
+import { isNeverIntersection } from "./type-rules.js";
 
 /**
  * What indexing an intersection reads of it for any key, and the parts a key may read. Every

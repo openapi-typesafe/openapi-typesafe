@@ -2,6 +2,7 @@ import { irRaw } from "../../../domain/ir/constructors.js";
 import type { IrDeclaration } from "../../../domain/ir/nodes.js";
 import type { PathsObject } from "../../../domain/openapi/path-item-object.js";
 import { documentEntries } from "../document-entries.js";
+import type { TemplatedPathKeys } from "../footer/own-path.js";
 import type { RawKeyTypes } from "../footer/signature-index.js";
 import { HELPER_TYPES } from "../helper-types.js";
 import type { TransformContext } from "../transform-context.js";
@@ -36,6 +37,11 @@ interface TemplatedPath {
 /** The text a key is written with: a string literal, or a template literal type. */
 function keyText(key: PathKey): string {
   return key.kind === "literal" ? JSON.stringify(key.url) : templateText(key.parts);
+}
+
+/** The key of a path as its member of `paths` has it: a URL without quotes, or a template. */
+function memberText(key: PathKey): string {
+  return key.kind === "literal" ? key.url : templateText(key.parts);
 }
 
 /** The index that names all keys of a path: their union. */
@@ -109,6 +115,22 @@ export function templateKeyTypes(
     }
   }
   return keyTypes;
+}
+
+/**
+ * The keys each templated path is written with, by the text that indexes `paths` for it: its URL,
+ * or the index of `unmatchedTemplateKeys`.
+ */
+export function templatedPathKeys(
+  paths: PathsObject | null | undefined,
+  context: TransformContext,
+): TemplatedPathKeys {
+  return new Map(
+    templatedPaths(paths, context).map(({ url, keys, isUnmatched }) => [
+      isUnmatched ? indexText(keys) : url,
+      new Set(keys.map(memberText)),
+    ]),
+  );
 }
 
 function isNode(value: unknown): value is Readonly<Record<string, unknown>> {

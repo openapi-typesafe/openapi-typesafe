@@ -10,6 +10,7 @@ import {
 import { enumReferenceNarrowing } from "../application/transform/document/enum-narrowing.js";
 import { operationKeysWritten } from "../application/transform/document/operation-keys-written.js";
 import {
+  templatedPathKeys,
   templateKeyTypes,
   unmatchedTemplateKeys,
   withTemplatePathRefs,
@@ -20,7 +21,10 @@ import { RunFooter, type RunFooterNames } from "../application/transform/footer/
 import { enumGrouping } from "../application/transform/footer/enum-groups.js";
 import { EnumNameClaims } from "../application/transform/footer/enum-name-claims.js";
 import { EnumOwners } from "../application/transform/footer/enum-owners.js";
-import { checkedEnumValues } from "../application/transform/footer/enum-values-check.js";
+import {
+  checkedEnumValues,
+  type TemplatedPathTypes,
+} from "../application/transform/footer/enum-values-check.js";
 import { EnumValuesNames } from "../application/transform/footer/enum-values-names.js";
 import { OperationKeys } from "../application/transform/footer/operation-keys.js";
 import {
@@ -28,7 +32,6 @@ import {
   FIRST_DECLARING_SCHEMA_NAMES,
   type SharedEnumNames,
 } from "../application/transform/footer/shared-enum-names.js";
-import type { RawKeyTypes } from "../application/transform/footer/signature-index.js";
 import type { TransformContext } from "../application/transform/transform-context.js";
 import type { IrDeclaration, IrEnumDeclaration } from "../domain/ir/nodes.js";
 import type { DocumentObject } from "../domain/openapi/document-object.js";
@@ -150,12 +153,12 @@ function enumValuesChecked(
   body: readonly IrDeclaration[],
   footer: FooterEntry[],
   ctx: RunContext,
-  keyTypes: RawKeyTypes,
+  templatedPaths: () => TemplatedPathTypes,
 ): FooterEntry[] {
   if (!ctx.enumValues) {
     return footer;
   }
-  const checked = checkedEnumValues(footer, body, isIrDeclaration, keyTypes);
+  const checked = checkedEnumValues(footer, body, isIrDeclaration, templatedPaths());
   for (const retype of checked.retyped) {
     if (retype.kind === "excluded") {
       ctx.logger?.warn(excludedValuesWarning(retype.name, retype.excluded));
@@ -225,7 +228,10 @@ function transformPass(document: DocumentObject, ctx: RunContext): PointerPass {
   const keyTypes = templateKeyTypes(document.paths, context);
   const named = withFinalEnumValuesNames(ctx.injectFooter, names);
   const templated = withTemplateRefs(named, templates);
-  const rawFooter = enumValuesChecked(rawBody, templated, ctx, keyTypes);
+  const rawFooter = enumValuesChecked(rawBody, templated, ctx, () => ({
+    keyTypes,
+    pathKeys: templatedPathKeys(document.paths, context),
+  }));
   // The closing declarations (an empty `operations`, the paths enum) index no path.
   const rawClosing = documentClosing(document, context, rawFooter.some(isOperations));
   const raw = { body: rawBody, footer: rawFooter, closing: rawClosing };

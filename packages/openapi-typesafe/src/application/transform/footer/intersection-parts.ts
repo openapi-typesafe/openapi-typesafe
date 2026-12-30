@@ -1,6 +1,6 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
 import { type Evaluated, isNullish } from "./evaluation.js";
-import type { TypeExpansion } from "./type-rules.js";
+import type { TypeExpansion } from "./type-expansion.js";
 
 /**
  * Intersections as TypeScript normalizes them before it reads a member: nested intersections are

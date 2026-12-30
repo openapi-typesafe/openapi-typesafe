@@ -245,3 +245,28 @@ An array whose location the check now reads (`X & unknown`) keeps its pointer. M
 literal and enum fuzz (600 documents each, seven option sets) gives no tsc error in a values
 array; rc.13 gave 63 and 46 lines on the first 200. The compat corpus (1806 documents, ten
 option sets, against rc.13) gives the same values arrays in every document.
+
+## Amendment (2026-12-30): properties that make an intersection `never`, and other paths' items
+
+With `--path-params-as-types` the URL `/pets/{kind}/toys` also matches the template of
+`/pets/{id}` (ADR-028), so its type is the intersection of both path items. Where one item has
+`delete` and the other `delete?: never`, TypeScript reduces that intersection to `never`, and
+`FlattenedDeepRequired<paths>["/pets/{kind}/toys"]["get"]` does not compile (TS2339). The evaluator
+compared properties of unit types only (`"a"` with `"b"`), so it read the location part by part and
+kept it.
+
+1. **The rule is TypeScript's** (`isNeverReducedProperty`, in `never-properties.ts`): a property that
+   one object requires makes the intersection `never` when one of its types has unit values only
+   (`?: never` is `undefined`, `boolean` is `true | false`) and none of them fits every other type.
+   `undefined` and `null` fit no object; a literal does, since TypeScript keeps `"a" & { x: 1 }`. A
+   property that is `never` itself does not reduce its object. A test compares the answer with the
+   compiler for each pair of 16 property types, optional and required.
+2. **Another path's item is no contradiction of the document.** Values that the intersection
+   excludes are read again in the path's own members of `paths` (`own-path.ts`). Only when those
+   exclude them too is it `ENUM_VALUES_EXCLUDED`; else the array is typed by its values without a
+   warning. Before, two overlapping paths with different enums for one query parameter gave a false
+   warning.
+
+The evaluator also tells which `$ref` pointers read `never` (ADR-026, amendment of 2026-11-15). A
+`$ref` into such a path was typed in place before too, by the shape model, so its output stays; a
+pointer that only the evaluator reads follows the same rule.

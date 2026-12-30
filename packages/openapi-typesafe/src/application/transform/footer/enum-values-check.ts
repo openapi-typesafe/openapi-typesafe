@@ -4,6 +4,7 @@ import { HELPER_TYPES } from "../helper-types.js";
 import { literalType } from "../literal-type.js";
 import { unionOf } from "../type-combinators.js";
 import { type Evaluated, type Evaluation, NEVER } from "./evaluation.js";
+import { ownPathDeclarations, type TemplatedPathKeys } from "./own-path.js";
 import type { RawKeyTypes } from "./signature-index.js";
 import { TypeEvaluator } from "./type-evaluation.js";
 import { admission, arrayFit } from "./value-admission.js";
@@ -207,25 +208,57 @@ function ownValuesType(declaration: IrConstArrayDeclaration): IrType {
   return irReference(HELPER_TYPES.readonlyArray.name, [values]);
 }
 
+/** The templated paths of `--path-params-as-types`, as the check reads them. */
+export interface TemplatedPathTypes {
+  /** The key types of the raw keys written for them. */
+  readonly keyTypes: RawKeyTypes;
+  /** The keys each one is written with. */
+  readonly pathKeys: TemplatedPathKeys;
+}
+
+const NO_TEMPLATED_PATHS: TemplatedPathTypes = { keyTypes: new Map(), pathKeys: new Map() };
+
+/**
+ * A URL may match the templates of several paths, and its type is then the intersection of their
+ * path items. Values that only another path's item excludes are no contradiction of the document:
+ * the location cannot be typed (`untyped`). The path's own item tells.
+ */
+function withoutOtherPaths(
+  retype: EnumValuesRetype | null,
+  declaration: IrConstArrayDeclaration,
+  types: readonly IrDeclaration[],
+  { keyTypes, pathKeys }: TemplatedPathTypes,
+): EnumValuesRetype | null {
+  const location = locationType(declaration);
+  if (retype?.kind !== "excluded" || location === null) {
+    return retype;
+  }
+  const own = ownPathDeclarations(types, location, pathKeys);
+  if (own === null) {
+    return retype;
+  }
+  const ownRetype = retypeOf(new TypeEvaluator(own, keyTypes), declaration);
+  return ownRetype?.kind === "excluded" ? ownRetype : { kind: "untyped", name: declaration.name };
+}
+
 /**
  * The footer with each `--enum-values` array whose location type does not hold its values typed
- * by its own values, and why each one changed. `declarations` are the document's types;
- * `keyTypes` are the key types of the raw keys of its templated paths.
+ * by its own values, and why each one changed. `declarations` are the document's types.
  */
 export function checkedEnumValues<T>(
   footer: readonly (T | IrDeclaration)[],
   declarations: readonly IrDeclaration[],
   isDeclaration: (entry: T | IrDeclaration) => entry is IrDeclaration,
-  keyTypes?: RawKeyTypes,
+  templated: TemplatedPathTypes = NO_TEMPLATED_PATHS,
 ): { footer: (T | IrDeclaration)[]; retyped: EnumValuesRetype[] } {
   const types = [...declarations, ...footer.filter(isDeclaration)];
-  const evaluator = new TypeEvaluator(types, keyTypes);
+  const evaluator = new TypeEvaluator(types, templated.keyTypes);
   const retyped: EnumValuesRetype[] = [];
   const checked = footer.map((entry) => {
     if (!isDeclaration(entry) || entry.kind !== "constArray") {
       return entry;
     }
-    const retype = retypeOf(evaluator, entry);
+    const retype = withoutOtherPaths(retypeOf(evaluator, entry), entry, types, templated);
     if (retype === null) {
       return entry;
     }
