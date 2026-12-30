@@ -109,7 +109,17 @@ Without `--output`, the types still go to stdout, and warnings now go to stderr;
 
 OpenAPI 3.2 documents get types for `query` and `additionalOperations` operations, `itemSchema` (an `itemContent` map next to `content`), `in: querystring` parameters and `components.mediaTypes`; openapi-typescript leaves them out. `HttpMethod` from `openapi-typesafe-helpers` includes `"query"`, and the fetch client has `QUERY()`. A `Record<HttpMethod, …>` you write yourself needs a `query` entry. The path-based client no longer offers `PARAMETERS()`, which was typed but always failed. The types of these 3.2 additions are experimental in 1.x and may change in a minor release. See [OpenAPI 3.2 support](/introduction#openapi-3-2-support).
 
+Command lines that openapi-typescript misread without a word now fail with `2`:
+
+- a second schema argument, often an unquoted `*.yaml` that the shell expanded (only the first schema was generated);
+- a boolean flag with a value other than `true` or `false` (`--enum=1` turned the flag off);
+- an empty `--output` or schema argument, such as `-o "$OUT"` with `OUT` unset;
+- `--no-output`, which counted as no `--output`: the types went to stdout;
+- a removed flag in another spelling (`--immutableTypes`, `--redoc=…`), which was ignored.
+
 A setting of the wrong type under `x-openapi-ts` in `redocly.yaml`, such as `root-types: "true"` (a text, not a boolean), fails that API with `2` and `CLI_CONFIG_INVALID`; openapi-typescript ignored it. Write `root-types: true`. An unknown CLI flag, such as `--silent`, gets a notice and changes nothing; openapi-typescript passed it on without a word.
+
+An option of the wrong type in the Node API rejects with `OPTION_INVALID`; `enum: "false"`, a text, turned enums on.
 
 Errors thrown by the Node API are `OpenAPITypesafeError`s with a stable `code` (see [errors](/node#errors)). The messages are unchanged. A file system error is kept as `cause`: check `error.cause.code` instead of `error.code === "ENOENT"`. With `silent: true`, the Node API no longer prints the problem lines of a document that fails (such as `Can't resolve $ref`); the error lists them in `details.problems`.
 
@@ -153,6 +163,14 @@ schema (`./openapi.yaml#/components/schemas/a~0b`), no longer adds a copy of tha
 escaped name. openapi-typescript 7.13 wrote both `"a~b"` and `"a~0b"`; only `"a~b"` is left, so
 write `components["schemas"]["a~b"]` where you used `components["schemas"]["a~0b"]`.
 
+### Remote documents
+
+Relative `$ref`s of a remote document that redirects resolve from the URL it was redirected to, not
+from the one you asked for. If they relied on the first address, write them as full URLs.
+
+A remote document whose URL has a `/` in its query (`pet.yaml?ref=feature/new`) is named after its
+file: `components["schemas"]["pet"]`, was `["new"]`. Rename such keys where you use them.
+
 ### Headers for remote documents
 
 Headers from `resolve.http.headers` in `redocly.yaml` go over plain HTTP only to this machine
@@ -176,6 +194,8 @@ Where openapi-typescript’s output did not compile, was unsafe or had wrong typ
 - Names and URLs from the document are escaped where they reach code (`--root-types`, `--path-params-as-types`), so a document can no longer add code to the generated file.
 - An object with `properties` next to `additionalProperties` or `patternProperties`: the index signature also takes the types of the properties it does not admit (`{ total: number } & { [key: string]: string | number }`, was `[key: string]: string`). TypeScript checks the signature against the declared keys too, so the old type took no value that has them. Reading an unknown key gives the wider type: check it before you use it.
 - `const: null` is typed `null`; it was `unknown`.
+- A `$ref` to a property of another schema has the type of that property's schema. It had the value that a `discriminator` gives the property there (`"dog"` for a `type: string`), or what an `allOf` next to it left of it.
+- `--enum`: properties of the same name in tuple elements and in record values (`additionalProperties`, `patternProperties`) that list other values get an enum of their own (`SettingsMode_2`); they were merged into the first one.
 - A webhook that is a `$ref` (often to `components/pathItems`) is typed as the path item it points at (`petAdded: components["pathItems"]["PetEvent"]`); every method of it was `never`.
 - The `inject` option is printed as written, so comments in it are kept.
 - `--make-paths-enum`: `ApiPaths` members whose names collided (`GetUser` for both `/user` and `/user/{user_id}`) did not compile. Colliding names built from the URL now name the path parameters (`GetUserByUserId`); names that still collide, such as a repeated `operationId`, get a number (`listItems2`). Names that did not collide stay the same.
