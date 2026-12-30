@@ -59,6 +59,14 @@ export const LOOKUP_PYTHON: readonly ProgramCase[] = [
     `from shutil import which\n${SUB}if not which('openapi-typescript'):\n    raise SystemExit(0)\n${RUN}`,
   ],
   [
+    "a name that conditions read",
+    `import shutil\n${SUB}tool = shutil.which("openapi-typescript")\nif not tool:\n    raise SystemExit(0)\n${RUN}`,
+  ],
+  [
+    "a run of which",
+    `${SUB}if subprocess.run(["which", "openapi-typescript"]).returncode == 0:\n    ${RUN}`,
+  ],
+  [
     "a comparison",
     `import shutil\n${SUB}found = shutil.which("openapi-typescript") is not None\nif found:\n    ${RUN}`,
   ],
@@ -67,8 +75,16 @@ export const LOOKUP_PYTHON: readonly ProgramCase[] = [
 /** Lookups that keep the old name: the program they find is run, or the run is not seen. */
 export const KEPT_LOOKUPS_PYTHON: readonly ProgramCase[] = [
   [
+    "a function that gives it",
+    `import shutil\nfind = lambda: shutil.which("openapi-typescript")\n`,
+  ],
+  [
     "a result that is run",
     `import shutil\n${SUB}tool = shutil.which("openapi-typescript")\nsubprocess.run([tool, "a.yaml"])\n`,
+  ],
+  [
+    "an output that is run",
+    `${SUB}p = subprocess.check_output(["which", "openapi-typescript"]).decode().strip()\nsubprocess.run([p, "a.yaml", "-it"])\n`,
   ],
   [
     "a list in a variable",
@@ -96,6 +112,13 @@ export const KEPT_PYTHON: readonly KeptCase[] = [
     '"-it" if x else "-t"',
   ],
   ["a field at a flag place", `${SUB}subprocess.run(f"${GEN} a {flags}", shell=True)\n`, "{flags}"],
+  ["the one field of a line", `${SUB}subprocess.run(f"${GEN} {args}", shell=True)\n`, "{args}"],
+  [
+    "a name of several words",
+    `${SUB}args = "a.yaml -it"\nsubprocess.run(f"${GEN} {args} -o b.ts", shell=True)\n`,
+    "{args}",
+  ],
+  ["a name joined at the end", `${SUB}subprocess.run("${GEN} a " + args, shell=True)\n`, "args"],
   [
     "a held program and a spread",
     `${SUB}npx = "npx"\nsubprocess.run([npx, "openapi-typescript", *flags])\n`,
@@ -118,6 +141,14 @@ const KNOWN = `subprocess.run([npx, ${LIST}])\n`;
 
 /** Texts that this file does not start for sure: they never change. */
 export const UNCHANGED_PYTHON: readonly ProgramCase[] = [
+  [
+    "a second parameter of a lambda",
+    `import subprocess\nf = lambda a, subprocess: subprocess.run("${GEN} a -it", shell=True)\n`,
+  ],
+  [
+    "a name of a case",
+    `import subprocess\nmatch x:\n    case subprocess:\n        subprocess.run("${GEN} a -it", shell=True)\n`,
+  ],
   ["a method of another object", `${SUB}job.run(["npx", ${LIST}])\n`],
   [
     "a function of its own",

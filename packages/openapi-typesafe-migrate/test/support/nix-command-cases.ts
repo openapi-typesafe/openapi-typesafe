@@ -26,6 +26,11 @@ export const RENAMED_NIX: readonly ProgramCase[] = [
 
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_NIX: readonly KeptCase[] = [
+  [
+    "a list of words",
+    script("exec", `${GEN} ${HOLE}lib.escapeShellArgs args} -o b.ts`),
+    `${HOLE}lib.escapeShellArgs args}`,
+  ],
   ["a value at a flag place", script("exec", `${GEN} a.yaml ${HOLE}flags}`), `${HOLE}flags}`],
 ];
 

@@ -35,6 +35,8 @@ const SCRIPT_RUNNERS: ReadonlyMap<string, boolean> = new Map([
   ...(["pnpm", "yarn", "bun", "turbo", "nx"] as const).map((one) => [one, false] as const),
   ...(["npm", "node", "run-s", "run-p", "npm-run-all"] as const).map((one) => [one, true] as const),
 ]);
+/** The programs that run a task of a TOML file, with the words after its name. */
+const TASK_RUNNERS: ReadonlySet<string> = new Set(["mise", "poe", "pixi"]);
 /** What a runner writes between a project or module and the name (`app:gen`, `ci::gen`). */
 const QUALIFIERS: ReadonlyMap<string, string> = new Map([
   ["nx", ":"],
@@ -105,6 +107,9 @@ function followers(words: readonly string[]): After[] {
   return found;
 }
 
+const isRunner = (program: string): boolean =>
+  SCRIPT_RUNNERS.has(program) || TASK_RUNNERS.has(program) || program === JUST;
+
 const programOf = (word: string): string => lastSegment(word).replace(WINDOWS_ENDING_RE, "");
 
 /** The name of a callee in a word, without the project or module before it. */
@@ -125,6 +130,9 @@ function flagsOf(callee: ReachedCallee, { runner, ...before }: Before, after: Af
   if (callee.kind === "recipe") {
     return runner === JUST ? after.all : undefined;
   }
+  if (callee.kind === "task") {
+    return TASK_RUNNERS.has(runner) ? after.all : undefined;
+  }
   const isPassedAfterDashes = SCRIPT_RUNNERS.get(runner);
   if (callee.kind === "function" || isPassedAfterDashes === undefined) {
     return undefined;
@@ -144,7 +152,7 @@ function isSeen({ kind }: ReachedCallee, before: Before, hasUnread: boolean): bo
 function withWord(before: Before | undefined, word: string): Before {
   const program = programOf(word);
   return {
-    runner: SCRIPT_RUNNERS.has(program) || program === JUST ? program : before?.runner,
+    runner: isRunner(program) ? program : before?.runner,
     hasExpansion: (before?.hasExpansion && word !== EXEC) || EXPANSION_RE.test(word),
     isAssigned: before?.isAssigned || word.endsWith(VALUE_MARK),
     hasKey: before?.hasKey || word.endsWith(KEY_MARK),

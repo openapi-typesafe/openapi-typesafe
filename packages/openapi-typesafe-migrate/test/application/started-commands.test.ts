@@ -3,6 +3,8 @@ import { KEPT_BATCH, RENAMED_BATCH, UNCHANGED_BATCH } from "../support/batch-com
 import {
   JSX_TEXT,
   KEPT_JAVASCRIPT,
+  KEPT_LOOKUPS_JAVASCRIPT,
+  LOOKUP_JAVASCRIPT,
   RENAMED_JAVASCRIPT,
   REPORTED_JAVASCRIPT,
   UNCHANGED_JAVASCRIPT,
@@ -51,6 +53,35 @@ describe("migrateProject and a generator that JavaScript starts", () => {
       expect(migrated.steps).toEqual([]);
     },
   );
+
+  it("a search for the name in a file stays with a step", async () => {
+    const search = 'execSync("grep -q openapi-typescript package.json");';
+    const text = `import { execSync } from "node:child_process";\n${search}\n`;
+
+    const migrated = await migratedProgram(NODE_FILE, text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toEqual([expect.objectContaining({ kind: "old-name-left" })]);
+  });
+
+  it.each(LOOKUP_JAVASCRIPT)("a lookup is renamed with its run: %s", async (_, text) => {
+    const { text: migrated, steps } = await migratedProgram(NODE_FILE, text);
+
+    const before = startedRuns(process.execPath, NODE_FILE, text, ["openapi-typescript"]);
+    const after = startedRuns(process.execPath, NODE_FILE, migrated, ["openapi-typesafe"]);
+    expect(before.join()).toContain("openapi-typescript]");
+    expect(after).toEqual(before.map(withNewNames));
+    expect(steps).toEqual([]);
+  });
+
+  it.each(KEPT_LOOKUPS_JAVASCRIPT)("a lookup stays with a step: %s", async (_, text) => {
+    const migrated = await migratedProgram(NODE_FILE, text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", isLookup: true }),
+    ]);
+  });
 
   it.each(KEPT_JAVASCRIPT)("a name stays with a step: %s", async (_, text, blockedBy) => {
     const migrated = await migratedProgram("gen.mjs", text);
@@ -140,7 +171,9 @@ describe("migrateProject and a generator that Python starts", () => {
     const migrated = await migratedProgram(PYTHON_FILE, text);
 
     expect(migrated.text).toBe(text);
-    expect(migrated.steps).toContainEqual(expect.objectContaining({ kind: "old-name-left" }));
+    expect(migrated.steps).toContainEqual(
+      expect.objectContaining({ kind: "old-name-in-command", isLookup: true }),
+    );
   });
 
   it.each(KEPT_PYTHON)("a name stays with a step: %s", async (_, text, blockedBy) => {
@@ -249,6 +282,21 @@ describe("migrateProject and a generator that a batch file starts", () => {
 
     expect(text).toBe(`${line}\n`);
     expect(steps).toEqual([expect.objectContaining({ kind: "old-name-in-command" })]);
+  });
+
+  it.each([
+    ["whose output a file gets", "where openapi-typescript > tool.txt"],
+    ["whose output another command gets", "where openapi-typescript | findstr cmd"],
+    ["whose output a loop gets", "for /f %%i in ('where openapi-typescript') do set T=%%i"],
+    ["before a block", "where openapi-typescript >nul 2>nul && ("],
+    ["in an installation", "if errorlevel 1 npm i -g openapi-typescript"],
+  ])("a name %s stays with a step beside a run", async (_, line) => {
+    const run = "npx openapi-typescript a.yaml\r\n";
+
+    const { text, steps } = await migratedProgram(BATCH_FILE, `${run}${line}\r\n`);
+
+    expect(text).toBe(`npx openapi-typesafe a.yaml\r\n${line}\r\n`);
+    expect(steps).toEqual([expect.objectContaining({ location: `${BATCH_FILE}:2` })]);
   });
 
   it.each(UNCHANGED_BATCH)("a text stays: %s", async (_, text) => {

@@ -2,6 +2,7 @@ import type { OpenEdge } from "../closed-set.js";
 import { lineLiterals } from "../host-code-literals.js";
 import { commandText } from "../host-command-texts.js";
 import { appendAll } from "../list-append.js";
+import { FLAG_RENAMES } from "../package-names.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
@@ -64,6 +65,7 @@ const UNREAD_SITE: OpenEdge = "unread-site";
 const STRING_PREFIX_RE = /[A-Za-z]/;
 const LIST_SEPARATORS = "[,";
 const BLANK_RE = /\s/;
+const WORD_BREAK_RE = /[^\w-]+/;
 
 /** Where a text has `name` as a whole name. */
 function namePlaces(text: string, name: string): number[] {
@@ -207,8 +209,8 @@ function hasUnreadName(line: string, segment: string, runs: readonly LineRun[]):
 /**
  * The calls of one naming line: the runs in it as it is and in each of its quotes, all of
  * them, once each. A run in a quoted element of a list of words is a call the tool did not
- * read. So is each line that names a script where no run was read, also beside a run that was
- * (`if (Get-Command "gen.sh") { bash gen.sh -it }`).
+ * read. So is each line that names a script where no run was read; beside a run that was, only
+ * with an old flag in the line (`if (Get-Command "gen.sh") { bash gen.sh -it }`).
  */
 function lineCalls(line: string, target: LineTarget, location: string, reading: LineReading) {
   const whole = runsIn(textAt(line, 0), target, location);
@@ -228,7 +230,9 @@ function lineCalls(line: string, target: LineTarget, location: string, reading: 
   }
   const calls = [...byPlace.values()];
   // A line that names a script inside a word (`srcs = ["gen.sh"]`) runs it unread.
-  return target.kind === "segment" && hasUnreadName(line, target.segment, runs)
+  const mayPass =
+    runs.length === 0 || line.split(WORD_BREAK_RE).some((word) => FLAG_RENAMES.has(word));
+  return target.kind === "segment" && mayPass && hasUnreadName(line, target.segment, runs)
     ? [...calls, unreadCall(location)]
     : calls;
 }

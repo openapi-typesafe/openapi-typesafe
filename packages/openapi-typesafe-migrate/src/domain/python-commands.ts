@@ -8,6 +8,7 @@ import {
   openPart,
 } from "./host-words.js";
 import { PythonNames, splitTokens } from "./python-names.js";
+import { PythonResults } from "./python-results.js";
 import { type PythonToken, pythonTokens, textOf } from "./python-tokens.js";
 import type { Span } from "./source/span.js";
 
@@ -35,10 +36,8 @@ const FORMS: ReadonlyMap<string, CommandForm> = new Map([
   ["asyncio.create_subprocess_shell", "line"],
   ["asyncio.create_subprocess_exec", "words"],
 ]);
-/** The function that looks a program up, and the words beside a call that only test its result. */
+/** The function that looks a program up. */
 const LOOKUP = "shutil.which";
-const TESTS_BEFORE: readonly string[] = ["if", "elif", "not"];
-const TEST_AFTER = "is";
 const SPREADS: readonly string[] = ["*", "**"];
 const LIST_OPENERS: readonly string[] = ["[", "("];
 const SHELL_OPTION = "shell=True";
@@ -54,10 +53,12 @@ const isKeyword = ([, second]: Tokens): boolean => second?.text === "=";
 class PythonCommands {
   private readonly tokens: Tokens;
   private readonly names: PythonNames;
+  private readonly results: PythonResults;
 
   constructor(tokens: Tokens) {
     this.tokens = tokens;
     this.names = new PythonNames(tokens);
+    this.results = new PythonResults(tokens);
   }
 
   read(): HostCommand[] {
@@ -77,20 +78,20 @@ class PythonCommands {
     const isName = callee[0]?.kind === "name";
     const called = isName ? (this.names.functionOf(names) ?? "") : "";
     const form = FORMS.get(called);
-    if (called === LOOKUP) {
-      return this.lookupAt(start, open);
+    if (called !== LOOKUP && form === undefined) {
+      return [];
     }
-    return form === undefined ? [] : this.commandOf(form, this.argumentsAt(open));
+    const isTested = () => this.results.isTested(start, this.closeOf(open));
+    const found =
+      form === undefined ? this.lookupAt(open) : this.commandOf(form, this.argumentsAt(open));
+    return found.map((command) => ({ ...command, isTested }));
   }
 
-  /** The lookup of a program, where the file only tests whether the program is there. */
-  private lookupAt(start: number, open: number): HostCommand[] {
-    const before = this.tokens[start - 1]?.text ?? "";
-    const after = this.tokens[this.closeOf(open) + 1]?.text;
+  /** The lookup of a program by its name. */
+  private lookupAt(open: number): HostCommand[] {
     const [name = [], ...others] = this.argumentsAt(open).map((value) => this.partsOf(value));
     const isPlain = others.length === 0 && name.length === 1 && name[0]?.isOpen === false;
-    const isTest = TESTS_BEFORE.includes(before) || after === TEST_AFTER;
-    return isPlain && isTest ? [lookupCommand(name)] : [];
+    return isPlain ? [lookupCommand(name)] : [];
   }
 
   private closeOf(open: number): number {

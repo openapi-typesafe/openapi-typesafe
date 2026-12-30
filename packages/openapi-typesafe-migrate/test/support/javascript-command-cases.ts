@@ -14,6 +14,14 @@ const GEN = "npx openapi-typescript";
 
 /** Commands that are renamed, with their flags; node runs each before and after. */
 export const RENAMED_JAVASCRIPT: readonly ProgramCase[] = [
+  [
+    "a value that ends an option",
+    `${ESM}const out = "b.ts";\nspawnSync("npx", ["openapi-typescript", "a.yaml", \`--output=${HOLE}out}\`, "-it"]);\n`,
+  ],
+  [
+    "a program with its Windows name",
+    `${ESM}spawnSync(process.platform === "win32" ? "npx.cmd" : "npx", ["openapi-typescript", "a.yaml", "-it"]);\n`,
+  ],
   ["a line", `${ESM}execSync("${GEN} a.yaml -o b.ts -it");\n`],
   ["a line with escapes", `${ESM}execSync("${GEN} \\"a b.yaml\\" -it");\n`],
   ["a line in single quotes", `${ESM}execSync('${GEN} "a b.yaml" -it');\n`],
@@ -50,6 +58,18 @@ export const RENAMED_JAVASCRIPT: readonly ProgramCase[] = [
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_JAVASCRIPT: readonly KeptCase[] = [
   [
+    "a joined list",
+    `${ESM}execSync(\`${GEN} ${HOLE}list.join(" ")} -o b.ts\`);\n`,
+    `${HOLE}list.join(" ")}`,
+  ],
+  ["the one value of a line", `${ESM}execSync(\`${GEN} ${HOLE}spec}\`);\n`, `${HOLE}spec}`],
+  ["a value joined at the end", `${ESM}execSync("${GEN} a.yaml " + rest);\n`, "rest"],
+  [
+    "a variable of the shell",
+    `${ESM}execSync("${GEN} $ARGS -o b.ts", { env: { ARGS: "a.yaml -it" } });\n`,
+    "$ARGS",
+  ],
+  [
     "an empty word",
     `import { spawnSync } from "node:child_process";\nspawnSync("npx", ["openapi-typescript", "a", ""]);\n`,
     '""',
@@ -80,6 +100,14 @@ export const KEPT_JAVASCRIPT: readonly KeptCase[] = [
 
 /** Texts that this file does not start, or whose words are not known: they never change. */
 export const UNCHANGED_JAVASCRIPT: readonly ProgramCase[] = [
+  [
+    "a function with a second value",
+    `${ESM}let run = execSync;\nrun = console.log;\nrun("${GEN} a.yaml -it");\n`,
+  ],
+  [
+    "a function that is declared twice",
+    `${ESM}var run = execSync;\nvar run = console.log;\nrun("${GEN} a.yaml -it");\n`,
+  ],
   [
     "a filtered list",
     `${ESM}spawnSync("npx", ["openapi-typescript", imm && "-it"].filter(Boolean));\n`,
@@ -116,6 +144,33 @@ export const UNCHANGED_JAVASCRIPT: readonly ProgramCase[] = [
     `${ESM}const x = /[/*]x/;\nconst y = 'execSync("${GEN} a")'; /* */\n`,
   ],
   ["a text of a template", `${ESM}const x = \`\nexecSync("${GEN} a.yaml");\n\`;\n`],
+];
+
+const RUN_LOCAL = 'execFileSync("openapi-typescript", ["a.yaml", "-it"]);\n';
+
+/** Lookups that guard a run: node finds the one generator that is installed before and after. */
+export const LOOKUP_JAVASCRIPT: readonly ProgramCase[] = [
+  [
+    "a statement",
+    `${ESM}try { execSync("command -v openapi-typescript"); } catch { process.exit(0); }\n${RUN_LOCAL}`,
+  ],
+  ["a status", `${ESM}if (spawnSync("which", ["openapi-typescript"]).status === 0) ${RUN_LOCAL}`],
+  [
+    "a name that conditions read",
+    `${ESM}const p = execSync("which openapi-typescript").toString().trim();\nif (!p) process.exit(0);\n${RUN_LOCAL}`,
+  ],
+];
+
+/** Lookups that keep the old name: their result is run. */
+export const KEPT_LOOKUPS_JAVASCRIPT: readonly ProgramCase[] = [
+  [
+    "which",
+    `${ESM}const p = execSync("which openapi-typescript").toString().trim();\nexecFileSync(p, ["a.yaml", "-it"]);\n`,
+  ],
+  [
+    "command -v",
+    `${ESM}const p = execSync("command -v openapi-typescript").toString().trim();\nexecFileSync(p, ["a.yaml", "-it"]);\n`,
+  ],
 ];
 
 /** Ways to start a command that the tool does not follow: the name stays, and a step gives it. */

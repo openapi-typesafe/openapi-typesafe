@@ -43,6 +43,13 @@ describe("textLineCalls", () => {
     ]);
   });
 
+  it.each([
+    "if (Test-Path 'gen.sh') { bash gen.sh }",
+    'bash gen.sh; if ($LASTEXITCODE) { throw "gen.sh failed" }',
+  ])("textLineCalls gives only the run of a line with no old flag: %s", (line) => {
+    expect(callsIn(line).map(({ edge }) => edge)).toEqual([undefined]);
+  });
+
   it("textLineCalls gives only the runs of a line that names the script in each of them", () => {
     expect(callsIn("bash gen.sh a.yaml && bash gen.sh -it\n")).toEqual([
       { location: "ci.yml:1", words: ["a.yaml"], edge: undefined },

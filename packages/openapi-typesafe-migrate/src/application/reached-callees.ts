@@ -22,8 +22,11 @@ import { lastSegment } from "./segment-index.js";
  */
 type IsAnswered = (at: WrittenPlace, word: string, flags: readonly string[]) => boolean;
 
-/** What a text names to run a body: a script file, a package.json script, a recipe, a function. */
-export type CalleeKind = "file" | "script" | "recipe" | "function";
+/**
+ * What a text names to run a body: a script file, a package.json script, a recipe, a function,
+ * or a task of a TOML file.
+ */
+export type CalleeKind = "file" | "script" | "recipe" | "function" | "task";
 
 /**
  * The bodies of one kind and one name. A text that the graph did not read says only the name, so

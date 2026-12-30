@@ -21,6 +21,9 @@ const BLANK_RE = /[ \t]+/y;
 const SEPARATOR_RE = /[&|]+/y;
 const REDIRECTION_RE = /(?:(?<=[\s&|])\d)?>>?(?:&\d)?/y;
 const TARGET_RE = /"[^"\r\n]*"|[^\s&|<>"]+/y;
+/** The file that keeps nothing. */
+const NO_FILE_RE = /^nul$/i;
+const PIPE = "|";
 const CHARACTER_RE = /\^?[\s\S]/y;
 /** A lookup prints what it found, which no command of the file reads (`for` is not read). */
 const LOOKUPS: ReadonlySet<string> = new Set(["where", "where.exe"]);
@@ -36,6 +39,8 @@ class BatchLine {
   private parts: PartList | undefined;
   private isOwn = false;
   private isQuoted = false;
+  /** Whether another command or a file gets the output of the command. */
+  private isUsed = false;
   private at = 0;
 
   constructor(line: string, offset: number) {
@@ -63,6 +68,13 @@ class BatchLine {
     return found;
   }
 
+  /** Reads a separator, if one starts here; a pipe uses the output before it. */
+  private takeSeparator(): boolean {
+    const separator = this.take(SEPARATOR_RE);
+    this.isUsed ||= separator === PIPE;
+    return separator !== undefined;
+  }
+
   private startCommand(): void {
     this.take(START_RE);
     this.take(REMARK_RE);
@@ -79,8 +91,11 @@ class BatchLine {
   private endCommand(): void {
     this.endWord();
     if (this.words.length > 0 && !this.isOwn) {
-      this.found.push(programLookup(this.words, LOOKUPS) ?? { form: "words", words: this.words });
+      const command = programLookup(this.words, LOOKUPS) ?? { form: "words", words: this.words };
+      const isTested = !this.isUsed;
+      this.found.push({ ...command, isTested: () => isTested });
     }
+    this.isUsed = false;
     this.words = [];
   }
 
@@ -91,9 +106,9 @@ class BatchLine {
       this.endWord();
       if (redirection?.includes("&") === false) {
         this.take(BLANK_RE);
-        this.take(TARGET_RE);
+        this.isUsed ||= !NO_FILE_RE.test(this.take(TARGET_RE) ?? "");
       }
-    } else if (this.take(SEPARATOR_RE) !== undefined) {
+    } else if (this.takeSeparator()) {
       this.endCommand();
       this.startCommand();
     } else if (this.take(JOINT_RE) === undefined) {
@@ -108,7 +123,13 @@ class BatchLine {
     const hole = this.take(HOLE_RE);
     this.parts ??= new PartList();
     if (hole !== undefined) {
-      this.parts.open({ start, end: this.offset + this.at }, { isMany: hole === EVERY_ARGUMENT });
+      this.parts.open(
+        { start, end: this.offset + this.at },
+        {
+          isMany: hole === EVERY_ARGUMENT,
+          isSplit: !this.isQuoted,
+        },
+      );
       return true;
     }
     const one = this.isQuoted ? this.line[this.at++] : this.take(CHARACTER_RE);

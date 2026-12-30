@@ -1,5 +1,6 @@
 import type { Finding, Locate } from "./argument-findings.js";
 import { HOST_VALUE, placedTogether, standIn } from "./host-words.js";
+import type { OpenWords } from "./open-words.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import {
   type EmbeddedScript,
@@ -51,7 +52,7 @@ export const hostFindings = (
 
 /** The script of a placed text in which the language fills the spans of `holes`, in order. */
 export function filledScript(
-  source: string,
+  openWords: OpenWords,
   placed: PlacedCharacters,
   holes: readonly Span[],
 ): EmbeddedScript {
@@ -63,5 +64,5 @@ export function filledScript(
     from = end;
   }
   const text = placedTogether([...parts, sliceCharacters(placed, from)]);
-  return placedScript(source, text, "whole");
+  return placedScript(openWords.source, openWords.counted(text), "whole");
 }

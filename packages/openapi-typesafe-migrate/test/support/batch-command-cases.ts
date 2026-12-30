@@ -23,6 +23,8 @@ export const RENAMED_BATCH: readonly ProgramCase[] = [
 
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_BATCH: readonly KeptCase[] = [
+  ["the one variable", `${GEN} %ARGS%\n`, "%ARGS%"],
+  ["a variable of several words", `set ARGS=a.yaml -it\r\n${GEN} %ARGS% -o b.ts\r\n`, "%ARGS%"],
   ["an empty word", `@echo off\n${GEN} a ""\n`, '""'],
   ["every argument in quotes", `${GEN} a.yaml "%*"\n`, '"%*"'],
   ["every argument", `${GEN} a.yaml %*\n`, "%*"],

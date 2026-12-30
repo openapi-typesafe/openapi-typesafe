@@ -1,5 +1,6 @@
 import { type CommandMigration, textFindings } from "./command-migration.js";
 import { filledScript, hostFindings } from "./host-scripts.js";
+import { OpenWords } from "./open-words.js";
 import { commandLineWords, programName } from "./program-shells.js";
 import { isSentenceAboutName } from "./prose-words.js";
 import type { ProgramFolders } from "./shell-policy/search-path.js";
@@ -56,9 +57,9 @@ function isShellText({ value, shell }: TomlCommand): boolean {
   return program === undefined || SHELLS.has(programName(commandLineWords(program)));
 }
 
-function commandScript(text: string, { start }: TomlCommand): EmbeddedScript {
-  const placed = tomlCharacters(text, start);
-  return filledScript(text, placed, templateHoles(placed.text));
+function commandScript(words: OpenWords, { start }: TomlCommand): EmbeddedScript {
+  const placed = tomlCharacters(words.source, start);
+  return filledScript(words, placed, templateHoles(placed.text));
 }
 
 /** Migrate the commands of the tasks of a TOML file (above). */
@@ -68,9 +69,10 @@ export function migrateTomlCommands(
   programs: ProgramFolders | undefined,
 ): CommandMigration {
   const lineOf = lineLocator(text);
+  const words = new OpenWords(text);
   const reads = tomlCommands(text)
     .filter((command) => isShellText(command) && !isSentenceAboutName(command.value))
-    .map((command) => ({ script: commandScript(text, command), programs }));
+    .map((command) => ({ script: commandScript(words, command), programs }));
   const findings = hostFindings(text, reads, (offset) => `${file}:${lineOf(offset)}`);
   return appliedFindings(text, [textFindings(findings, text)]);
 }

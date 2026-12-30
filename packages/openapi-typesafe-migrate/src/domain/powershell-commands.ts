@@ -1,6 +1,12 @@
 import { anyWords, type HostCommand, type HostWord, PartList } from "./host-words.js";
 import { mayNameGenerator } from "./package-names.js";
-import { DROPPED_RE, POWERSHELL_LOOKUPS, TESTED_RE } from "./powershell-lookups.js";
+import {
+  DROPPED_RE,
+  POWERSHELL_LOOKUPS,
+  TESTED_RE,
+  TestedVariables,
+} from "./powershell-lookups.js";
+import { CMDLET_RE, COMMAND_RE, LANGUAGE_WORDS, OWN_PROGRAM_RE } from "./powershell-words.js";
 import { programLookup } from "./program-lookups.js";
 
 /**
@@ -39,25 +45,15 @@ const REDIRECTION_RE = /[\d*]?>>?(?:&\d)?/y;
 /** What opens a comment or a here string; one that is left was never closed. */
 const OPENER_RE = /<#|@["'\u2018-\u201e]/y;
 const VERBATIM_RE = /--%[^\r\n]*/y;
-/** The words of the language, which start a statement that is no command. */
-const LANGUAGE_WORDS: ReadonlySet<string> = new Set(
-  (
-    "begin break catch class continue do dynamicparam else elseif end enum exit filter finally " +
-    "for foreach function if in param process return switch throw trap try until using while"
-  ).split(" "),
-);
-/** The start of a command: its call sign, or a bare word. */
-const COMMAND_RE = /&|\.(?=[ \t])|[\w~./\\][^\s;|&(){},<>]*/y;
 const NUMBER_RE = /^\.?\d/;
 const CALL_SIGN_RE = /&|\.(?=[ \t])/y;
 const COMMAND_END_RE = /[\r\n;|&)}]/;
 const WORD_END_RE = /[\s;|&(){},<>]/;
-/** The commands of PowerShell itself and of its modules, which take a text as a text. */
-const CMDLET_RE = /^(?:[A-Z]\w*|write)-\w+$/;
 
 class PowerShellReader {
   readonly found: HostCommand[] = [];
   private readonly text: string;
+  private readonly variables: TestedVariables;
   private at = 0;
   private depth = 0;
   /** Where the command starts that a condition tests. */
@@ -65,6 +61,7 @@ class PowerShellReader {
 
   constructor(text: string) {
     this.text = text;
+    this.variables = new TestedVariables(text);
   }
 
   /** Reads statements up to the bracket that closes them, or to the end of the text. */
@@ -146,7 +143,7 @@ class PowerShellReader {
   private readCommand(): void {
     const words: HostWord[] = [];
     let isSure = true;
-    const isTested = this.at === this.testedAt;
+    const start = this.at;
     this.take(CALL_SIGN_RE);
     for (;;) {
       this.take(SKIPPED_RE);
@@ -164,17 +161,19 @@ class PowerShellReader {
       }
     }
     if (isSure) {
-      this.addCommand(words, isTested || this.peek(DROPPED_RE) !== undefined);
+      this.addCommand(words, start);
     }
   }
 
-  /** Adds a command; a lookup is one only where nothing but its success is used. */
-  private addCommand(words: readonly HostWord[], isTest: boolean): void {
-    const lookup = isTest ? programLookup(words, POWERSHELL_LOOKUPS) : undefined;
+  /** Adds the command that starts at `start`, with whether nothing but its success is used. */
+  private addCommand(words: readonly HostWord[], start: number): void {
+    const lookup = programLookup(words, POWERSHELL_LOOKUPS);
     const [[name] = []] = words;
     const isCmdlet = CMDLET_RE.test(name?.text ?? "") && !mayNameGenerator(name?.text ?? "");
     if (lookup !== undefined || !isCmdlet) {
-      this.found.push(lookup ?? { form: "words", words });
+      const isUsed = start !== this.testedAt && this.peek(DROPPED_RE) === undefined;
+      const isTested = () => !isUsed || this.variables.hold(start);
+      this.found.push({ ...(lookup ?? { form: "words", words }), isTested });
     }
   }
 
@@ -208,10 +207,15 @@ class PowerShellReader {
       }
       return undefined;
     }
+    // A variable alone may be an array, which gives a word for each of its items.
+    const isVariable = this.peek(VARIABLE_RE) !== undefined;
     while (!this.isWordEnd()) {
       this.readValue(this.text[this.at] as string, parts);
     }
-    return parts.end();
+    const word = parts.end();
+    return isVariable && word.length === 1
+      ? word.map((part) => ({ ...part, isSplit: true }))
+      : word;
   }
 
   private isWordEnd(): boolean {
@@ -285,6 +289,9 @@ class PowerShellReader {
 
 /** The commands that a PowerShell script starts itself (above). */
 export function powerShellCommands(text: string): HostCommand[] {
+  if (OWN_PROGRAM_RE.test(text)) {
+    return [];
+  }
   const reader = new PowerShellReader(text);
   try {
     reader.read();

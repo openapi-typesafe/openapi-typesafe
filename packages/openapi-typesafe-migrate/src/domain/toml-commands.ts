@@ -29,6 +29,8 @@ function isCommand({ keys, isItem, value }: TomlEntry): boolean {
 /** A string of a TOML text that a shell runs. */
 export interface TomlCommand {
   readonly value: string;
+  /** The task that it is the command of. */
+  readonly task: string | undefined;
   /** Where its opening quote is. */
   readonly start: number;
   /** The `shell` beside its `run`: the program that gets the text. */
@@ -45,6 +47,6 @@ export function tomlCommands(text: string): TomlCommand[] {
   );
   return entries.filter(isCommand).map(({ keys, table, value, start }) => {
     const shell = keys.at(-1) === RUN_KEY ? shells.get(table) : undefined;
-    return { value, start, shell };
+    return { value, start, shell, task: keys[keys.lastIndexOf(TASKS_KEY) + 1] };
   });
 }

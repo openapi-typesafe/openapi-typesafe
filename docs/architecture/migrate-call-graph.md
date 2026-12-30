@@ -1196,7 +1196,7 @@ These calls pass an old flag with no step, as they did before stage 3:
   `runtimeArgs` of a VS Code launch file; also `<pre>` in HTML and `nx:run-script` with `__unparsed__`;
 - a name or a list that a program builds: `const n = "gen"` with `npm run ${n} -- -it`, `new URL("./gen.sh", …)`,
   an escape in the name (`"g\u0065n"`);
-- a runner that the tool does not read: `moon run`, `mise run gen -it`, `deno task`, `nr`, `rushx`, `vp`, and
+- a runner that the tool does not read: `moon run`, `deno task`, `nr`, `rushx`, `vp`, and
   `task gen -- -it` for a task that gives `{{.CLI_ARGS}}` to a script;
 - a regular expression of pnpm for script names: `pnpm run "/gen:.*/" -it`.
 
@@ -1374,11 +1374,25 @@ Each reader gives its commands as `HostCommand` (`domain/host-words.ts`), and
 - **Batch**: `&`, `&&`, `||` and `|` part the commands of a line. A line with a bracket outside quotes is
   not read. **Nix**: `preX`, `postX`, `xPhase`, `exec`, `command`, `script` and `shellHook`. No real
   `cmd.exe` or `nix` was at hand, so their tests compare texts only.
-- **Lookups.** `Get-Command`, `gcm`, `where` and `shutil.which` ask for the generator as `command -v`
-  does. With the old name the renamed run behind them would be skipped, so they are renamed, but only
-  with a run in the same file, and only where nothing but success is used (`if`, `is not None`,
-  `| Out-Null`). A result that is kept (`$tool = Get-Command …`) may be run with old flags, so it
-  stays with a step.
+- **Lookups.** `which`, `command -v`, `where`, `Get-Command`, `gcm` and `shutil.which` are one kind, however
+  they are started. A lookup is renamed only with a run in the same file, and only where the file just
+  tests its result: a condition, a comparison with nothing, `[bool](…)`, `$null = …`, `| Out-Null`,
+  `.status`, a call that is a statement, or a variable that only conditions read. In every other case the
+  result may be run with old flags, so the name stays with a step that says that the lookup and its runs
+  belong together.
+- **How many words a value holds** (`open-words.ts`). A value in a line is one word where that is likely by
+  its form: `${spec} -o ${out}` is renamed. It is any number of words, so the name stays with a step, where
+  it is joined (`.join(…)`, `escapeShellArgs`, `var=true` of mise), is `$args`, is added at the end of the
+  string, has a name that the file sets to a list or to a text with an option in it, or is the only word
+  after the generator.
+- **A name that a file sets twice** is no function that runs a command (`let run = execSync; run = fake`),
+  and a PowerShell file with its own `npx` is not read.
+- **The net** (`command-places.ts`) counts a name after a lookup, a search in a file (`grep`, `findstr`)
+  or a global install (`npm i -g`), so a reader that says nothing of such a line leaves no silent name.
+- **Tasks.** A task of mise, poe or pixi keeps its name no more, so a call that gives it an old flag gets a
+  step: `mise run gen -it`, `depends = ["gen -it"]`, `{ task = "gen", args = ["-it"] }`. The net of
+  `call-flag-accounting.ts` finds them by the task's name; the tasks are no bodies of the graph, which
+  would rename such a flag.
 - **An empty text** (`""`) has one offset, its place, so a step names it and no edit after it moves.
 
 ### Two readers of a host file
@@ -1399,9 +1413,10 @@ so both read the same shell text with the same places.
 - **The graph sees every command that the exact reader sees**, at the same place: else an old flag
   that arrives there would be silent. `test/application/host-readers-agree.test.ts` holds this. A call
   found only by lines counts as shown: it keeps no name, and its old flags get a step.
-- **A line is read only if each place that names the script is.** One run read on a line said nothing of
-  the others: in `if (Get-Command -Name 'gen.sh') { bash gen.sh -it }` the name in quotes hid the run.
-  Now a place with no run read gives an `unread-site` call beside the runs.
+- **A line with an old flag is read only if each place that names the script is.** One run read on a line
+  said nothing of the others: in `if (Get-Command -Name 'gen.sh') { bash gen.sh -it }` the name in quotes
+  hid the run. Now a place with no run read gives an `unread-site` call beside the runs. With no old flag
+  in the line (`if (Test-Path 'gen.sh') { bash gen.sh }`) there is nothing to say.
 
 ### Left after the generators started by programs
 
@@ -1411,8 +1426,9 @@ These keep the old name with a step:
 - `execSync("where openapi-typescript")`: the policy knows `which` and `command -v`, not `where`;
 - batch: lines of `if` and `for`. `if not exist "node_modules\openapi-typescript"` before an install
   that is renamed then installs at each run;
-- a nix file that changes the text of a renamed script (`substituteInPlace … --replace-fail`): the old
-  text is not found any more, and the build says so;
+- a pattern of `sed` in a nix file. The text that `substituteInPlace … --replace-fail` looks for is renamed
+  as the script that it changes is, so both still agree;
+- JavaScript: a `promisify` of the project, and in nix a text for node in an `exec`;
 - the forms under "Not planned" above.
 
 ## Open questions, decided

@@ -3535,6 +3535,19 @@ mark for sure and unsure texts, was rejected: each rule for a guess would then s
 an edit. The risk is a command that only the exact reader sees, whose old flag would be silent; a test
 holds the two together. In the 696 real repositories the graph finds all 369 commands of the exact readers.
 
+Three rules decide where the edits stop, and each prefers a kept name with a step to a wrong edit:
+
+- a lookup (`which`, `Get-Command`, `shutil.which`) is renamed with a run beside it, and only where its
+  result is just tested. A result that is run may get old flags that no reader sees;
+- a value of the program is one word only where that is likely by its form. A value that may be several
+  words may hold an old flag, and so may a value that is the only word after the generator. A few
+  commands with one plain value (`npx openapi-typescript ${spec}`) keep the name for it;
+- tasks of mise, poe and pixi are no bodies of the call graph: the net gives a step to a call with an old
+  flag. Bodies would also rename that flag, for about 220 lines more.
+
+`test/application/host-fuzz.test.ts` holds the first two against node, python and pwsh: with only the new
+generator installed, each block of a random program runs it with the same words, or has a step.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

@@ -52,6 +52,23 @@ export const LOOKUP_POWERSHELL: readonly ProgramCase[] = [
     `if (${DOLLAR}false) { exit 0 } elseif (Get-Command openapi-typescript -EA Ignore) ${RUN}\n`,
   ],
   [
+    "a cast to yes or no",
+    `${DOLLAR}has = [bool](Get-Command openapi-typescript -EA Ignore)\nif (${DOLLAR}has) ${RUN}\n`,
+  ],
+  [
+    "a variable that conditions read",
+    `${DOLLAR}tool = Get-Command openapi-typescript -EA Ignore; if (-not ${DOLLAR}tool) { exit 1 }\nopenapi-typescript a.yaml -it\n`,
+  ],
+  [
+    "a result given to null",
+    `try { ${DOLLAR}null = Get-Command openapi-typescript -ErrorAction Stop } catch { exit 1 }\nopenapi-typescript a.yaml -it\n`,
+  ],
+  [
+    "a comparison that is equal",
+    `if (${DOLLAR}null -eq (Get-Command openapi-typescript -ea 0)) { exit 1 }\nopenapi-typescript a.yaml -it\n`,
+  ],
+  ["a kind of command", `if (Get-Command openapi-typescript -CommandType Application) ${RUN}\n`],
+  [
     "a dropped result",
     `try { Get-Command openapi-typescript -ErrorAction Stop | Out-Null } catch { exit 0 }\nopenapi-typescript a.yaml -it\n`,
   ],
@@ -62,6 +79,11 @@ export const KEPT_LOOKUPS_POWERSHELL: readonly ProgramCase[] = [
   ["several names", "if (Get-Command npx, openapi-typescript) { }"],
   ["a wildcard", 'if (Get-Command "openapi-typescript*") { }'],
   ["a result that may be run", `${DOLLAR}tool = Get-Command "openapi-typescript"`],
+  [
+    "a variable that is run",
+    `${DOLLAR}tool = gcm openapi-typescript; if (${DOLLAR}tool) { & ${DOLLAR}tool a.yaml }`,
+  ],
+  ["a path that is run", `${DOLLAR}p = which openapi-typescript; & ${DOLLAR}p a.yaml -it`],
   ["a result that is run", '& (Get-Command "openapi-typescript") a.yaml -it'],
 ];
 
@@ -70,10 +92,19 @@ export const KEPT_POWERSHELL: readonly KeptCase[] = [
   ["an empty word", `Set-Location web\n${GEN} a ""\n`, '""'],
   ["a splat", `${GEN} a.yaml @flags\n`, "@flags"],
   ["a variable at a flag place", `${GEN} a.yaml ${DOLLAR}flags\n`, `${DOLLAR}flags`],
+  ["the arguments of the script", `${GEN} ${DOLLAR}args\n`, `${DOLLAR}args`],
+  ["an array", `${DOLLAR}all = @("a.yaml", "-it")\n${GEN} ${DOLLAR}all -o b.ts\n`, `${DOLLAR}all`],
+  [
+    "a list that grows",
+    `${DOLLAR}all = "a.yaml"\n${DOLLAR}all += "-it"\n${GEN} ${DOLLAR}all -o b.ts\n`,
+    `${DOLLAR}all`,
+  ],
 ];
 
 /** Texts that this file does not start for sure: they never change. */
 export const UNCHANGED_POWERSHELL: readonly ProgramCase[] = [
+  ["a function in the place of npx", `function npx { Write-Host $args }\n${GEN} a.yaml -it\n`],
+  ["an alias in the place of npx", `Set-Alias npx Write-Host\n${GEN} a.yaml -it\n`],
   [
     "a lookup for a run that is not seen",
     `if (Get-Command openapi-typescript) { Invoke-Tool @("openapi-typescript", "a.yaml") }\n`,

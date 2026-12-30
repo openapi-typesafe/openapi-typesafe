@@ -21,6 +21,9 @@ const READ_BY_NOTE =
   "runs a program that gets this value in its environment, and the tool cannot see how it uses " +
   "it, so a value renamed alone could break or mix that use: migrate the value and its use " +
   "together";
+const LOOKUP_NOTE =
+  "was kept where the file looks the program up: the lookup and the runs that it finds or guards " +
+  "belong together, so rename them together, with the old flags of each run";
 const UNSEEN_FLAGS_NOTE = "may hold old flags that the tool cannot see";
 const UNSEEN_VALUE_NOTES: Readonly<Record<UnseenValue, string>> = {
   unknown: "",
@@ -62,6 +65,7 @@ export function oldNameNote(step: {
   blockerValue?: UnseenValue;
   calledWith?: CallerFlags;
   readBy?: string;
+  isLookup?: boolean;
   searchPath?: SearchPathChange;
   pathUse?: string;
 }): string {
@@ -70,6 +74,9 @@ export function oldNameNote(step: {
   }
   if (step.readBy !== undefined) {
     return `was kept: ${step.readBy} ${READ_BY_NOTE}${keptFlagsNote(step)}`;
+  }
+  if (step.isLookup === true) {
+    return LOOKUP_NOTE;
   }
   if (step.searchPath !== undefined) {
     return searchPathNote(step.searchPath, step.pathUse);

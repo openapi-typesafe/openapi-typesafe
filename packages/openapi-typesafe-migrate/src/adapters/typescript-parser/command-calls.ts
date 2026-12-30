@@ -5,12 +5,15 @@ import {
   type HostCommand,
   type HostPart,
   type HostWord,
+  heldText,
   openPart,
 } from "../../domain/host-words.js";
+import { mayNameGenerator } from "../../domain/package-names.js";
 import type { Span } from "../../domain/source/span.js";
 import { CommandFunctions } from "./command-functions.js";
 import { unwrapped } from "./generator-calls.js";
 import { type LiteralNode, literalCharacters } from "./literal-characters.js";
+import { TestedResults } from "./tested-results.js";
 
 /**
  * The commands that a script starts itself: the arguments of the calls of a function that runs
@@ -19,6 +22,7 @@ import { type LiteralNode, literalCharacters } from "./literal-characters.js";
  */
 
 const SHELL_OPTION = "shell";
+const WINDOWS_ENDING_RE = /\.(?:cmd|exe)$/;
 /** How wide the `${` that opens a hole of a template is. */
 const HOLE_OPEN_WIDTH = 2;
 /** A cheap test that a script may start a command: it names the module that does. */
@@ -46,15 +50,27 @@ function joinedOperands(node: ts.Expression): ts.Expression[] {
   return [left, ...operands.reverse()];
 }
 
+/** The one program that both sides of a condition name (`isWindows ? "npx.cmd" : "npx"`). */
+function programOf(node: ts.Expression): string | undefined {
+  const sides = ts.isConditionalExpression(node) ? [node.whenTrue, node.whenFalse] : [];
+  const names = sides.map((side) =>
+    ts.isStringLiteralLike(side) ? side.text.replace(WINDOWS_ENDING_RE, "") : "",
+  );
+  const [name] = names;
+  return name && name === names[1] && !mayNameGenerator(name) ? name : undefined;
+}
+
 /** Reads the calls of one script. */
 class CommandCalls {
   readonly found: HostCommand[] = [];
   private readonly file: ts.SourceFile;
   private readonly functions: CommandFunctions;
+  private readonly results: TestedResults;
 
   constructor(file: ts.SourceFile) {
     this.file = file;
-    this.functions = new CommandFunctions(file);
+    this.results = new TestedResults(file);
+    this.functions = new CommandFunctions(file, this.results);
   }
 
   /** Reads the calls of `node` and of all it holds. */
@@ -66,7 +82,8 @@ class CommandCalls {
   }
 
   /** `spawn("npx", ["a"], { shell: true })`: a shell gets the words joined by blanks. */
-  private readCall({ expression, arguments: values }: ts.CallExpression): void {
+  private readCall(call: ts.CallExpression): void {
+    const { expression, arguments: values } = call;
     const form = this.functions.formOf(expression);
     const [first, second] = values;
     if (form === undefined || first === undefined) {
@@ -76,7 +93,8 @@ class CommandCalls {
       form === "program" && second !== undefined && !ts.isObjectLiteralExpression(second);
     const isLine = form === "line" || values.some(hasShell);
     const words = [this.partsOf(first), ...(hasList ? this.wordsOf(second) : [])];
-    this.found.push({ form: isLine ? "line" : "words", words });
+    const isTested = () => this.results.isTested(call);
+    this.found.push({ form: isLine ? "line" : "words", words, isTested });
   }
 
   /** The words of a list; the words of anything else are not known, nor how many they are. */
@@ -95,12 +113,18 @@ class CommandCalls {
 
   /** The parts of a string: what the file writes, and the values that the program fills. */
   private partsOf(expression: ts.Expression): HostPart[] {
-    return joinedOperands(expression).flatMap((node) => {
+    const parts = joinedOperands(expression).flatMap((node) => {
       if (ts.isTemplateExpression(node)) {
         return this.templateParts(node);
       }
+      const program = programOf(node);
+      if (program !== undefined) {
+        return heldText(program, this.spanOf(node));
+      }
       return ts.isStringLiteralLike(node) ? this.literal(node) : openPart(this.spanOf(node));
     });
+    // An empty text beside another part (the end of `--output=${out}`) writes nothing.
+    return parts.length > 1 ? parts.filter(({ isOpen, text }) => isOpen || text !== "") : parts;
   }
 
   /** `${…}` is a value from its `$` to its brace, as a step names it. */

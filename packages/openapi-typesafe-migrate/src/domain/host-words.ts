@@ -15,7 +15,7 @@ export const HOST_VALUE = "$" + "{__host_value}";
  * Any number of words that the language puts in a list (`...flags`, `*flags`). It is an array in
  * quotes: an expansion with no quotes may also be one value, which a command may take as its file.
  */
-const HOST_WORDS = '"$' + '{__host_words[@]}"';
+export const HOST_WORDS = '"$' + '{__host_words[@]}"';
 
 /**
  * A piece of a word: characters with their places, or a part the program fills. An open part and
@@ -27,6 +27,8 @@ export interface HostPart extends PlacedCharacters {
   readonly hole?: string;
   /** Whether an open part of a list may be any number of words (`anyWords`). */
   readonly isMany?: boolean;
+  /** Whether a value of a list of words is split into words, as PowerShell does with an array. */
+  readonly isSplit?: boolean;
 }
 
 /** A word of a command, or a whole line of one, as the parts that the program joins. */
@@ -67,7 +69,7 @@ export class PartList {
     }
   }
 
-  open(span: Span, more: Pick<HostPart, "hole" | "isMany"> = {}): void {
+  open(span: Span, more: Pick<HostPart, "hole" | "isMany" | "isSplit"> = {}): void {
     this.close();
     this.parts.push({ ...openPart(span), ...more });
   }
@@ -113,8 +115,10 @@ export const anyWords = (span: Span): HostPart[] => [{ ...openPart(span), isMany
 export interface HostCommand {
   readonly form: "line" | "words";
   readonly words: readonly HostWord[];
-  /** Whether it only asks if a program is there (`lookupCommand`). */
+  /** Whether it asks if a program is there in a way of its own (`lookupCommand`). */
   readonly isLookup?: boolean;
+  /** Whether the file uses nothing of its result but whether it found or did something. */
+  readonly isTested?: () => boolean;
 }
 
 /** The question whether the program `name` is there, as a shell asks it. */
@@ -144,7 +148,9 @@ const openText = (part: HostPart, value: string): PlacedCharacters =>
 
 /** The characters of a part of a word that no shell splits: as they are, or one expansion. */
 const listPart = (part: HostPart): PlacedCharacters =>
-  part.isOpen ? openText(part, `"${HOST_VALUE}"`) : encodedWord(part, part.offsets[0] ?? 0);
+  part.isOpen
+    ? openText(part, part.isSplit === true ? HOST_VALUE : `"${HOST_VALUE}"`)
+    : encodedWord(part, part.offsets[0] ?? 0);
 
 const NO_CHARACTERS: PlacedCharacters = { text: "", offsets: [], ends: [] };
 

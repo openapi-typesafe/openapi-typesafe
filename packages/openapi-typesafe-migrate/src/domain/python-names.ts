@@ -15,7 +15,10 @@ const ASSIGNMENT = "=";
 const SETTERS: readonly string[] = [ASSIGNMENT, "+="];
 const SETTER_IN_VALUE = ":=";
 /** The words after which a name is set. */
-const NAMING_WORDS: readonly string[] = ["def", "class", "lambda", "as"];
+const NAMING_WORDS: readonly string[] = ["def", "class", "as"];
+/** The words after which every name is set, up to the word or sign that ends them. */
+const TARGET_STARTS: readonly string[] = ["for", "lambda", "case"];
+const TARGET_ENDS: readonly string[] = ["in", ":"];
 /** The signs before a parameter of a function. */
 const PARAMETER_STARTS: readonly string[] = ["(", ",", "*", "**"];
 /** The words that start a block, whose first statement may stand after its colon. */
@@ -151,7 +154,8 @@ export class PythonNames {
     let isLoopTarget = false;
     for (const [index, { kind, text, depth }] of statement.entries()) {
       const before = statement[index - 1]?.text ?? "";
-      isLoopTarget = before === "for" || (isLoopTarget && text !== "in");
+      isLoopTarget =
+        (TARGET_STARTS.includes(before) || isLoopTarget) && !TARGET_ENDS.includes(text);
       const isParameter = isFunction && depth === 1 && PARAMETER_STARTS.includes(before);
       const isTarget = !isFunction && index < targetsEnd && before !== MEMBER;
       const isNamed =

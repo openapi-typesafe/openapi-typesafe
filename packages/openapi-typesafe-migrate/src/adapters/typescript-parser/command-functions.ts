@@ -1,6 +1,7 @@
 import ts from "@typescript/typescript6";
 import { createChecker } from "./file-bindings.js";
 import { unwrapped } from "./generator-calls.js";
+import type { TestedResults } from "./tested-results.js";
 
 /**
  * The functions of Node.js that run a command, and what an expression of a file refers to: such a
@@ -42,10 +43,12 @@ const memberOf = (value: CommandValue | undefined, name: string): CommandValue |
 /** Resolves the expressions of one file (above). */
 export class CommandFunctions {
   private readonly checker: ts.TypeChecker;
+  private readonly results: TestedResults;
   /** The value of each declaration read; none yet while it is read, so one set from itself ends. */
   private readonly known = new Map<ts.Node, CommandValue | undefined>();
 
-  constructor(file: ts.SourceFile) {
+  constructor(file: ts.SourceFile, results: TestedResults) {
+    this.results = results;
     this.checker = createChecker(file);
   }
 
@@ -77,7 +80,11 @@ export class CommandFunctions {
   }
 
   private ofName(name: ts.Identifier): CommandValue | undefined {
-    const declaration = this.checker.getSymbolAtLocation(name)?.declarations?.[0];
+    const [declaration, ...others] = this.checker.getSymbolAtLocation(name)?.declarations ?? [];
+    // Another value of the name may be any function.
+    if (others.length > 0 || this.results.isAssigned(name.text)) {
+      return undefined;
+    }
     if (declaration !== undefined && !this.known.has(declaration)) {
       this.known.set(declaration, undefined);
       this.known.set(declaration, this.ofDeclaration(declaration));
