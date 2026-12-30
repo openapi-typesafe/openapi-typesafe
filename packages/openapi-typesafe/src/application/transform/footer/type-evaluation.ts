@@ -6,7 +6,7 @@ import {
   irReference,
   irStringIndexSignature,
 } from "../../../domain/ir/constructors.js";
-import type { IrDeclaration, IrTupleType, IrType } from "../../../domain/ir/nodes.js";
+import type { IrTupleType, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
 import { MemberIndex } from "../member-index.js";
 import {
@@ -20,6 +20,7 @@ import {
   UNKNOWN,
   unionType,
 } from "./evaluation.js";
+import type { DeclaredTypes } from "./footer-types.js";
 import { FreeResults } from "./free-results.js";
 import { isNullishMember } from "./intersection-parts.js";
 import type { IntersectionFacts } from "./intersection-reads.js";
@@ -48,27 +49,27 @@ function isUndefinedKeyword(type: IrType | undefined): boolean {
 /** Without templated paths no raw key has known key types. */
 const NO_RAW_KEY_TYPES: RawKeyTypes = new Map();
 
-/** Evaluates footer types against the declarations of one document (see the module comment). */
+/** Evaluates footer types against the declared types of one document (see the module comment). */
 export class TypeEvaluator {
-  private readonly declared = new Map<string, IrType>();
+  private readonly declared: DeclaredTypes;
   private expansions = 0;
   readonly keyTypes: RawKeyTypes;
-  readonly memberIndex = new MemberIndex();
+  readonly memberIndex: MemberIndex;
   readonly intersections = new FreeResults<IntersectionFacts>(() => this.expansions);
   // `paths` is an intersection where templates overlap (ADR-047), which every `$ref` into it
   // expands and distributes again: kept, these read its parts once, not once per `$ref`.
   private readonly expandedIntersections = new FreeResults<Evaluation>(() => this.expansions);
   private readonly distributions = new FreeResults<readonly Evaluation[]>(() => this.expansions);
 
-  constructor(declarations: readonly IrDeclaration[], keyTypes = NO_RAW_KEY_TYPES) {
+  /** `memberIndex` is shared by evaluators that read the same types. */
+  constructor(
+    declared: DeclaredTypes,
+    keyTypes = NO_RAW_KEY_TYPES,
+    memberIndex = new MemberIndex(),
+  ) {
+    this.declared = declared;
     this.keyTypes = keyTypes;
-    for (const declaration of declarations) {
-      if (declaration.kind === "interface") {
-        this.declared.set(declaration.name, { kind: "object", members: declaration.members });
-      } else if (declaration.kind === "typeAlias") {
-        this.declared.set(declaration.name, declaration.type);
-      }
-    }
+    this.memberIndex = memberIndex;
   }
 
   /** Evaluate a type written in the footer; the expansion budget starts again. */

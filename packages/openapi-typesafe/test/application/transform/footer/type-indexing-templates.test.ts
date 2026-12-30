@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { declaredTypesOf } from "../../../../src/application/transform/footer/footer-types.js";
 import type { RawKeyTypes } from "../../../../src/application/transform/footer/signature-index.js";
 import { TypeEvaluator } from "../../../../src/application/transform/footer/type-evaluation.js";
 import {
@@ -69,7 +70,7 @@ const OVERLAPPING: IrDeclaration = {
   comments: [],
 };
 
-const evaluator = new TypeEvaluator([PATHS, OVERLAPPING], KEY_TYPES);
+const evaluator = new TypeEvaluator(declaredTypesOf([PATHS, OVERLAPPING]), KEY_TYPES);
 const pathsAt = (index: Parameters<typeof irIndexedAccess>[1]) =>
   evaluator.evaluate(irIndexedAccess(irReference("paths"), index));
 

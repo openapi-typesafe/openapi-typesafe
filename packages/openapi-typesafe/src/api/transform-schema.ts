@@ -21,12 +21,10 @@ import { RunFooter, type RunFooterNames } from "../application/transform/footer/
 import { enumGrouping } from "../application/transform/footer/enum-groups.js";
 import { EnumNameClaims } from "../application/transform/footer/enum-name-claims.js";
 import { EnumOwners } from "../application/transform/footer/enum-owners.js";
-import {
-  checkedEnumValues,
-  type TemplatedPathTypes,
-} from "../application/transform/footer/enum-values-check.js";
+import { checkedEnumValues } from "../application/transform/footer/enum-values-check.js";
 import { EnumValuesNames } from "../application/transform/footer/enum-values-names.js";
 import { OperationKeys } from "../application/transform/footer/operation-keys.js";
+import type { TemplatedPathTypes } from "../application/transform/footer/own-path.js";
 import {
   BEST_SCHEMA_NAMES,
   FIRST_DECLARING_SCHEMA_NAMES,

@@ -1,4 +1,5 @@
 import { withTemplatePathRefs } from "../application/transform/document/path-template-refs.js";
+import { declaredTypesOf } from "../application/transform/footer/footer-types.js";
 import { readsNever } from "../application/transform/footer/never-reads.js";
 import type { RawKeyTypes } from "../application/transform/footer/signature-index.js";
 import { TypeEvaluator } from "../application/transform/footer/type-evaluation.js";
@@ -89,7 +90,7 @@ function asWritten(type: IrType, templates: ReadonlyMap<string, string>): IrType
  * (`never`, read through a `Record<string, never>` or an owner that has no value).
  */
 function refsInPlace(pass: PointerPass, checks: RecordedPointers): PointersInPlace {
-  const evaluator = new TypeEvaluator(passDeclarations(pass.parts), pass.keyTypes);
+  const evaluator = new TypeEvaluator(declaredTypesOf(passDeclarations(pass.parts)), pass.keyTypes);
   return checks.checked((type): PointerRead => {
     const read = evaluator.evaluate(asWritten(type, pass.templates));
     if (read.kind !== "type") {

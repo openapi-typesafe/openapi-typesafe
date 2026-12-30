@@ -54,7 +54,7 @@ function statementOf(type: IrType, position: number): string {
     type,
     comments: [],
   } as const;
-  const isNever = readsNever(new TypeEvaluator([]), { kind: "type", type, deep: false });
+  const isNever = readsNever(new TypeEvaluator(new Map()), { kind: "type", type, deep: false });
   return `${printNodes([declaration])}export const c${position}: IsNever<T${position}> = ${isNever};`;
 }
 
@@ -73,6 +73,8 @@ describe("properties that make an intersection never", () => {
       holding(irKeyword("undefined"), false),
     ]);
 
-    expect(readsNever(new TypeEvaluator([]), { kind: "type", type, deep: false })).toBe(false);
+    expect(readsNever(new TypeEvaluator(new Map()), { kind: "type", type, deep: false })).toBe(
+      false,
+    );
   });
 });

@@ -265,7 +265,8 @@ kept it.
    excludes are read again in the path's own members of `paths` (`own-path.ts`). Only when those
    exclude them too is it `ENUM_VALUES_EXCLUDED`; else the array is typed by its values without a
    warning. Before, two overlapping paths with different enums for one query parameter gave a false
-   warning.
+   warning. One evaluator per path does it, and all of them share the other types and their
+   member indexes, so the check grows with the arrays (`test/growth/enum-values-paths.test.ts`).
 
 The evaluator also tells which `$ref` pointers read `never` (ADR-026, amendment of 2026-11-15). A
 `$ref` into such a path was typed in place before too, by the shape model, so its output stays; a
