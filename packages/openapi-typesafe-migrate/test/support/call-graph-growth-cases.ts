@@ -211,6 +211,13 @@ const callsThroughRunner = (size: number) =>
     "ci.sh": `run() { "$@"; }\n${numbered(size, () => "bash -c 'retry npm run gen -- -it'\nrun pnpm gen -it\n")}`,
   });
 
+/** `size` sets of a name and `size` calls that read it after a command that may set any name. */
+const heldBehindRunner = (size: number) =>
+  stepsOf({
+    "package.json": scriptManifest({ gen: "openapi-typescript a.yaml" }),
+    "ci.sh": `run() { "$@"; }\n${numbered(size, (index) => `F=x${index}.ts\nrun pnpm gen -o "$F"\n`)}`,
+  });
+
 export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many calls through names beside many functions": { base: 250, run: callsThroughNames },
   "many function bodies that call through names": { base: 250, run: bodiesThroughNames },
@@ -231,4 +238,5 @@ export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "calls that each name one package of a workspace": { base: 100, run: callsOfNamedPackages },
   "many commands among the words of others": { base: 100, run: callsThroughRunner },
   "many calls through names of the package manager": { base: 100, run: callsThroughManagerNames },
+  "many held values behind a command that runs its words": { base: 100, run: heldBehindRunner },
 };
