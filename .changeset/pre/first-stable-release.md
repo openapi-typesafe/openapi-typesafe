@@ -28,8 +28,11 @@ Changes that can need work when you move from openapi-typescript 7.13:
 - Command lines that were misread without a word now fail with exit code `2`: a second schema
   argument (often an unquoted `*.yaml`), a boolean flag with a value other than `true` or `false`
   (`--enum=1` turned it off), an empty `--output` or schema argument (an unset shell variable),
-  `--no-output`, and a removed flag written as `--immutableTypes` or `--redoc=…`. So does a Windows
-  path with a doubled slash: write `C:/specs/a.yaml`, not `C://specs/a.yaml`.
+  `--no-output`, and a removed flag written as `--immutableTypes` or `--redoc=…`.
+- A Windows path with a doubled slash (`C://specs/a.yaml`) is read as a URL and fails, with exit code
+  `3` for a schema and `2` for an output: write `C:/specs/a.yaml`.
+- An output that is a file the CLI reads, or that two APIs of `redocly.yaml` share, fails with exit
+  code `2` (see Minor Changes): give each output a file of its own.
 - Undocumented CLI flags such as `--silent` no longer reach the Node API.
 - In `redocly.yaml`, every `x-openapi-ts` setting of an API now applies (`enum: true`,
   `defaultNonNullable: false`); openapi-typescript read only `output` and ignored the rest without a
@@ -82,6 +85,8 @@ Changes that can need work when you move from openapi-typescript 7.13:
   `c~1d`): use the schema's own key, `components["schemas"]["a~b"]`.
 - A remote document whose URL has a `/` in its query (`pet.yaml?ref=feature/new`) is named after its
   file: `components["schemas"]["pet"]`, was `["new"]`.
+- A `required` that is not a list is ignored: the text `required: id` made `id` required, and every
+  property whose name is part of the text. Write `required: [id]`.
 - `inject` is printed as written, comments included.
 
 **Node API and `$ref`s**
@@ -96,5 +101,5 @@ Changes that can need work when you move from openapi-typescript 7.13:
   parent. Those of a remote document that redirects resolve from the URL it was redirected to, not
   from the one you asked for.
 - Headers from `resolve.http.headers` go over plain HTTP only to this machine (`localhost`,
-  `127.0.0.1`, `::1`) or to a pattern that starts with `http://`, and do not follow a redirect to
-  another origin.
+  `127.0.0.1`, `::1`) or to a pattern that starts with `http://`. Each redirect is matched again: a
+  URL that no pattern matches gets none of them.

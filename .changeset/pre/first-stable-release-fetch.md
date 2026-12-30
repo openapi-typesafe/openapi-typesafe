@@ -29,8 +29,8 @@ Changes that can need work when you move from openapi-fetch 0.17:
   (`a=1&b=null&c=undefined` is now `a=1`), and is sent as a form also when the `Content-Type` has
   parameters such as `; charset=utf-8`; it was sent as JSON then. If your server reads the text
   `null`, pass it as a string.
-- A nested object or array in a form or multipart body, also as an array item, throws; write a
-  `bodySerializer` for it.
+- An object in a field of a form or multipart body, or an object or array inside an array field,
+  throws; write a `bodySerializer` for it.
 
 **Parameters and headers**
 
@@ -49,13 +49,14 @@ Changes that can need work when you move from openapi-fetch 0.17:
   `querySerializer` or `pathSerializer`, or format the header yourself.
 - `array` and `object` options of `querySerializer` that name only `style` or only `explode`, which
   the types of openapi-fetch did not allow but JavaScript could pass: `style: "pipeDelimited"` or
-  `"spaceDelimited"` alone sends `id=3|4|5` (the style was ignored), and a request's field left out
+  `"spaceDelimited"` alone sends `id=3|4|5` or `id=3%204%205` (the style was ignored), and a request's field left out
   takes the client's value, not the default. Give both fields to choose the format yourself.
 - A request header given as an array replaces the client's header of that name, as a string does;
   it was added to it. To send both values, list both in the request.
 - Query parameter names and object keys are percent-encoded like values (`[ ] $ : @ ,` stay in
   names, not in object keys).
-- A path parameter that makes a `.` or `..` segment, or a path that starts with `//`, rejects
+- A path parameter that makes a `.` or `..` segment, or a request URL that starts with `//` (an
+  empty first path parameter without a `baseUrl` that names a host), rejects
   before `fetch` is called (upstream [#2483](https://github.com/openapi-ts/openapi-typescript/issues/2483)),
   with an error that names the path template, not the URL or the values.
 - A path that already has a query string gets `&` before `params.query`, not a second `?`.
@@ -87,7 +88,7 @@ Changes that can need work when you move from openapi-fetch 0.17:
 - `Client<paths>` has a `QUERY()` method: an object written by hand with that type, such as a
   fake client in tests, needs a `QUERY` member (TS2741).
 - `ReturnType`, `Parameters` and `vi.spyOn` of a client method (`typeof client.GET`) give the
-  types of a call, where openapi-fetch gave `any` for the generated `interface paths`: a test
+  types of a call, where openapi-fetch gave `any` or `never` for the generated `interface paths`: a test
   double's result needs a `response`, and its `error` must fit the operations' error type.
 - A tuple in the schema (`[number, number]`) is a tuple in the types of `body` and `data`; it became
   an array there, so a body with a plain `number[]` no longer compiles.

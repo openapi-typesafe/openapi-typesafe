@@ -20,8 +20,9 @@ types.
   7.13.0 release and the four changes that were merged upstream after it: two of the generator
   ([settings of an API in `redocly.yaml`](./migration-guide.md#settings-of-an-api-in-redocly-yaml)
   and [enums with `additionalProperties`](./migration-guide.md#enums-with-additionalproperties)),
-  one of openapi-fetch and one of openapi-react-query. A separate run of 4,600 cases found it gives the same bytes as the published
-  `openapi-typescript@7.13.0` on every document both can load, and every nightly run compares the
+  one of openapi-fetch and one of openapi-react-query. The corpus runs without a `redocly.yaml` and
+  has no such enum, so neither shows in the numbers: a separate run of 4,600 cases found the same
+  bytes as the published `openapi-typescript@7.13.0` on every document both can load, and every nightly run compares the
   two again (without the fixes of openapi-typesafe, which neither has).
 - **Candidate:** the current openapi-typesafe generator.
 - **Corpus:** 1,820 OpenAPI 3.x documents: the [APIs.guru](https://apis.guru) directory plus 20
