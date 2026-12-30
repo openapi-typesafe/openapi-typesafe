@@ -18,7 +18,7 @@ import {
   UNCHANGED_POWERSHELL,
 } from "../support/powershell-command-cases.js";
 import { pwshFor } from "../support/powershell-oracle.js";
-import { migratedProgram, startedRuns } from "../support/program-oracle.js";
+import { CAN_START_STUBS, migratedProgram, startedRuns } from "../support/program-oracle.js";
 import {
   KEPT_LOOKUPS_PYTHON,
   KEPT_PYTHON,
@@ -40,7 +40,7 @@ const BATCH_FILE = "gen.bat";
 const NIX_FILE = "gen.nix";
 
 describe("migrateProject and a generator that JavaScript starts", () => {
-  it.each(RENAMED_JAVASCRIPT)(
+  it.skipIf(!CAN_START_STUBS).each(RENAMED_JAVASCRIPT)(
     "node gives the same words with the new names: %s",
     async (_, text) => {
       const migrated = await migratedProgram(NODE_FILE, text);
@@ -64,15 +64,18 @@ describe("migrateProject and a generator that JavaScript starts", () => {
     expect(migrated.steps).toEqual([expect.objectContaining({ kind: "old-name-left" })]);
   });
 
-  it.each(LOOKUP_JAVASCRIPT)("a lookup is renamed with its run: %s", async (_, text) => {
-    const { text: migrated, steps } = await migratedProgram(NODE_FILE, text);
+  it.skipIf(!CAN_START_STUBS).each(LOOKUP_JAVASCRIPT)(
+    "a lookup is renamed with its run: %s",
+    async (_, text) => {
+      const { text: migrated, steps } = await migratedProgram(NODE_FILE, text);
 
-    const before = startedRuns(process.execPath, NODE_FILE, text, ["openapi-typescript"]);
-    const after = startedRuns(process.execPath, NODE_FILE, migrated, ["openapi-typesafe"]);
-    expect(before.join()).toContain("openapi-typescript]");
-    expect(after).toEqual(before.map(withNewNames));
-    expect(steps).toEqual([]);
-  });
+      const before = startedRuns(process.execPath, NODE_FILE, text, ["openapi-typescript"]);
+      const after = startedRuns(process.execPath, NODE_FILE, migrated, ["openapi-typesafe"]);
+      expect(before.join()).toContain("openapi-typescript]");
+      expect(after).toEqual(before.map(withNewNames));
+      expect(steps).toEqual([]);
+    },
+  );
 
   it.each(KEPT_LOOKUPS_JAVASCRIPT)("a lookup stays with a step: %s", async (_, text) => {
     const migrated = await migratedProgram(NODE_FILE, text);
@@ -143,18 +146,21 @@ describe("migrateProject and a generator that JavaScript starts", () => {
 });
 
 describe("migrateProject and a generator that Python starts", () => {
-  it.each(RENAMED_PYTHON)("python gives the same words with the new names: %s", async (_, text) => {
-    const migrated = await migratedProgram(PYTHON_FILE, text);
+  it.skipIf(!CAN_START_STUBS).each(RENAMED_PYTHON)(
+    "python gives the same words with the new names: %s",
+    async (_, text) => {
+      const migrated = await migratedProgram(PYTHON_FILE, text);
 
-    const before = startedRuns(PYTHON, PYTHON_FILE, text);
-    const after = startedRuns(PYTHON, PYTHON_FILE, migrated.text);
-    expect(before.join()).toContain("openapi-typescript]");
-    expect(after).toEqual(before.map(withNewNames));
-    expect(migrated.steps).toEqual([]);
-    expect((await migratedProgram(PYTHON_FILE, migrated.text)).text).toBe(migrated.text);
-  });
+      const before = startedRuns(PYTHON, PYTHON_FILE, text);
+      const after = startedRuns(PYTHON, PYTHON_FILE, migrated.text);
+      expect(before.join()).toContain("openapi-typescript]");
+      expect(after).toEqual(before.map(withNewNames));
+      expect(migrated.steps).toEqual([]);
+      expect((await migratedProgram(PYTHON_FILE, migrated.text)).text).toBe(migrated.text);
+    },
+  );
 
-  it.each(LOOKUP_PYTHON)(
+  it.skipIf(!CAN_START_STUBS).each(LOOKUP_PYTHON)(
     "python finds the installed generator before and after: %s",
     async (_, text) => {
       const migrated = await migratedProgram(PYTHON_FILE, text);
@@ -191,7 +197,7 @@ describe("migrateProject and a generator that Python starts", () => {
 });
 
 describe("migrateProject and a generator that PowerShell starts", () => {
-  it.for(RENAMED_POWERSHELL)(
+  it.skipIf(!CAN_START_STUBS).for(RENAMED_POWERSHELL)(
     "pwsh gives the same words with the new names: %s",
     async ([, text], context) => {
       const pwsh = pwshFor(context);
@@ -206,7 +212,7 @@ describe("migrateProject and a generator that PowerShell starts", () => {
     },
   );
 
-  it.for(LOOKUP_POWERSHELL)(
+  it.skipIf(!CAN_START_STUBS).for(LOOKUP_POWERSHELL)(
     "pwsh finds the installed generator before and after: %s",
     async ([, text], context) => {
       const pwsh = pwshFor(context);
@@ -262,7 +268,7 @@ const HOSTS = {
 } as const;
 
 describe("migrateProject and a lookup whose result a program tests and runs", () => {
-  it.for(RUN_LOOKUPS)(
+  it.skipIf(!CAN_START_STUBS).for(RUN_LOOKUPS)(
     "the lookup stays with a step: %s of %s",
     async ([, language, text], context) => {
       const [interpreterFor, path] = HOSTS[language];

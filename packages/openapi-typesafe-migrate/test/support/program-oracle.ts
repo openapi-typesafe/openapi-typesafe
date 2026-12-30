@@ -16,6 +16,9 @@ import { folderWith } from "./gnu-make.js";
  * they get to a log. Nothing is installed and nothing of the network is used.
  */
 
+/** The stubs are shell scripts, which Windows does not start, so tests with real runs skip there. */
+export const CAN_START_STUBS = process.platform !== "win32";
+
 const RUN_TIMEOUT_MS = 60_000;
 const EXECUTABLE_MODE = 0o755;
 const LOG = "runs.log";

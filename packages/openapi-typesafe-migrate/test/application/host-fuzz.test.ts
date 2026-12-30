@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Skipper } from "../support/bash-oracle.js";
 import { type HostLanguage, type HostProgram, hostProgram } from "../support/host-programs.js";
 import { pwshFor } from "../support/powershell-oracle.js";
-import { migratedProgram, startedRuns } from "../support/program-oracle.js";
+import { CAN_START_STUBS, migratedProgram, startedRuns } from "../support/program-oracle.js";
 import { withNewNames } from "../support/runner-oracle.js";
 import { picker } from "../support/shell-grammar.js";
 
@@ -59,7 +59,7 @@ async function checked(program: HostProgram, interpreter: string) {
 }
 
 describe("the generators that a program starts, against its interpreter", () => {
-  it.for(CASES)(
+  it.skipIf(!CAN_START_STUBS).for(CASES)(
     "migrateProject of random $language programs of seed $seed leaves no silent block",
     { timeout: FUZZ_TIMEOUT_MS },
     async ({ language, interpreterFor, seed }, context) => {
