@@ -83,6 +83,37 @@ describe("NodeProjectFiles", () => {
     return { files: createNodeProjectFiles(root, { git, logger, replacer }), git, logger };
   }
 
+  /** The files of `packages/a` in a repository whose root is `workTree`. */
+  async function filesOfPackage(workTree: string | undefined) {
+    await put("package.json", "root");
+    await put("packages/package.json", "middle");
+    await put("packages/a/package.json", "own");
+    const git = new FixedGitFileList(NOT_A_REPOSITORY, new Map(), workTree);
+    const options = { git, logger: new RecordingLogger(), replacer: newReplacer() };
+    return createNodeProjectFiles(join(root, "packages/a"), options);
+  }
+
+  it("readAbove reads the named files above the project up to the root of the repository", async () => {
+    const files = await filesOfPackage(root);
+
+    expect(await files.readAbove(["package.json", "deno.json"])).toEqual([
+      { path: "../package.json", text: "middle" },
+      { path: "../../package.json", text: "root" },
+    ]);
+  });
+
+  it("readAbove reads nothing above the repository, or without one", async () => {
+    const inNested = await filesOfPackage(join(root, "packages"));
+    const inOwn = await filesOfPackage(join(root, "packages/a"));
+    const inNone = await filesOfPackage(undefined);
+
+    expect(await inNested.readAbove(["package.json"])).toEqual([
+      { path: "../package.json", text: "middle" },
+    ]);
+    expect(await inOwn.readAbove(["package.json"])).toEqual([]);
+    expect(await inNone.readAbove(["package.json"])).toEqual([]);
+  });
+
   it("listFiles lists what git lists, without skipped folders, links and deleted files", async () => {
     await put("package.json", "{}");
     await put("src/api.ts", "");

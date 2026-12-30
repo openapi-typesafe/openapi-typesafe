@@ -27,6 +27,8 @@ export type GitListing =
  */
 export interface GitFileList {
   list(directory: string): Promise<GitListing>;
+  /** The root folder of the repository that `directory` is in, or undefined for none. */
+  workTree(directory: string): Promise<string | undefined>;
 }
 
 /**
@@ -110,19 +112,33 @@ class HardenedGitFileList implements GitFileList {
   }
 
   async list(directory: string): Promise<GitListing> {
-    this.#executable ??= findGitExecutable(this.#host);
-    const executable = await this.#executable;
+    const executable = await this.#git();
     if (executable === undefined) {
       return { kind: "unavailable", reason: NO_GIT_REASON };
     }
+    const { environment } = this.#host;
+    const workTree = await this.#workTreeOf(directory, executable);
+    return listWith({ executable, directory, environment, workTree }, this.#process);
+  }
+
+  async workTree(directory: string): Promise<string | undefined> {
+    const executable = await this.#git();
+    return executable === undefined ? undefined : this.#workTreeOf(directory, executable);
+  }
+
+  #git(): Promise<string | undefined> {
+    this.#executable ??= findGitExecutable(this.#host);
+    return this.#executable;
+  }
+
+  #workTreeOf(directory: string, executable: string): Promise<string | undefined> {
     const { environment } = this.#host;
     const isRepository: RepositoryCheck = async (folder, ceiling) => {
       const command = { executable, directory: folder, environment, workTree: undefined, ceiling };
       const run = await this.#process(hardenedInvocation(command, REPOSITORY_CHECK_ARGUMENTS));
       return run.kind === "exited" && run.exitCode === 0;
     };
-    const workTree = await findWorkTree(directory, this.#host, isRepository);
-    return listWith({ executable, directory, environment, workTree }, this.#process);
+    return findWorkTree(directory, this.#host, isRepository);
   }
 }
 

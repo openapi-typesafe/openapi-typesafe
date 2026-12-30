@@ -52,6 +52,12 @@ export type FileWrite =
 /** What the path given as the project folder is. */
 export type ProjectRootState = "directory" | "missing" | "not-a-directory";
 
+/** A file in a folder above the project, by its path from the project root (`../package.json`). */
+export interface OuterFile {
+  readonly path: string;
+  readonly text: string;
+}
+
 /** The project's files, by paths relative to the project root, with `/` separators. */
 export interface ProjectFiles {
   /** Every file of the project, without installed packages, git metadata and build output. */
@@ -68,6 +74,12 @@ export interface ProjectFiles {
    * entries for a missing folder, `UNREADABLE_FOLDER` for one outside the project or not readable.
    */
   listFolder(path: string): Promise<FolderListing>;
+  /**
+   * The files of these names in the folders above the project, up to the root of its git
+   * repository, the nearest folder first; none for a project in no repository. They are read
+   * only: the migration changes nothing outside the project folder.
+   */
+  readAbove(names: readonly string[]): Promise<readonly OuterFile[]>;
   /** Fails for a path that resolves outside the project folder. */
   write(path: string, text: string): Promise<FileWrite>;
 }

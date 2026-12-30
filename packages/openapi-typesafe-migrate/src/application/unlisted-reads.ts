@@ -17,6 +17,7 @@ export class UnlistedReads implements ProjectFiles {
   listFiles: ProjectFiles["listFiles"] = () => this.files.listFiles();
   read: ProjectFiles["read"] = (path) => this.files.read(path);
   listFolder: ProjectFiles["listFolder"] = (path) => this.files.listFolder(path);
+  readAbove: ProjectFiles["readAbove"] = (names) => this.files.readAbove(names);
   write: ProjectFiles["write"] = (path, text) => this.files.write(path, text);
 
   async readUnlisted(path: string): Promise<UnlistedRead> {

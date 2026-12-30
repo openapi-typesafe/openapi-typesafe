@@ -3,6 +3,7 @@ import type {
   FileProblem,
   FileRead,
   FileWrite,
+  OuterFile,
   ProjectFileList,
   ProjectFiles,
   SkippedFile,
@@ -21,6 +22,9 @@ export interface FileProblems {
   readonly special?: readonly string[];
   readonly tooLarge?: readonly string[];
 }
+
+/** The folder part of a path that leads above the project: `../../` of `../../package.json`. */
+const ABOVE_RE = /^(?:\.\.\/)+/;
 
 /** The size limit the fake gives for a `tooLarge` file, as the Node adapter's. */
 export const FAKE_UNLISTED_LIMIT_BYTES = 1_048_576;
@@ -42,7 +46,8 @@ function recordProject(
 
 /**
  * A project tree in memory; `written` records every write in order. `unlisted` files are on
- * disk but not in the listing, as a file that `.gitignore` names.
+ * disk but not in the listing, as a file that `.gitignore` names, or above the project
+ * (`../package.json`).
  */
 export class InMemoryProjectFiles implements ProjectFiles {
   readonly files: Map<string, string>;
@@ -97,6 +102,16 @@ export class InMemoryProjectFiles implements ProjectFiles {
     const paths = [...this.files.keys(), ...this.#unlisted.keys()];
     const entries = folderEntriesOf(paths, this.#problems.special)(path);
     return Promise.resolve(entries ?? { files: [], folders: [], others: [] });
+  }
+
+  readAbove(names: readonly string[]): Promise<readonly OuterFile[]> {
+    const above = [...this.#unlisted].map(([path, text]) => ({ path, text }));
+    const depth = (path: string): number => ABOVE_RE.exec(path)?.[0].length ?? 0;
+    return Promise.resolve(
+      above
+        .filter(({ path }) => depth(path) > 0 && names.includes(path.slice(depth(path))))
+        .sort((one, other) => depth(one.path) - depth(other.path)),
+    );
   }
 
   write(path: string, text: string): Promise<FileWrite> {

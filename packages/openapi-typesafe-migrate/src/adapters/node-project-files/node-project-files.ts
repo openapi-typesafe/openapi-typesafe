@@ -6,6 +6,7 @@ import type {
   FileRead,
   FileWrite,
   Logger,
+  OuterFile,
   ProjectFileList,
   ProjectFiles,
   ProjectRootState,
@@ -16,6 +17,7 @@ import type { FolderListing } from "../../domain/make-wildcards.js";
 import type { GitFileList } from "../git-file-list/git-file-list.js";
 import type { FileReplacer } from "./file-replacement.js";
 import { decodeUtf8, errorCode } from "./file-text.js";
+import { readFilesAbove } from "./outer-files.js";
 import { entryAt, type ListedEntry, pathOfFailure, realPathInRoot } from "./paths-in-root.js";
 import { listFolderEntries, readUnlistedFile } from "./unlisted-files.js";
 
@@ -182,6 +184,10 @@ class NodeProjectFiles implements ProjectFiles {
 
   listFolder(path: string): Promise<FolderListing> {
     return listFolderEntries(this.#root, path);
+  }
+
+  async readAbove(names: readonly string[]): Promise<readonly OuterFile[]> {
+    return readFilesAbove(this.#root, await this.#options.git.workTree(this.#root), names);
   }
 
   async write(path: string, text: string): Promise<FileWrite> {

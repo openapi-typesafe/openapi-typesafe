@@ -3,6 +3,7 @@ import type { MigrationContext } from "./config-steps.js";
 import { fileMigrationFor, shellTextKindOf } from "./file-migrations.js";
 import type { AccountedFile } from "./mention-accounting.js";
 import { isNonRunFile } from "./non-run-files.js";
+import { withOuterDeclarations } from "./outer-declarations.js";
 import type {
   CallbackRewriter,
   DocumentReaders,
@@ -271,7 +272,8 @@ async function planProject(
       planned.push(withAccountedText(plan.file));
     }
   }
-  const files = accountedFiles(planned, dependencies, target, skipped);
+  const stepped = await withOuterDeclarations(planned, target.manifests, dependencies);
+  const files = accountedFiles(stepped, dependencies, target, skipped);
   return { files, skipped: [...skipped].sort((left, right) => compare(left.path, right.path)) };
 }
 

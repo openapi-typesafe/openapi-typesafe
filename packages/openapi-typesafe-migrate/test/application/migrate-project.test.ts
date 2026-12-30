@@ -208,6 +208,7 @@ describe("migrateProject", () => {
       },
       readUnlisted: (path: string) => files.readUnlisted(path),
       listFolder: (path: string) => files.listFolder(path),
+      readAbove: (names: readonly string[]) => files.readAbove(names),
       write: (path: string, text: string) => {
         reads.push(`write ${path}`);
         return files.write(path, text);

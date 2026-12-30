@@ -5,6 +5,7 @@ import type { GuardedRunStep } from "./guarded-run-step.js";
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { OlderPackagesStep } from "./older-packages.js";
+import type { OuterDeclarationStep } from "./outer-declaration-step.js";
 import type { RemovedOptionStep } from "./removed-option-step.js";
 import type { ProvenRename } from "./rename-proof.js";
 import type { SourcePathStep } from "./source-path-steps.js";
@@ -116,6 +117,7 @@ export type ManualStep =
   | { readonly kind: "peer-dependency-renamed"; readonly name: string }
   | { readonly kind: "spec-kept"; readonly name: string; readonly spec: string }
   | OlderPackagesStep
+  | OuterDeclarationStep
   /** A dependency under an original name whose spec points at a local package. */
   | {
       readonly kind: "local-package";

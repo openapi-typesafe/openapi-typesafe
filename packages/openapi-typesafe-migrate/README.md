@@ -313,6 +313,10 @@ The report lists each of these with the file and line:
 - a `catalog:` dependency whose catalog entry is outside the folder it migrates (`--root` of one
   package of a workspace), or missing from the workspace: it keeps its old name, because the
   entry is not edited;
+- an old package that the migrated files use and only a `package.json` or Deno config above the folder
+  declares (`--root` of one package of a workspace): the tool reads such files up to the root of the
+  git repository and changes none of them, so nothing would install the new package. Run it on that
+  folder too, or on the workspace root alone;
 - a patch file of an old package (`patches/openapi-fetch+0.13.0.patch`): the new package has other
   code, so check whether the fix is still needed;
 - a word in a command that names an old package where the tool cannot tell what runs it (an

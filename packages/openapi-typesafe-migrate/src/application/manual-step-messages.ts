@@ -2,6 +2,7 @@ import { assertNever } from "../domain/assert-never.js";
 import type { CatalogStep } from "../domain/catalog-step.js";
 import type { ConfigNameStep } from "../domain/config-name-step.js";
 import type { ManualStep } from "../domain/migration-findings.js";
+import type { OuterDeclarationStep } from "../domain/outer-declaration-step.js";
 import { PACKAGE_RENAMES } from "../domain/package-names.js";
 import { lineList } from "./also-lines.js";
 import { commandStepMessage, isCommandStep } from "./command-step-messages.js";
@@ -28,6 +29,10 @@ const SETTING_NOTE = "remove the setting if it no longer applies, or make it nam
 const CONFIG_NAME_NOTE =
   "in the config of a tool; a rule or an entry for an old name stops working without a word, so " +
   "where it means the package, make it name";
+const OUTER_MANIFEST_NOTE =
+  "which this project uses under the new name now; the tool changes no file above the project " +
+  "folder, so run it on the folder of that file too, which also finds scripts there that pass " +
+  "old flags to this project";
 const LOCAL_PACKAGE_NOTE =
   "points at a local package, not the npm package, so it and the imports of it were kept: if " +
   "that package is a copy of the original, move it to";
@@ -44,6 +49,9 @@ function configNameMessage({ location, names, alsoLines }: ConfigNameStep): stri
   const successors = names.map(renamed).join(", ");
   return `${location}${others}: names ${names.join(", ")} ${CONFIG_NAME_NOTE} ${successors}`;
 }
+
+const outerManifestMessage = ({ manifest, names }: OuterDeclarationStep): string =>
+  `${manifest} declares ${names.join(", ")}, ${OUTER_MANIFEST_NOTE}`;
 
 const localPackageMessage = (step: Extract<ManualStep, { kind: "local-package" }>): string =>
   `${step.field}: ${step.name} "${step.spec}" ${LOCAL_PACKAGE_NOTE} ${renamed(step.name)}`;
@@ -133,6 +141,7 @@ type PackageStep = Extract<
       | "peer-dependency-renamed"
       | "spec-kept"
       | "older-packages"
+      | "outer-manifest-declares"
       | "local-package"
       | "override-names-package"
       | "setting-names-package"
@@ -148,6 +157,7 @@ const PACKAGE_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "peer-dependency-renamed",
   "spec-kept",
   "older-packages",
+  "outer-manifest-declares",
   "local-package",
   "override-names-package",
   "setting-names-package",
@@ -168,6 +178,8 @@ function packageStepMessage(step: PackageStep): string {
       return `${step.name} kept the spec "${step.spec}": point it at an openapi-typesafe version`;
     case "older-packages":
       return olderPackagesMessage(step);
+    case "outer-manifest-declares":
+      return outerManifestMessage(step);
     case "local-package":
       return localPackageMessage(step);
     case "override-names-package":

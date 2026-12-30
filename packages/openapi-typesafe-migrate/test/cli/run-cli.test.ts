@@ -165,6 +165,7 @@ describe("runCli", () => {
       read: () => Promise.reject(new Error("unused")),
       readUnlisted: () => Promise.reject(new Error("unused")),
       listFolder: () => Promise.reject(new Error("unused")),
+      readAbove: () => Promise.reject(new Error("unused")),
       write: () => Promise.reject(new Error("unused")),
     }));
 
