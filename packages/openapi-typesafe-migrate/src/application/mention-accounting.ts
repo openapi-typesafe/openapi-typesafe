@@ -29,7 +29,7 @@ import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files
 import { namesOldName, OLD_NAME_RE, oldNameWord, withoutUrls } from "./old-name-words.js";
 import type { DocumentReaders } from "./ports.js";
 import {
-  noShellMentions,
+  nixShellOutcomes,
   SHELL_VIEWS,
   type ShellMentions,
   type ShellView,
@@ -178,7 +178,10 @@ function mentionOutcomes(
   const isNonRun =
     !file.isRun && (isNonRunFile(file.path, file.text) || isApiDescriptionFile(file, readers));
   const view = file.shellKind === undefined ? undefined : SHELL_VIEWS[file.shellKind](file.text);
-  const found = view === undefined ? noShellMentions() : shellOutcomes(view, lineAt);
+  const found =
+    view === undefined
+      ? nixShellOutcomes(file.path, file.text, lineAt)
+      : shellOutcomes(view, lineAt);
   const { outcomes } = found;
   const isData = isStructuredFile(file.path) && !file.isRun && view === undefined;
   const printed = isData ? printedValueLines(file, readers, lineAt, isOpen) : new Set<number>();

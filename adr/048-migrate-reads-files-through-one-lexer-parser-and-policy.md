@@ -2583,7 +2583,9 @@ steps where rc.16 gave 364. Each rule below is fixed by a fixture of its own
   stays read. A Nix attribute that defines a package of the name
   (`openapi-typescript = final.callPackage ./packages/openapi-typescript { };`) is a definition
   key; a relative path there names the project's folder (nix-bindings.ts). A value that names
-  the generator in any other way keeps the line read.
+  the generator in any other way keeps the line read. *Amended 2026-12-30:* the shell texts that
+  nix-commands.ts finds in a Nix file are accounted word by word, as those of a script
+  (`nixShellOutcomes`); the line rules read only the rest of the file.
 
 #### Control flow
 
@@ -3586,6 +3588,19 @@ TypeScript, Jest and Dependabot configs) are left to their readers.
 *Known limits.* A config with none of the three marks (`renovate.json` without a schema, a tool run
 by `npx` alone) stays silent, as before. A config written in JavaScript is a source file: a string that
 equals the name has a step there already.
+
+#### Manifests above the project (amendment, 2026-12-30)
+
+*What broke.* With `--root` of one package of a workspace, the scripts and imports of the package
+got the new names while the manifest of the workspace root kept `openapi-typescript`. Nothing
+installed the new package, and the report was silent.
+
+*Decision.* When the changed files use an original package that no manifest of the project
+declares, the port `readAbove` gives the manifests and Deno configs in the folders above the
+project, up to the root of its git repository. The project gets one `outer-manifest-declares` step
+for each that declares the package (outer-declarations.ts). They are read like files outside the
+listing, and never written: a run changes only the folder it was given. Without a git repository
+nothing above is read, since no boundary says where the project ends.
 
 ### Build or reuse
 

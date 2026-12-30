@@ -5,7 +5,9 @@ import {
   makefileRecipeTexts,
   makefileShellTexts,
 } from "../domain/file-command-texts.js";
+import { commandCharacters, commandSpan } from "../domain/host-words.js";
 import { withoutPrintedText } from "../domain/make-unread-calls.js";
+import { nixCommands } from "../domain/nix-commands.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
 import { isInSpans, printedHeredocSpans } from "../domain/shell-invocations/printed-heredocs.js";
 import { textArgumentSpans } from "../domain/shell-invocations/text-arguments.js";
@@ -16,6 +18,7 @@ import { hasCommandPlace } from "./command-places.js";
 import type { LineAt } from "./data-value-mentions.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { type LineOutcomes, putOutcome, safe, UNACCOUNTED } from "./mention-outcomes.js";
+import { isNixFile } from "./nix-bindings.js";
 import { namesOldName, OLD_NAME_RE, withoutUrls } from "./old-name-words.js";
 
 /**
@@ -43,6 +46,12 @@ export const SHELL_VIEWS: Readonly<Record<ShellTextKind, (text: string) => Shell
   dockerfile: (text) => ({ text, texts: dockerfileCommandTexts(text) }),
 };
 
+/** A shell text, and the 1-based line of the file that each of its offsets is on. */
+interface ReadShellText {
+  readonly text: string;
+  readonly lineIn: LineAt;
+}
+
 /** The outcomes of a file's shell texts, and the first and last lines of each mention's word. */
 export interface ShellMentions {
   readonly outcomes: LineOutcomes;
@@ -56,12 +65,10 @@ export const noShellMentions = (): ShellMentions => ({ outcomes: new Map(), word
  * names the old generator is a command place unless a command only prints or searches it
  * (`echo`, `grep`); a here-document line counts only at a command-like place.
  */
-function shellTextOutcomes(shellText: CommandText, lineAt: LineAt, found: ShellMentions): void {
-  const { text } = shellText;
+function shellTextOutcomes({ text, lineIn }: ReadShellText, found: ShellMentions): void {
   if (!text.includes(GENERATOR_COMMAND)) {
     return;
   }
-  const lineIn = textLines(shellText, lineAt);
   const printed = new Set(textArgumentSpans(text).map(({ start }) => start));
   let printedBodies: readonly Span[] | undefined;
   for (const { kind, span } of lexShell({ text }).tokens) {
@@ -125,8 +132,8 @@ function heredocOutcomes(bodies: HeredocBodies, lineAt: LineAt, outcomes: LineOu
  */
 export function shellOutcomes(view: ShellView, lineAt: LineAt): ShellMentions {
   const found = noShellMentions();
-  for (const text of view.texts) {
-    shellTextOutcomes(text, lineAt, found);
+  for (const shellText of view.texts) {
+    shellTextOutcomes({ text: shellText.text, lineIn: textLines(shellText, lineAt) }, found);
   }
   const lines = view.text.split(NEWLINE);
   for (const shellText of view.texts) {
@@ -136,6 +143,24 @@ export function shellOutcomes(view: ShellView, lineAt: LineAt): ShellMentions {
         putOutcome(found.outcomes, line, safe("comment"));
       }
     }
+  }
+  return found;
+}
+
+/**
+ * The outcomes of the words of the shell texts that a Nix file gives nix to run: a name in a word
+ * list of a loop is a mention there as in a script. A line whose only mention is in Nix code (an
+ * interpolation, a binding) gets none here, and the line rules of the accounting read it.
+ */
+export function nixShellOutcomes(path: string, text: string, lineAt: LineAt): ShellMentions {
+  const found = noShellMentions();
+  if (!isNixFile(path)) {
+    return found;
+  }
+  for (const command of nixCommands(text)) {
+    const { text: shell, offsets } = commandCharacters(command);
+    const end = commandSpan(command).end;
+    shellTextOutcomes({ text: shell, lineIn: (at) => lineAt(offsets[at] ?? end) }, found);
   }
   return found;
 }

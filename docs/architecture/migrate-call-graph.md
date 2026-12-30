@@ -1272,7 +1272,8 @@ edited; the call graph reads run and sure texts alike. Sure is:
 - *TOML*: the key `run` of a task, and each entry of a table `[tasks]` or `[….tasks]`.
 - *PowerShell, batch*: a statement whose first word is written and is a runner or a path to the
   generator. `Write-Warning "Install with: pnpm add …"` and `throw "…"` are none.
-- *nix*: a `''` string set to a key that nix or devenv runs (`buildPhase`, `preBuild`, `exec`, …).
+- *nix*: a `''` string set to a key that nix or devenv runs (`buildPhase`, `preBuild`, `exec`, …),
+  or given to `writeShellScript` or `writeShellScriptBin` after its name.
 
 A sure text that the policy keeps gets the policy's step, which gives the reason, in place of the
 step of `commandStringSteps`. Every other string keeps the step it has today.
@@ -1372,7 +1373,8 @@ Each reader gives its commands as `HostCommand` (`domain/host-words.ts`), and
   (`Write-Host`) is none. A command in a block or a bracket is read too. The word rules were checked
   with a real `pwsh`, which also runs the tests.
 - **Batch**: `&`, `&&`, `||` and `|` part the commands of a line. A line with a bracket outside quotes is
-  not read. **Nix**: `preX`, `postX`, `xPhase`, `exec`, `command`, `script` and `shellHook`. No real
+  not read. **Nix**: `preX`, `postX`, `xPhase`, `exec`, `command`, `script` and `shellHook`, and
+  the script given to `writeShellScript(Bin)`. No real
   `cmd.exe` or `nix` was at hand, so their tests compare texts only.
 - **Lookups.** `which`, `command -v`, `where`, `Get-Command`, `gcm` and `shutil.which` are one kind, however
   they are started. A lookup is renamed only with a run in the same file, and only where it is proven that
