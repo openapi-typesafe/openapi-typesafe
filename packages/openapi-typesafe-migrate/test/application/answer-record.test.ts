@@ -111,6 +111,15 @@ describe("migrateProject and two calls on one line", () => {
     expect(allSteps).not.toEqual([]);
   });
 
+  it("migrateProject takes no key of a manifest on one line for a call", async () => {
+    const scripts = { gen: "openapi-typescript a.yaml", say: "echo gen -it" };
+
+    const { files, allSteps } = await migratedMakefile({ [ROOT]: JSON.stringify({ scripts }) }, {});
+
+    expect(files[ROOT]).toContain(NEW_NAME);
+    expect(allSteps).toEqual([]);
+  });
+
   it("migrateProject finds the place of a command after escapes", async () => {
     const scripts = { gen: "openapi-typescript a.yaml", say: 'echo "a" "b" "c" "d" "e" gen -it' };
     const text = JSON.stringify({ scripts }, null, 2);
@@ -120,4 +129,24 @@ describe("migrateProject and two calls on one line", () => {
     expect(files[ROOT]).toContain(NEW_NAME);
     expect(allSteps).toEqual([]);
   });
+});
+
+describe("migrateProject and a flag that the callee drops", () => {
+  for (const [name, text] of [
+    ["one word", 'f() { npx openapi-typescript "$1"; }\nf a.yaml -it\n'],
+    [
+      "five words",
+      'f() { npx openapi-typescript "$1" "$2" "$3" "$4" "$5"; }\nf a.yaml -o b.ts --enum x -it\n',
+    ],
+    ["words after a shift", 'f() { shift 2; npx openapi-typescript "$@"; }\nf -it x a.yaml -it\n'],
+  ] as const) {
+    it(`migrateProject renames and gives no step: ${name}`, async () => {
+      const files = { [ROOT]: manifest(), "gen.sh": text };
+
+      const result = await migratedMakefile(files, {});
+
+      expect(result.files["gen.sh"]).toContain("npx openapi-typesafe");
+      expect(result.allSteps).toEqual([]);
+    });
+  }
 });

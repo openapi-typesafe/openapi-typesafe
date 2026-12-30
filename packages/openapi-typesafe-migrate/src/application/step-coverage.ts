@@ -1,6 +1,6 @@
 import type { TreeEntry, TreeNode } from "../domain/config-tree.js";
 import type { ManualStep } from "../domain/migration-findings.js";
-import { lineFinder } from "./command-arrays.js";
+import { lineLocator } from "../domain/text-lines.js";
 import type { DocumentReaders } from "./ports.js";
 import { readingFile } from "./tool-bugs.js";
 import { itemLines } from "./yaml-item-lines.js";
@@ -97,7 +97,7 @@ function documentsOf(file: SteppedFile | undefined, readers: DocumentReaders): r
 
 /** The index of one file (above). */
 function locatedFile(path: string, file: SteppedFile | undefined, readers: DocumentReaders) {
-  const lineAt = once(() => lineFinder(file?.text ?? ""));
+  const lineAt = once(() => lineLocator(file?.text ?? ""));
   const documents = once(() => documentsOf(file, readers));
   const keyMaps = new Map<TreeNode, ReadonlyMap<string, TreeEntry>>();
   const keys = (map: TreeNode) => {

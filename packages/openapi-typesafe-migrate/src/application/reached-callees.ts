@@ -43,12 +43,15 @@ export interface ReachedCallee {
 export interface ReachedCallees {
   readonly callees: readonly ReachedCallee[];
   readonly hosts: HostFiles;
+  /** The texts of the files as the graph read them. */
+  readonly texts: ReadonlyMap<string, string>;
 }
 
 /** No callee: a plan with no call graph, whose files the net reads for make alone. */
 export const noCallees = (project: ReadonlySet<string> = new Set()): ReachedCallees => ({
   callees: [],
   hosts: new HostFiles(undefined, project),
+  texts: new Map(),
 });
 
 /** Whether the plan renamed a generator in a file, or in one script of a manifest. */
@@ -83,6 +86,7 @@ type RecipeNames = ReadonlyMap<BodyKey, readonly string[]>;
 
 /** What the front-ends of the graph read of the texts (above). */
 interface FrontEnds {
+  readonly texts: ReadonlyMap<string, string>;
   readonly justfiles: JustGraphCalls;
   readonly callsOf: (path: string) => ShellCalls | undefined;
 }
@@ -162,5 +166,5 @@ export const calleesIn =
   (isRenamed: IsRenamed): ReachedCallees => {
     const bodies = graph.reachedFrom((body) => isRenamedBody(body, isRenamed));
     const answered = answersOf(read, new IndexAnswers(index));
-    return { callees: calleesOf(bodies, read, answered), hosts };
+    return { callees: calleesOf(bodies, read, answered), hosts, texts: read.texts };
   };

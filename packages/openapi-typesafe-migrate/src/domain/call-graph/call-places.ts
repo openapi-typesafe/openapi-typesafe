@@ -64,7 +64,9 @@ export class CallPlaces<Known> {
     const found = [...locations].flatMap((one) => this.byLine.get(one) ?? []);
     const next = firstAfter(this.starts.get(path) ?? this.sortedStarts(path), at);
     for (let one = this.byPath.get(path)?.[next - 1]; one !== undefined; one = one.holder) {
-      found.push(...(at < one.end ? [one.known] : []));
+      if (at < one.end) {
+        found.push(one.known);
+      }
     }
     return found;
   }

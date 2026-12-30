@@ -184,7 +184,7 @@ const mayPassOldFlag = (text: string): boolean =>
 export function callFlagSteps(
   files: readonly CallScanFile[],
   covers: CoversLine,
-  { callees: reached, hosts }: ReachedCallees,
+  { callees: reached, hosts, texts }: ReachedCallees,
 ): ReadonlyMap<string, readonly ManualStep[]> {
   const callers = files.filter(({ text }) => text !== undefined && mayPassOldFlag(text));
   const targets = new Map<string, Target>();
@@ -197,7 +197,9 @@ export function callFlagSteps(
   const steps = new CallSteps();
   for (const file of callers) {
     readingFile(file.path, () => {
-      for (const command of scannedCommands(file.path, file.text ?? "", hosts)) {
+      const { path, text = "" } = file;
+      const read = { text, source: texts.get(path) ?? text };
+      for (const command of scannedCommands(path, read, hosts)) {
         for (const [owner, flags] of commandCalls(file, command, callees)) {
           steps.add(owner, file.path, command, flags);
         }

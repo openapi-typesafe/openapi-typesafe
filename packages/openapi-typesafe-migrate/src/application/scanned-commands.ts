@@ -33,6 +33,7 @@ const CONTINUATIONS: readonly string[] = ["\\", "^"];
 const BACKQUOTE = "`";
 const PAIR = 2;
 const LIST_SEPARATOR = ",";
+const JSON_EXTENSION = ".json";
 /** The start of a shell array: `args=(`, `args+=(`. */
 const ARRAY_RE = /=\(/;
 /** The lines read as one list; past them a bracket is taken for one that nothing closes. */
@@ -46,6 +47,10 @@ function isContinued(line: string): boolean {
   const isOpenQuote = end.endsWith(BACKQUOTE) && countOf(end, BACKQUOTE) % PAIR === 1;
   return isOpenQuote || CONTINUATIONS.some((mark) => end.endsWith(mark));
 }
+
+/** A key of a JSON object: it names what follows, also where it is the name of a script. */
+const JSON_KEY_RE = /"[^"\\\n]*"(?=\s*:)/g;
+const blanksOf = (text: string): string => " ".repeat(text.length);
 
 const isLine = (text: string): boolean => /^\w\S*\s+\S/.test(text);
 
@@ -106,29 +111,47 @@ class CommandScan {
   }
 }
 
+/** Where a word at a column of a line of a text stands in its source. */
+type PlaceOf = (line: number, column: number) => number;
+
+/** The places of an edited text in its source (above): an edit puts a word for a word. */
+function wordPlaces(text: string, source: string): PlaceOf {
+  const before = source.split(NEWLINE);
+  let next = 0;
+  const places = text.split(NEWLINE).map((line, number) => {
+    const start = next;
+    const written = before[number] ?? line;
+    next += written.length + 1;
+    if (line === written) {
+      return (column: number) => start + column;
+    }
+    const words = [...written.matchAll(TOKEN_RE)];
+    const known = new Map([...line.matchAll(TOKEN_RE)].map((one, at) => [one.index, words[at]]));
+    return (column: number) => start + (known.get(column)?.index ?? 0);
+  });
+  return (line, column) => places[line]?.(column) ?? 0;
+}
+
 /** The commands of a document: those of its code, each code span a text of its own. */
-function documentCommands(scan: CommandScan, lines: readonly string[]): void {
-  let start = 0;
+function documentCommands(scan: CommandScan, lines: readonly string[], placeOf: PlaceOf): void {
   for (const [index, pieces] of documentCode(lines).entries()) {
     const line = lines[index] ?? "";
     for (const piece of pieces) {
-      const offset = start + line.indexOf(piece);
-      scan.feed(piece, (at) => offset + at, piece === line && isContinued(line));
+      const from = line.indexOf(piece);
+      const goesOn = piece === line && isContinued(line);
+      scan.feed(piece, (at) => placeOf(index, from + at), goesOn);
     }
-    start += line.length + 1;
   }
 }
 
 /** The commands of the lines of a file, but for its comments and word lists. */
-function lineCommands(scan: CommandScan, path: string, lines: readonly string[]): void {
+function lineCommands(scan: CommandScan, path: string, text: string, placeOf: PlaceOf): void {
+  const lines = text.split(NEWLINE);
   const skipped = nonCommandLines(path, lines);
   const mark = commentMarkOf(path);
   let depth = 0;
   let start = 0;
-  let next = 0;
   for (const [index, line] of lines.entries()) {
-    const offset = next;
-    next += line.length + 1;
     if (skipped.has(index)) {
       continue;
     }
@@ -136,12 +159,13 @@ function lineCommands(scan: CommandScan, path: string, lines: readonly string[])
     const isInList = depth > 0 ? index - start < MAX_LIST_LINES : ARRAY_RE.test(line);
     start = depth > 0 ? start : index;
     depth = isInList ? Math.max(depth + opened, 0) : 0;
-    const code = withoutComment(line, mark);
+    const written = withoutComment(line, mark);
+    const code = path.endsWith(JSON_EXTENSION) ? written.replace(JSON_KEY_RE, blanksOf) : written;
     let from = 0;
     for (const end of [...commandStarts(code), code.length]) {
-      const at = offset + from;
+      const at = from;
       const goesOn = end === code.length && (depth > 0 || isContinued(code));
-      scan.feed(code.slice(from, end), (index) => at + index, goesOn);
+      scan.feed(code.slice(from, end), (inPiece) => placeOf(index, at + inPiece), goesOn);
       from = end;
     }
   }
@@ -161,21 +185,24 @@ function programCommands(scan: CommandScan, texts: readonly HostText[]): void {
   }
 }
 
-/** The commands a file may hold (above); none for a file that never runs its text. */
+/**
+ * The commands a file may hold (above), each word at its place in the `source`, the text before the
+ * edits; none for a file that never runs its text.
+ */
 export function scannedCommands(
   path: string,
-  text: string,
+  { text, source }: { readonly text: string; readonly source: string },
   hosts: HostFiles,
 ): readonly ScannedCommand[] {
-  const scan = new CommandScan(text);
-  const lines = text.split(NEWLINE);
+  const scan = new CommandScan(source);
+  const placeOf = wordPlaces(text, source);
   if (isDocumentFile(path)) {
-    documentCommands(scan, lines);
+    documentCommands(scan, text.split(NEWLINE), placeOf);
   } else if (!isNonRunFile(path, "")) {
     // The mark of a generated file is no reason here: a program that a tool wrote still runs.
-    lineCommands(scan, path, lines);
+    lineCommands(scan, path, text, placeOf);
     if (isProgramFile(path)) {
-      programCommands(scan, hosts.textsOf(path, text));
+      programCommands(scan, hosts.textsOf(path, source));
     }
   }
   scan.end();

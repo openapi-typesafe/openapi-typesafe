@@ -308,6 +308,6 @@ export async function projectCallerGraphs(
       ),
     justSourceOf: (path) => justfiles.sourceOf(path),
     ofRecipe: (path, at, text) => withCalls(justfiles.runCalls(path, at, text)),
-    calleesOf: calleesIn(graph, read, commands, hosts),
+    calleesOf: calleesIn(graph, { ...read, texts }, commands, hosts),
   };
 }
