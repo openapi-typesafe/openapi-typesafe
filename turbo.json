@@ -36,9 +36,6 @@
     "//#lint:release": {
       "inputs": ["scripts/release/*.mjs"]
     },
-    "size-limit": {
-      "dependsOn": ["build"]
-    },
     "test": {
       "dependsOn": ["build"],
       "passThroughEnv": ["BASH5", "GNU_MAKE", "REQUIRE_SHELL_ORACLES"]

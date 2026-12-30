@@ -52,7 +52,6 @@
   ],
   "scripts": {
     "build": "unbuild",
-    "dev": "tsc -p tsconfig.build.json --watch",
     "format": "biome format . --write",
     "lint": "pnpm run lint:js && pnpm run lint:ts && pnpm run lint:sizes",
     "lint:js": "biome check .",

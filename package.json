@@ -14,11 +14,10 @@
     "lint:changesets": "node --test scripts/changeset-texts.test.mjs && node scripts/check-changeset-texts.mjs",
     "lint:release": "node --test scripts/release/*.test.mjs",
     "lint:test-limits": "node --test scripts/vitest-limits.test.mjs",
-    "dev": "pnpm run -r --parallel --filter \"{packages/*}\" --aggregate-output dev",
     "format": "turbo run format",
     "test": "turbo run test --continue",
     "test-e2e": "turbo run test-e2e",
-    "size": "turbo run size-limit",
+    "size": "size-limit",
     "version-packages": "changeset version && biome format --write packages/*/CHANGELOG.md",
     "verify": "scripts/verify.sh",
     "prepare": "lefthook install"
