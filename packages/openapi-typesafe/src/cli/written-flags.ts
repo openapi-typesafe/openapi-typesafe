@@ -2,12 +2,12 @@ import { camelCase } from "scule";
 import { cliError } from "./cli-errors.js";
 import {
   BOOLEAN_FLAG_NAMES,
-  KNOWN_LONG_FLAG_NAMES,
-  KNOWN_SHORT_FLAGS,
+  KNOWN_FLAG_NAMES,
   LONG_PREFIX,
   NEGATION_PREFIX,
   SHORT_PREFIX,
   VALUE_FLAG_NAMES,
+  VALUE_SEPARATOR,
 } from "./cli-flag-names.js";
 
 /**
@@ -28,26 +28,47 @@ const REMOVED_FLAGS: readonly (readonly [string, string])[] = [
 ];
 
 const OPTIONS_END = "--";
-const VALUE_SEPARATOR = "=";
 const BOOLEAN_VALUES: ReadonlySet<string> = new Set(["true", "false"]);
-const LETTER = /^[a-z]$/i;
 
-/** A flag as written before `--`: its name (`--redoc`, `-o`) and the text after `=`, if any. */
+/** A negative number is an argument, not a flag, as yargs-parser reads it. */
+const NEGATIVE_NUMBER = /^-(\d+(\.\d+)?|\.\d+)$/;
+
+/** The command line in two parts: after `--` every argument is an input, also `--enum`. */
+export interface CommandLine {
+  /** The arguments before `--`. */
+  readonly options: readonly string[];
+  /** `--` and the arguments after it; empty without `--`. */
+  readonly rest: readonly string[];
+}
+
+export function commandLineOf(argv: readonly string[]): CommandLine {
+  const end = argv.indexOf(OPTIONS_END);
+  return end === -1
+    ? { options: argv, rest: [] }
+    : { options: argv.slice(0, end), rest: argv.slice(end) };
+}
+
+/** Whether an argument before `--` is a flag, not a value or an input; `-` alone is none. */
+export function isFlag(arg: string): boolean {
+  return arg.startsWith(SHORT_PREFIX) && arg !== SHORT_PREFIX && !NEGATIVE_NUMBER.test(arg);
+}
+
+/** A flag as written: its name (`--redoc`, `-o`) and the text after `=`, if any. */
 export interface WrittenFlag {
   readonly name: string;
   readonly value: string | undefined;
 }
 
-export function writtenFlags(argv: readonly string[]): WrittenFlag[] {
-  const end = argv.indexOf(OPTIONS_END);
-  return (end === -1 ? argv : argv.slice(0, end))
-    .filter((arg) => arg.startsWith(SHORT_PREFIX) && arg !== SHORT_PREFIX)
-    .map((arg) => {
-      const at = arg.indexOf(VALUE_SEPARATOR);
-      return at === -1
-        ? { name: arg, value: undefined }
-        : { name: arg.slice(0, at), value: arg.slice(at + 1) };
-    });
+function writtenFlagOf(arg: string): WrittenFlag {
+  const at = arg.indexOf(VALUE_SEPARATOR);
+  return at === -1
+    ? { name: arg, value: undefined }
+    : { name: arg.slice(0, at), value: arg.slice(at + VALUE_SEPARATOR.length) };
+}
+
+/** The flags of the arguments before `--`. */
+export function writtenFlags(options: readonly string[]): WrittenFlag[] {
+  return options.filter(isFlag).map(writtenFlagOf);
 }
 
 /** A flag without its `--no-`, so `--no-output` is `--output`; any other flag stays as written. */
@@ -117,65 +138,25 @@ export function rejectNegatedValueFlags(flags: readonly WrittenFlag[]): void {
 }
 
 /**
- * Whether a long flag is one this CLI reads, in a spelling yargs-parser reads as that flag: the
- * kebab-case or camelCase name, with or without `--no-`. Any other spelling is unknown
- * (`--Enum`, `--root_types`, `--enum-Values`), as the help text names no such flag.
+ * Whether the CLI does not read the flag: only a spelling yargs-parser reads as a flag is known, so
+ * the kebab-case or camelCase name or the short alias, with or without `--no-`. Any other spelling
+ * is unknown (`--Enum`, `--root_types`, `--enum-Values`), as the help text names no such flag.
  */
-function isKnownLongFlag(name: string): boolean {
-  return KNOWN_LONG_FLAG_NAMES.has(withoutNegation(name));
+function isUnknownFlag({ name }: WrittenFlag): boolean {
+  return !KNOWN_FLAG_NAMES.has(withoutNegation(name));
 }
 
-function isUnknownLongFlag(name: string): boolean {
-  return name.startsWith(LONG_PREFIX) && !isKnownLongFlag(name);
-}
-
-/** The unknown letters of a group of short flags (`-xt` has the unknown `x`). */
-function unknownLettersOf(name: string): string[] {
-  return [...name.slice(SHORT_PREFIX.length)].filter(
-    (letter) => LETTER.test(letter) && !KNOWN_SHORT_FLAGS.has(letter),
-  );
-}
-
-/** The unknown flags of the written flags. */
-export interface UnknownFlags {
-  /** Each unknown flag once, as written (`--Enum`, `-x`), for the notice. */
-  readonly asWritten: readonly string[];
-  /**
-   * The unknown letters of short groups, to declare as boolean: yargs-parser gives an undeclared
-   * flag the next argument as its value, so `-x api.yaml` took the schema path and read stdin.
-   */
-  readonly shortLetters: readonly string[];
-}
-
-export function unknownFlagsOf(flags: readonly WrittenFlag[]): UnknownFlags {
-  const asWritten = new Set<string>();
-  const shortLetters = new Set<string>();
-  for (const { name } of flags) {
-    if (name.startsWith(LONG_PREFIX)) {
-      if (isUnknownLongFlag(name)) {
-        asWritten.add(name);
-      }
-      continue;
-    }
-    for (const letter of unknownLettersOf(name)) {
-      asWritten.add(`${SHORT_PREFIX}${letter}`);
-      shortLetters.add(letter);
-    }
-  }
-  return { asWritten: [...asWritten], shortLetters: [...shortLetters] };
+/** The names of the unknown flags, each once, as written (`--Enum`, `-x`), for the notice. */
+export function unknownFlagNames(flags: readonly WrittenFlag[]): string[] {
+  return [...new Set(flags.filter(isUnknownFlag).map(({ name }) => name))];
 }
 
 /**
- * The arguments without the unknown long flags before `--`, which the CLI ignores. yargs-parser
- * gives an undeclared flag the next argument (`--Enum api.yaml` read stdin), and it turns a
- * declared `--enum-Values` into `--enumValues` too, which set the option. Removed, an unknown
- * flag takes no value and changes nothing; `--flag=value` goes with its value.
+ * The arguments without the unknown flags, which the CLI ignores. yargs-parser gives an undeclared
+ * flag the next argument (`--Enum api.yaml` read stdin), and it turns a declared `--enum-Values`
+ * into `--enumValues` too, which set the option. Removed, an unknown flag takes no value and
+ * changes nothing; `--flag=value` goes with its value.
  */
-export function withoutUnknownLongFlags(argv: readonly string[]): string[] {
-  const end = argv.indexOf(OPTIONS_END);
-  const flagCount = end === -1 ? argv.length : end;
-  return argv.filter((arg, index) => {
-    const name = arg.split(VALUE_SEPARATOR, 1)[0] ?? arg;
-    return index >= flagCount || !isUnknownLongFlag(name);
-  });
+export function withoutUnknownFlags(options: readonly string[]): string[] {
+  return options.filter((arg) => !isFlag(arg) || !isUnknownFlag(writtenFlagOf(arg)));
 }

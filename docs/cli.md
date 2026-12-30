@@ -167,7 +167,11 @@ used the text `false` as the value, so `--no-output` wrote a file named `false`)
 `CLI_FLAG_REMOVED` with or without a value (`--redoc=redocly.yaml`) and with or without `--no-`. An unknown flag gets a notice that names it
 as written and takes no value, unless it is written as `--flag=value`: `--alphabetise api.yaml` reads
 `api.yaml` as the schema (openapi-typescript took the path as the value of the unknown flag and read
-stdin). A long flag is known in its kebab-case or camelCase spelling (`--root-types`, `--rootTypes`);
+stdin). Short flags may be grouped (`-to api.ts` is `-t -o api.ts`), and a short flag may have two dashes
+(`--o api.ts`). The value of `-o` or `-c` stands after a space or `=`. It may also follow at once when it does
+not start with a letter (`-o./gen/api.ts`); with a letter (`-oapi.ts`) it could be a group of flags, so it fails
+with `CLI_FLAG_INVALID`.
+A long flag is known in its kebab-case or camelCase spelling (`--root-types`, `--rootTypes`);
 another spelling (`--Enum`, `--ROOT-TYPES`, `--root_types`) is unknown and changes nothing, also as
 `--Enum=true`, with `--no-` (`--no-Output`), and for a removed flag (`--Immutable-Types`). The schema argument
 is read as written, also when it looks like a number (`1.10`, `0x10`). An empty value names no location: an

@@ -554,3 +554,30 @@ file. Messages show the text as written.
   would name different files on different days.
 - The `cwd` and `localRefRoot` options of the Node API are paths of the program that calls it, and
   `$ref`s are URI references; both keep their rules.
+
+## Amendment (2026-12-30, second): short flags are read before yargs-parser
+
+Item 4 of the amendment of 2026-11-11 told yargs-parser about the unknown letters of a group of
+short flags, and left the rest of the group to it. yargs-parser guesses where a value starts:
+
+| Written | Was read as |
+| --- | --- |
+| `-oo.ts` | `-o` without a value, then `-o .ts`: a file named `.ts`, exit code `0` |
+| `-o./gen/a.ts`, `-o.ts` | the key `o.ts` of an object, with the next argument (the schema) as its value: a file named `[object Object]` |
+| `-o/abs/a.ts` | the right path, with notices about the unknown flags `-a`, `-b` and `-s` |
+| `-xt=yes`, `-t5` | `-t` set to false |
+| `-é a.yaml` | the flag `é` with the schema as its value |
+
+Decision:
+
+1. **A group is written out as single flags first** (`withSingleShortFlags`): each letter is a flag,
+   and the text from the first character that is no letter is the value of the flag before it. Then
+   each check and yargs-parser see single flags only, and the checks for long flags hold for short
+   ones (`-xt=yes` fails as `-t=yes` does).
+2. **`-o` and `-c` refuse a letter right after them** with `CLI_FLAG_INVALID`. Reading the rest as
+   the value, as POSIX tools do, was rejected: `-output=api.ts`, a long flag with one dash, would
+   write a file named `utput=api.ts`.
+3. **A short alias may have two dashes** (`--o out.ts`, `--c`, `--t`, `--no-t`), as yargs-parser
+   reads it and openapi-typescript accepted it. Here `--o=out.ts` was an unknown flag: the types
+   went to stdout, and the exit code was `0`. The checks of the values and of `--no-` count
+   these spellings.

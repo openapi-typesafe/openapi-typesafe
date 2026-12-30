@@ -13,12 +13,14 @@ import {
 } from "./cli-flag-names.js";
 import { MULTIPLE_SCHEMAS_DOCS_URL } from "./docs-links.js";
 import { fixNamesOf } from "./fix-option.js";
+import { withSingleShortFlags } from "./short-flags.js";
 import {
+  commandLineOf,
   rejectInvalidBooleans,
   rejectNegatedValueFlags,
   rejectRemovedFlags,
-  unknownFlagsOf,
-  withoutUnknownLongFlags,
+  unknownFlagNames,
+  withoutUnknownFlags,
   writtenFlags,
 } from "./written-flags.js";
 
@@ -161,18 +163,19 @@ function locationFlagValue(
 /**
  * Parse the arguments after `node cli.js`. Fails with `CLI_FLAG_REMOVED` for an old flag, with
  * `CLI_FLAG_INVALID` for a boolean flag with another value than true or false, a `--no-` form
- * of a flag that takes a value or an empty `--output` or `--redocly`, with `CLI_INPUT_EXTRA` for a
- * second schema argument, with `CLI_LOCATION_INVALID` for an empty one, and with
- * `OPTION_FIX_UNKNOWN` for an unknown `--fix` name.
+ * of a flag that takes a value, a letter right after `-o` or `-c`, or an empty `--output` or
+ * `--redocly`, with `CLI_INPUT_EXTRA` for a second schema argument, with `CLI_LOCATION_INVALID`
+ * for an empty one, and with `OPTION_FIX_UNKNOWN` for an unknown `--fix` name.
  */
 export function parseCliArguments(argv: readonly string[]): CliArguments {
-  const flags = writtenFlags(argv);
-  const unknown = unknownFlagsOf(flags);
-  rejectRemovedFlags(flags);
+  const { options: written, rest } = commandLineOf(argv);
+  rejectRemovedFlags(writtenFlags(written));
+  const options = withSingleShortFlags(written);
+  const flags = writtenFlags(options);
   rejectInvalidBooleans(flags);
   rejectNegatedValueFlags(flags);
-  const parsed = parser(withoutUnknownLongFlags(argv), {
-    boolean: [...BOOLEAN_FLAGS, ...unknown.shortLetters],
+  const parsed = parser([...withoutUnknownFlags(options), ...rest], {
+    boolean: BOOLEAN_FLAGS,
     string: STRING_FLAGS,
     alias: ALIASES,
     // A schema path is a file name: `1.10` is not the number 1.1.
@@ -188,6 +191,6 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
     generatorFlags: generatorFlagsOf(parsed),
     refLimits: refLimitsOf(parsed),
     fix: fixNamesOf(parsed.fix),
-    unknownFlags: unknown.asWritten,
+    unknownFlags: unknownFlagNames(flags),
   };
 }
