@@ -10,7 +10,6 @@ import { oldPackagePatchSteps, patchedOldPackage } from "../domain/patch-files.j
 import { migrateCommandLines } from "../domain/script-migration.js";
 import { SOURCE_EXTENSIONS } from "../domain/source-migration.js";
 import { aliasedPackagesFor } from "../domain/successor-aliases.js";
-import { migrateTomlCommands } from "../domain/toml-command-migration.js";
 import { migrateTsconfig } from "../domain/tsconfig-migration.js";
 import { withUniqueSteps } from "../domain/unique-steps.js";
 import {
@@ -38,6 +37,7 @@ import {
   yamlConfig,
 } from "./config-steps.js";
 import { dotenvData, sourcedDotenv } from "./dotenv-kinds.js";
+import { HOST_FILE_KINDS } from "./host-file-kinds.js";
 import { migrateProjectJustfile } from "./justfile-modules.js";
 import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.js";
 import {
@@ -118,8 +118,6 @@ const dockerfile: FileKind["migrate"] = whenNamed((text, path, context) =>
 const shellScript: FileKind["migrate"] = whenNamed((text, path, context) =>
   migrateCommandLines(text, path, context.sourcedScripts.siteOf(path)),
 );
-
-const TOML_EXTENSION = ".toml";
 
 /** The kinds in order; the first that matches a path migrates it. */
 const FILE_KINDS: readonly FileKind[] = [
@@ -219,12 +217,7 @@ const FILE_KINDS: readonly FileKind[] = [
     matches: isDotenvPath,
     migrate: dotenvData,
   },
-  {
-    matches: (path) => extensionOf(path) === TOML_EXTENSION,
-    migrate: whenNamed((text, path, { sourcedScripts }) =>
-      migrateTomlCommands(text, path, sourcedScripts.programs),
-    ),
-  },
+  ...HOST_FILE_KINDS,
 ];
 
 /** The files that other files make of a kind whatever their name. */

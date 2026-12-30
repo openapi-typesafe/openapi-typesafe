@@ -7,12 +7,15 @@ import {
   UNCHANGED_JAVASCRIPT,
 } from "../support/javascript-command-cases.js";
 import { migratedProgram, startedRuns } from "../support/program-oracle.js";
+import { KEPT_PYTHON, RENAMED_PYTHON, UNCHANGED_PYTHON } from "../support/python-command-cases.js";
 import { withNewNames } from "../support/runner-oracle.js";
 
 /** The generators that a program starts itself, against the real interpreter (program-oracle.ts). */
 
 const OLD_NAME = "[openapi-typescript]";
 const NODE_FILE = "gen.mjs";
+const PYTHON = "python3";
+const PYTHON_FILE = "gen.py";
 
 describe("migrateProject and a generator that JavaScript starts", () => {
   it.each(RENAMED_JAVASCRIPT)(
@@ -85,5 +88,31 @@ describe("migrateProject and a generator that JavaScript starts", () => {
 
       expect((await migratedProgram(NODE_FILE, once.text)).text).toBe(once.text);
     }
+  });
+});
+
+describe("migrateProject and a generator that Python starts", () => {
+  it.each(RENAMED_PYTHON)("python gives the same words with the new names: %s", async (_, text) => {
+    const migrated = await migratedProgram(PYTHON_FILE, text);
+
+    const before = startedRuns(PYTHON, PYTHON_FILE, text);
+    const after = startedRuns(PYTHON, PYTHON_FILE, migrated.text);
+    expect(before.join()).toContain("openapi-typescript]");
+    expect(after).toEqual(before.map(withNewNames));
+    expect(migrated.steps).toEqual([]);
+    expect((await migratedProgram(PYTHON_FILE, migrated.text)).text).toBe(migrated.text);
+  });
+
+  it.each(KEPT_PYTHON)("a name stays with a step: %s", async (_, text, blockedBy) => {
+    const migrated = await migratedProgram(PYTHON_FILE, text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toContainEqual(
+      expect.objectContaining({ kind: "old-name-in-command", blockedBy }),
+    );
+  });
+
+  it.each(UNCHANGED_PYTHON)("a text stays: %s", async (_, text) => {
+    expect((await migratedProgram(PYTHON_FILE, text)).text).toBe(text);
   });
 });

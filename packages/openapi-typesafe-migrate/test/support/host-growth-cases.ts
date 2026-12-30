@@ -30,6 +30,10 @@ const withScript = async (script: string): Promise<number> => {
   return (await migratedProgram("gen.mjs", text)).text.length;
 };
 
+/** The same for a Python file. */
+const withPython = async (script: string): Promise<number> =>
+  (await migratedProgram("gen.py", `import subprocess\n${script}`)).text.length;
+
 export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a task list of N calls of a script and a package script": {
     base: 100,
@@ -122,6 +126,27 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     run: (size) =>
       withScript(
         `execSync("npx openapi-typescript a"${' + " b"'.repeat(size)} + \`${`${HOLE}x} `.repeat(size)}\`);\n`,
+      ),
+  },
+  "a Python file of N values of one program and N commands": {
+    base: 500,
+    run: (size) =>
+      withPython(
+        `${'npx = "npx"\n'.repeat(size)}${'subprocess.run([npx, "openapi-typescript", "a", "-it"])\n'.repeat(size)}`,
+      ),
+  },
+  "a Python file of N calls in calls": {
+    base: 500,
+    run: (size) =>
+      withPython(
+        `${'subprocess.run(["npx", "openapi-typescript", '.repeat(size)}x${"])".repeat(size)}\n`,
+      ),
+  },
+  "a Python command of N joined strings and N fields": {
+    base: 500,
+    run: (size) =>
+      withPython(
+        `subprocess.run("npx openapi-typescript a"${' + "b "'.repeat(size)} f"${"{x} ".repeat(size)}", shell=True)\n`,
       ),
   },
   "N backquotes and tripled quotes that nothing closes": {

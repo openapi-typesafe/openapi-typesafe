@@ -1,8 +1,8 @@
-import type { Locate } from "./argument-findings.js";
 import { type CommandMigration, textFindings } from "./command-migration.js";
 import { commandScript, type HostCommand, hostFindings } from "./host-scripts.js";
 import { mayNameGenerator } from "./package-names.js";
 import type { ProgramFolders } from "./shell-policy/search-path.js";
+import { lineLocator } from "./text-lines.js";
 import { appliedFindings } from "./yaml-migration.js";
 
 /**
@@ -19,10 +19,12 @@ export interface StartedCommands extends CommandMigration {
 /** Migrate the commands that a file starts itself (above). */
 export function migrateStartedCommands(
   text: string,
+  path: string,
   commands: readonly HostCommand[],
-  locate: Locate,
   programs: ProgramFolders | undefined,
 ): StartedCommands {
+  const lineOf = lineLocator(text);
+  const locate = (offset: number): string => `${path}:${lineOf(offset)}`;
   const decided = new Set<number>();
   const found = commands.flatMap((command, index) => {
     const script = commandScript(text, command);

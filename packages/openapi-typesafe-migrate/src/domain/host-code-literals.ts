@@ -17,6 +17,8 @@ export interface CodeLiteral {
 export interface LiteralPrefix {
   readonly isFormat: boolean;
   readonly isRaw: boolean;
+  /** Whether a raw literal goes on past `\\"` and keeps both characters, as in Python. */
+  readonly keepsQuotes?: boolean;
 }
 
 const BACKSLASH = "\\";
@@ -91,6 +93,10 @@ function holeStart(text: string, at: number, prefix: LiteralPrefix): number | un
   return isField ? at + 1 : undefined;
 }
 
+/** Whether a raw literal has an escaped quote or backslash here, which it keeps as written. */
+const isKeptPair = (text: string, at: number, { isRaw, keepsQuotes }: LiteralPrefix): boolean =>
+  isRaw && keepsQuotes === true && (QUOTES + BACKSLASH).includes(text[at + 1] ?? NEWLINE);
+
 /** Reads the escape at `at` into the parts; gives the offset after it. */
 function readEscape(text: string, at: number, built: PartBuilder): number {
   const escaped = text[at + 1] ?? "";
@@ -129,6 +135,10 @@ export function codeLiteralAt(
     const hole = holeStart(text, at, prefix);
     if (prefix.isFormat && DOUBLED_BRACES.some((one) => text.startsWith(one, at))) {
       built.character(character, at);
+      at += 2;
+    } else if (character === BACKSLASH && isKeptPair(text, at, prefix)) {
+      built.character(character, at);
+      built.character(text[at + 1] as string, at + 1);
       at += 2;
     } else if (character === BACKSLASH && !prefix.isRaw) {
       at = readEscape(text, at, built);

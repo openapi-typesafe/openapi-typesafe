@@ -39,6 +39,12 @@ export const openPart = ({ start, end }: Span): HostPart => ({
   isOpen: true,
 });
 
+/** A word that a name of the program holds, as the text it has: the name is never edited. */
+export const heldWord = (text: string, span: Span): HostPart => ({
+  ...standIn(text, span),
+  isOpen: false,
+});
+
 /** An element of a list that may be any number of words, none too (`...flags`, `*flags`). */
 export const anyWords = (span: Span): HostPart[] => [{ ...openPart(span), isMany: true }];
 

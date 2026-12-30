@@ -8,3 +8,5 @@ The generator is renamed where another kind of file starts it, not only reported
 - `npx --prefix web openapi-typescript` and `npm --prefix web exec -- openapi-typescript` are renamed.
 - JavaScript and TypeScript: the commands given to the functions of `child_process`, as a line, a
   template or a list of words. `execa`, `zx`, `Bun.spawn` and a dynamic `import()` still get a step.
+- Python: the lists and lines given to `subprocess`, `os.system` and `asyncio`, also with a program that
+  the file finds itself (`npx = shutil.which("npx") or "npx"`).

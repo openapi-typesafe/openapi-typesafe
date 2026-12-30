@@ -12,7 +12,6 @@ import {
   type SourceString,
 } from "../domain/source-migration.js";
 import { migrateStartedCommands } from "../domain/started-commands.js";
-import { lineLocator } from "../domain/text-lines.js";
 import { chain, type MigrationContext, withSteps } from "./config-steps.js";
 import { SourceTooDeepError } from "./ports.js";
 import { baseName } from "./project-file-names.js";
@@ -42,10 +41,8 @@ function startedCommands(text: string, path: string, context: MigrationContext) 
     return { migration: unchanged(text), spans: [] };
   }
   const { programs } = context.sourcedScripts;
-  const lineOf = lineLocator(text);
-  const locate = (offset: number): string => `${path}:${lineOf(offset)}`;
   const commands = context.scanner.commands(text, path);
-  const { decided, ...migration } = migrateStartedCommands(text, commands, locate, programs);
+  const { decided, ...migration } = migrateStartedCommands(text, path, commands, programs);
   // A rename moves the strings after it but no call, so the commands stand in the same order.
   const renamed =
     migration.text === text ? commands : context.scanner.commands(migration.text, path);
