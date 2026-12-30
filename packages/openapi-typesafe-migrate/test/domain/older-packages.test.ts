@@ -19,13 +19,13 @@ const olderSteps = (manifest: object) => {
 
 describe("olderPackage", () => {
   it.each([
-    ["openapi-typescript", "^6.7.0", "7"],
-    ["openapi-fetch", "^0.13.0", "0.17"],
-    ["openapi-fetch", "npm:^0.13.0", "0.17"],
+    ["openapi-typescript", "^6.7.0", "7.0.0"],
+    ["openapi-fetch", "^0.13.0", "0.17.0"],
+    ["openapi-fetch", "npm:^0.13.0", "0.17.0"],
     ["openapi-react-query", "0.5.3", "0.5.4"],
     // This version is older than 0.5.1.
     ["openapi-react-query", "^1.0.0", "0.5.4"],
-    ["openapi-typescript-helpers", "^0.0.15", "0.1"],
+    ["openapi-typescript-helpers", "^0.0.15", "0.1.0"],
   ])("olderPackage of %s %s names the version to update to: %s", (name, spec, continued) => {
     expect(olderPackage(name, spec)).toMatchObject({ name, spec, continued });
   });
@@ -68,8 +68,8 @@ describe("migratePackageManifest and older packages", () => {
     });
 
     expect(steps.map(manualStepMessage)).toEqual([
-      'openapi-fetch "^0.13.0" is older than 0.17, openapi-fetch "npm:openapi-fetch@0.9.0" is ' +
-        'older than 0.17, openapi-typescript "^6.7.0" is older than 7: update to that version ' +
+      'openapi-fetch "^0.13.0" is older than 0.17.0, openapi-fetch "npm:openapi-fetch@0.9.0" is ' +
+        'older than 0.17.0, openapi-typescript "^6.7.0" is older than 7.0.0: update to that version ' +
         "first and run your type check, or read the changes since your version in the " +
         "openapi-typescript changelogs: the migration brings them all at once",
     ]);

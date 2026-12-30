@@ -236,7 +236,8 @@ function accountedFiles(
   skipped: SkippedPath[],
 ): PlannedFile[] {
   const { calleesOf = () => noCallees() } = target.sourcedScripts;
-  const accounting = projectAccounting(planned, dependencies.readers, calleesOf);
+  const { manifests } = target;
+  const accounting = projectAccounting(planned, dependencies.readers, { calleesOf, manifests });
   const files: PlannedFile[] = [];
   for (const file of planned) {
     const found = accountedFile(file, accounting, dependencies);

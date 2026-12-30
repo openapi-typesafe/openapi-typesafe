@@ -1,5 +1,6 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { ManualStep } from "../domain/migration-findings.js";
+import { lineList } from "./also-lines.js";
 import { composeStepMessage } from "./container-step-messages.js";
 import { flagStepMessage, isFlagStep } from "./flag-step-messages.js";
 import { guardedRunMessage } from "./guarded-run-messages.js";
@@ -73,7 +74,7 @@ function keptReason(step: RenameStep): string {
 const alsoLinesText = (step: { readonly alsoLines?: readonly number[] }): string =>
   step.alsoLines === undefined || step.alsoLines.length === 0
     ? ""
-    : ` (and in code at line${step.alsoLines.length > 1 ? "s" : ""} ${step.alsoLines.join(", ")})`;
+    : ` (and in code at ${lineList(step.alsoLines)})`;
 
 /** An old name that no step covers, with the other lines of its document. */
 const leftNameMessage = (step: {

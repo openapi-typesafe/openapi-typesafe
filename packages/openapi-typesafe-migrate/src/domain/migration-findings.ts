@@ -1,4 +1,5 @@
 import type { CatalogStep } from "./catalog-step.js";
+import type { ConfigNameStep } from "./config-name-step.js";
 import type { ExtraSchemaStep } from "./extra-schema-step.js";
 import type { GuardedRunStep } from "./guarded-run-step.js";
 import type { KeptPackageStep } from "./kept-package-step.js";
@@ -133,6 +134,7 @@ export type ManualStep =
     }
   /** A package manager setting (not an override) that names an old package. */
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
+  | ConfigNameStep
   | { readonly kind: "versioned-command"; readonly location: string }
   | VariableFlagStep
   /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */

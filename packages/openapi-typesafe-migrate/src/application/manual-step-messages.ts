@@ -1,7 +1,9 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { CatalogStep } from "../domain/catalog-step.js";
+import type { ConfigNameStep } from "../domain/config-name-step.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { PACKAGE_RENAMES } from "../domain/package-names.js";
+import { lineList } from "./also-lines.js";
 import { commandStepMessage, isCommandStep } from "./command-step-messages.js";
 import { olderPackagesMessage } from "./older-packages-message.js";
 import { isSourceStep, sourceStepMessage } from "./source-step-messages.js";
@@ -23,6 +25,9 @@ const PATCH_NOTE = "check whether the fix is still needed, then make the patch a
 const PATTERN_NOTE = "is a pattern that names";
 const PATTERN_FIX_NOTE = "where it means the package, make it match";
 const SETTING_NOTE = "remove the setting if it no longer applies, or make it name";
+const CONFIG_NAME_NOTE =
+  "in the config of a tool; a rule or an entry for an old name stops working without a word, so " +
+  "where it means the package, make it name";
 const LOCAL_PACKAGE_NOTE =
   "points at a local package, not the npm package, so it and the imports of it were kept: if " +
   "that package is a copy of the original, move it to";
@@ -32,6 +37,13 @@ const OLD_PATH_NOTE =
 const OLD_PATH_FIX_NOTE = "point it at the files of";
 
 const renamed = (name: string): string => PACKAGE_RENAMES.get(name) ?? name;
+
+/** The step at a config that names old packages, with its other lines. */
+function configNameMessage({ location, names, alsoLines }: ConfigNameStep): string {
+  const others = alsoLines === undefined ? "" : ` (and at ${lineList(alsoLines)})`;
+  const successors = names.map(renamed).join(", ");
+  return `${location}${others}: names ${names.join(", ")} ${CONFIG_NAME_NOTE} ${successors}`;
+}
 
 const localPackageMessage = (step: Extract<ManualStep, { kind: "local-package" }>): string =>
   `${step.field}: ${step.name} "${step.spec}" ${LOCAL_PACKAGE_NOTE} ${renamed(step.name)}`;
@@ -124,12 +136,29 @@ type PackageStep = Extract<
       | "local-package"
       | "override-names-package"
       | "setting-names-package"
+      | "config-names-package"
       | "pattern-names-package"
       | "deep-target"
       | "old-package-path"
       | "old-peer-needed";
   }
 >;
+
+const PACKAGE_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
+  "peer-dependency-renamed",
+  "spec-kept",
+  "older-packages",
+  "local-package",
+  "override-names-package",
+  "setting-names-package",
+  "config-names-package",
+  "pattern-names-package",
+  "deep-target",
+  "old-package-path",
+  "old-peer-needed",
+]);
+
+const isPackageStep = (step: ManualStep): step is PackageStep => PACKAGE_STEP_KINDS.has(step.kind);
 
 function packageStepMessage(step: PackageStep): string {
   switch (step.kind) {
@@ -145,6 +174,8 @@ function packageStepMessage(step: PackageStep): string {
       return `"${step.field}" names ${step.name}: update or remove that override`;
     case "setting-names-package":
       return `"${step.field}" names ${step.name}: ${SETTING_NOTE} ${renamed(step.name)}`;
+    case "config-names-package":
+      return configNameMessage(step);
     case "pattern-names-package":
       return (
         `${step.location}: "${step.value}" ${PATTERN_NOTE} ${step.name}: ` +
@@ -168,6 +199,9 @@ export function manualStepMessage(step: ManualStep): string {
   if (isSourceStep(step)) {
     return sourceStepMessage(step);
   }
+  if (isPackageStep(step)) {
+    return packageStepMessage(step);
+  }
   switch (step.kind) {
     case "config-unreadable":
     case "manifest-not-read":
@@ -181,17 +215,6 @@ export function manualStepMessage(step: ManualStep): string {
     case "catalog-entry-missing":
     case "catalog-entry-in-use":
       return catalogStepMessage(step);
-    case "peer-dependency-renamed":
-    case "spec-kept":
-    case "older-packages":
-    case "local-package":
-    case "override-names-package":
-    case "setting-names-package":
-    case "pattern-names-package":
-    case "deep-target":
-    case "old-package-path":
-    case "old-peer-needed":
-      return packageStepMessage(step);
     default:
       return assertNever(step);
   }

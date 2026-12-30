@@ -18,6 +18,7 @@ const CONTINUED_LINES: ReadonlyMap<string, VersionLine> = new Map([
   ["openapi-typescript-helpers", { from: [0, 1, 0], below: NO_LIMIT }],
 ]);
 
+const VERSION_SEPARATOR = ".";
 const GENERATOR = "openapi-typescript";
 /** The generator versions that took `-c` as the path of the Prettier config: before 6. */
 const PRETTIER_CONFIG_VERSIONS: VersionLine = { from: [0, 0, 0], below: [6, 0, 0] };
@@ -28,7 +29,7 @@ export interface OlderPackage {
   readonly name: string;
   /** The version range as written. */
   readonly spec: string;
-  /** The version to update to first: `0.17`. */
+  /** The version to update to first: `0.17.0`. */
   readonly continued: string;
   /** Whether `-c` of that generator named the Prettier config, not the Redocly config. */
   readonly tookPrettierConfig: boolean;
@@ -39,11 +40,6 @@ export type OlderPackagesStep = {
   readonly kind: "older-packages";
   readonly packages: readonly OlderPackage[];
 };
-
-/** A version as the guide writes it, without the zeros that end it: `7`, `0.17`, `0.5.4`. */
-const TRAILING_ZEROS_RE = /(?:\.0)+$/;
-const shortVersion = (line: VersionLine): string =>
-  line.from.join(".").replace(TRAILING_ZEROS_RE, "");
 
 /** The package an entry installs and its range: of the `npm:` spec, or of the entry's own name. */
 function installedPackage(name: string, spec: string) {
@@ -64,7 +60,7 @@ export function olderPackage(name: string, spec: string): OlderPackage | undefin
   return {
     name: installed.name,
     spec,
-    continued: shortVersion(line),
+    continued: line.from.join(VERSION_SEPARATOR),
     tookPrettierConfig: installed.name === GENERATOR && !overlaps(range, LATER_GENERATORS),
   };
 }

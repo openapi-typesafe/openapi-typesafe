@@ -1669,7 +1669,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `vendor/`, `node_modules/` and `.gitattributes` never run. A "generated" mark never hides an
   executable script (a shebang, no extension, `.ps1`, `.cmd`, `.bat`, a Procfile), and prose
   names match whole (`NEWS`, `HISTORY.md`; `news.cmd` and `history-gen.ps1` are scripts).
-  Guard: `review-round22-file-cases.test.ts` and a growth case of structured files.
+  Guard: `review-round22-file-cases.test.ts` and a growth case of structured files. A bare name in
+  the config of a tool gets a step again since 2026-12-30 ("Configs of tools" below).
 - **Files a shell runs (twenty-fourth review):** `bash ci/cmds.txt`, `sh ci/gen.md`, `cat f |
   bash` left the file unread. Rule: a shell or `source` given a file, or `cat` passing it to a
   shell on the same line, runs it whole, so it is read as a shell script whatever its name
@@ -3549,6 +3550,42 @@ Three rules decide where the edits stop, and each prefers a kept name with a ste
 
 `test/application/host-fuzz.test.ts` holds the first two against node, python and pwsh: with only the new
 generator installed, each block of a random program runs it with the same words, or has a step.
+
+#### Configs of tools (amendment, 2026-12-30)
+
+The twenty-fourth review made a bare package name in a data file safe, to end the noise of license
+lists, reports and lockfiles. That also hid the names a tool acts on. Biome's `noRestrictedImports`
+that bans `openapi-fetch` was an error before the migration and passes after it, and an
+`ignoreDependencies` entry of knip names a package that is gone. Nothing tells the user.
+
+So the config of a tool that names an old package gets one step (`config-names-package`,
+`tool-config-names.ts`) with its lines. The file is not edited: a ban may be meant for the old
+package for good, and only the project knows. The names of all four packages count here, not the
+generator's alone, since no command is meant.
+
+*Which files.* No list of tools: it would be out of date at once, and the tool would be silent about the
+rest. A structured data file is the config of a tool by what it says itself:
+
+- it names its schema (`$schema`, also in the comment of the YAML language server), and that is
+  not a draft of JSON Schema, which makes the file a schema itself;
+- or it has a config's name (`.<tool>rc`, `.<tool>rc.json`, `<tool>.config.toml`);
+- or it has the name of a package that a manifest at or above it declares (`biome.json` and
+  `@biomejs/biome`).
+
+In the 696 real repositories 57 of 71 `biome.json`, 20 of 21 `knip.json`, 38 of 41 `renovate.json` and
+70 of 74 `.oxlintrc.json` name their schema; no license list or dependency report does. In a manifest the
+rule is turned around: each field that no package manager, Node or TypeScript defines is a tool's
+(`manifest-tool-fields.ts`), so `knip` and `eslintConfig` count and `keywords` does not.
+
+*Which names.* A name that is a value, a key or a part of a pattern (`^openapi-fetch$`,
+`openapi-fetch/**`, `node_modules/openapi-fetch`). A name in a sentence, in a comment, in the name of
+another package or in a path of the project's own is none. A line that another step covers gets no
+second one, and files whose names the migration renames itself (manifests, catalogs, import maps,
+TypeScript, Jest and Dependabot configs) are left to their readers.
+
+*Known limits.* A config with none of the three marks (`renovate.json` without a schema, a tool run
+by `npx` alone) stays silent, as before. A config written in JavaScript is a source file: a string that
+equals the name has a step there already.
 
 ### Build or reuse
 

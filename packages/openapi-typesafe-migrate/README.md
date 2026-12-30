@@ -360,6 +360,12 @@ The report lists each of these with the file and line:
 - strings that equal an old package name outside a module specifier (an object key, a label, a
   bundler option such as `external: ["openapi-fetch"]`): they are kept, because only you know
   whether they mean the package. Comments are not changed or reported;
+- the config of another tool that names an old package: a lint rule that bans an import, or an ignore
+  entry of a dependency check (`biome.json`, `.oxlintrc.json`, `knip.json`, `renovate.json`, the
+  `eslintConfig` or `knip` field of a `package.json`). Such a rule stops working without a word once the
+  package has its new name. One step per file, with the lines. The tool takes a data file for a
+  config when it has a `$schema`, a name like `.toolrc` or `tool.config.json`, or the name of a
+  package in your dependencies;
 - `swr-openapi` in your dependencies, until the alias is in place: it takes its client type from
   `openapi-fetch` (a peer dependency), so alias `openapi-fetch` to `openapi-typesafe-fetch` with
   `overrides` or `resolutions` (see

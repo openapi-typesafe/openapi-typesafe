@@ -23,15 +23,12 @@ async function migrated(files: Readonly<Record<string, string>>) {
 
 describe("migrateProject and structured data files in round 22", () => {
   it.each([
-    [".prettierrc", '{"overrides":[{"files":"openapi-typescript","options":{}}]}'],
-    [".eslintrc.json", '{\n  "ignorePatterns": [\n    "openapi-typescript"\n  ]\n}'],
     ["renovate.json", '{\n  "groupName": "openapi-typescript"\n}'],
     [
       ".github/renovate.json5",
       '{ packageRules: [{ matchPackageNames: ["openapi-typescript"] }] }\n',
     ],
     ["knip.json", '{\n  "ignoreDependencies": [\n    "openapi-typescript"\n  ]\n}'],
-    [".depcheckrc", 'ignores: ["openapi-typescript"]\n'],
     ["turbo.json", '{\n  "inputs": [\n    "openapi-typescript.config.ts"\n  ]\n}'],
     ["data/deps.csv", "name,version\nopenapi-typescript,7.0.0\n"],
     ["locales/en.po", 'msgid "openapi-typescript"\nmsgstr "openapi-typescript"\n'],
@@ -46,6 +43,20 @@ describe("migrateProject and structured data files in round 22", () => {
 
     expect(steps).toEqual([]);
   });
+
+  // The configs of tools have a step of their own since the audit of 1.0 (tool-config-names.ts).
+  it.each([
+    [".prettierrc", '{"overrides":[{"files":"openapi-typescript","options":{}}]}'],
+    [".eslintrc.json", '{\n  "ignorePatterns": [\n    "openapi-typescript"\n  ]\n}'],
+    [".depcheckrc", 'ignores: ["openapi-typescript"]\n'],
+  ])(
+    "migrateProject gives a bare name in the config %s no step as a command",
+    async (file, text) => {
+      const { steps } = await migrated({ [file]: text });
+
+      expect(steps.map(({ kind }) => kind)).toEqual(["config-names-package"]);
+    },
+  );
 
   it.each([
     [
