@@ -1,8 +1,10 @@
 import ts from "@typescript/typescript6";
 import type { SourceStringScanner } from "../../application/ports.js";
+import type { HostCommand } from "../../domain/host-scripts.js";
 import type { SourceString } from "../../domain/source-migration.js";
+import { commandCalls } from "./command-calls.js";
 import { parsedDeepEnough } from "./parse-depth.js";
-import { type ScriptRegion, scriptRegions } from "./script-regions.js";
+import { plainScriptKind, type ScriptRegion, scriptRegions } from "./script-regions.js";
 
 /**
  * The SourceStringScanner port on the TypeScript 6 parser (ADR-015). It finds every string
@@ -202,6 +204,16 @@ class TypescriptSourceStringScanner implements SourceStringScanner {
         .flatMap((region) => regionStrings(region, path))
         .sort((left, right) => left.start - right.start),
     );
+  }
+
+  commands(text: string, path: string): HostCommand[] {
+    const kind = plainScriptKind(path);
+    // A component or a document runs in a browser or a build, which starts no command.
+    return kind === undefined
+      ? []
+      : parsedDeepEnough(path, () =>
+          commandCalls(ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind)),
+        );
   }
 }
 

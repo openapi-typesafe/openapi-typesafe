@@ -1,0 +1,74 @@
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
+import { createTypescriptStringScanner } from "../../src/adapters/typescript-parser/source-strings.js";
+import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
+import { migrateProject } from "../../src/application/migrate-project.js";
+import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
+import { RecordingLogger } from "../fakes/recording-logger.js";
+import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { folderWith } from "./gnu-make.js";
+
+/**
+ * The oracle of the generators that a program starts itself: the real interpreter runs the file
+ * in a folder of its own, where the launchers and the generator are stubs that write the words
+ * they get to a log. Nothing is installed and nothing of the network is used.
+ */
+
+const RUN_TIMEOUT_MS = 60_000;
+const EXECUTABLE_MODE = 0o755;
+const LOG = "runs.log";
+const SYSTEM_PATH = ["/usr/bin", "/bin"];
+const GENERATORS = ["openapi-typescript", "openapi-typesafe"];
+const PROGRAMS = ["npx", "pnpm", "npm", "bunx", ...GENERATORS];
+const stub = (name: string): string =>
+  `#!/bin/sh\n{ printf 'RUN [${name}]'; for word in "$@"; do printf ' [%s]' "$word"; done; ` +
+  `echo; } >> "$RUNS_LOG"\n`;
+
+/** The words that each run of a stub got, one line per run. */
+export function startedRuns(interpreter: string, path: string, text: string): string[] {
+  const local = GENERATORS.map((name) => [`node_modules/.bin/${name}`, stub(name)]);
+  const folder = folderWith({ [path]: text, ...Object.fromEntries(local) });
+  const bin = folderWith(Object.fromEntries(PROGRAMS.map((name) => [name, stub(name)])));
+  try {
+    const programs = PROGRAMS.map((name) => join(bin, name));
+    const installed = GENERATORS.map((name) => join(folder, "node_modules/.bin", name));
+    for (const program of [...programs, ...installed]) {
+      chmodSync(program, EXECUTABLE_MODE);
+    }
+    const log = join(bin, LOG);
+    const { status, stderr } = spawnSync(interpreter, [path], {
+      cwd: folder,
+      encoding: "utf8",
+      env: { PATH: [bin, ...SYSTEM_PATH].join(delimiter), RUNS_LOG: log, HOME: bin },
+      timeout: RUN_TIMEOUT_MS,
+    });
+    if (status !== 0) {
+      throw new Error(`the program failed: ${stderr}`);
+    }
+    return existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : [];
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7" } });
+
+/** One file of a project after the migration with the real parsers, and the steps for it. */
+export async function migratedProgram(path: string, text: string) {
+  const files = new InMemoryProjectFiles({ "package.json": MANIFEST, [path]: text });
+  const migration = await migrateProject(
+    {
+      files,
+      rewriter: new StubCallbackRewriter(),
+      scanner: createTypescriptStringScanner(),
+      readers: { json: createJsonTextReader(), yaml: createYamlTextReader() },
+      logger: new RecordingLogger(),
+    },
+    { version: "1.0.0", isWrite: true },
+  );
+  const report = migration.files.find((file) => file.path === path);
+  return { text: files.files.get(path) ?? "", steps: report?.manualSteps ?? [] };
+}

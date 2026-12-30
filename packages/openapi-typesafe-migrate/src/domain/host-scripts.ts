@@ -1,4 +1,5 @@
 import type { Finding, Locate } from "./argument-findings.js";
+import { encodedWord, joinedCharacters } from "./exec-form-scripts.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import {
   type EmbeddedScript,
@@ -17,6 +18,38 @@ import type { Span } from "./source/span.js";
 /** A value of the language: a word, or words where the shell splits it. */
 export const HOST_VALUE = "$" + "{__host_value}";
 const BLANKS_RE = /\s+/;
+/** Any number of words that the language puts in a list (`...flags`, `*flags`). */
+const HOST_WORDS = "$" + "{__host_words[@]}";
+
+/** A piece of a word: characters with their places, or a part the program fills. */
+export interface HostPart extends PlacedCharacters {
+  readonly isOpen: boolean;
+  /** Whether an open part of a list may be any number of words (`anyWords`). */
+  readonly isMany?: boolean;
+}
+
+/** A word of a command, or a whole line of one, as the parts that the program joins. */
+export type HostWord = readonly HostPart[];
+
+/** A part that the program fills, written at `span`. */
+export const openPart = ({ start, end }: Span): HostPart => ({
+  text: "",
+  offsets: [start],
+  ends: [end],
+  isOpen: true,
+});
+
+/** An element of a list that may be any number of words, none too (`...flags`, `*flags`). */
+export const anyWords = (span: Span): HostPart[] => [{ ...openPart(span), isMany: true }];
+
+/**
+ * A command that a program starts: words that no shell splits, or a line that a shell reads,
+ * which joins the words of a list with blanks (`spawn("npx", ["a"], { shell: true })`).
+ */
+export interface HostCommand {
+  readonly form: "line" | "words";
+  readonly words: readonly HostWord[];
+}
 
 /** Text that stands for a piece of the Source, each of its characters placed at the piece. */
 export const standIn = (text: string, { start, end }: Span): PlacedCharacters => ({
@@ -80,4 +113,38 @@ export function filledScript(
   }
   const text = placedTogether([...parts, sliceCharacters(placed, from)]);
   return placedScript(source, text, "whole");
+}
+
+const quoted = (text: string): string => `"${text}"`;
+
+/** Where the file writes a part; an empty text (`""`) has no place of its own. */
+const spanOf = ({ offsets, ends }: HostPart): Span | undefined => {
+  const [start] = offsets;
+  const end = ends.at(-1);
+  return start === undefined || end === undefined ? undefined : { start, end };
+};
+
+/** What stands for an open part: one value, in quotes where no shell splits it, or many words. */
+const openText = (part: HostPart, value: string): PlacedCharacters =>
+  standIn(part.isMany === true ? quoted(HOST_WORDS) : value, spanOf(part) as Span);
+
+/** The characters of a part of a word that no shell splits: as they are, or one expansion. */
+const listPart = (part: HostPart): PlacedCharacters =>
+  part.isOpen ? openText(part, quoted(HOST_VALUE)) : encodedWord(part, part.offsets[0] ?? 0);
+
+/** The characters of a part of a line: a shell reads the text and splits a value in it. */
+const linePart = (part: HostPart): PlacedCharacters =>
+  part.isOpen ? openText(part, HOST_VALUE) : part;
+
+/** The shell text of a command that a program starts. */
+export function commandScript(source: string, { form, words }: HostCommand): EmbeddedScript {
+  const written = form === "line" ? linePart : listPart;
+  const texts = words.map((word) => placedTogether(word.map(written)));
+  return placedScript(source, joinedCharacters(texts), "whole");
+}
+
+/** Where the file writes a command: from its first part to its last. */
+export function commandSpan({ words }: HostCommand): Span {
+  const spans = words.flat().flatMap((part) => spanOf(part) ?? []);
+  return { start: spans[0]?.start ?? 0, end: spans.at(-1)?.end ?? 0 };
 }

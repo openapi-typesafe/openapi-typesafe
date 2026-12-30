@@ -1,4 +1,5 @@
 import type { GrowthCase } from "./growth-cases.js";
+import { migratedProgram } from "./program-oracle.js";
 import { stepsOf } from "./reader-growth-cases.js";
 
 /**
@@ -22,6 +23,12 @@ const numbered = (size: number, one: (index: number) => string): string =>
 
 /** The steps of the project with one file that the code reader reads. */
 const withTasks = (tasks: string) => stepsOf({ ...PROJECT, ".vscode/tasks.json": tasks });
+
+/** The length of a script that starts commands, after the migration with the real parser. */
+const withScript = async (script: string): Promise<number> => {
+  const text = `import { execSync } from "node:child_process";\n${script}`;
+  return (await migratedProgram("gen.mjs", text)).text.length;
+};
 
 export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a task list of N calls of a script and a package script": {
@@ -91,6 +98,31 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
         ...PROJECT,
         "mise.toml": `[${"a.".repeat(size)}tasks]\n${numbered(size, (index) => `k${index} = "npx openapi-typescript a"\n`)}`,
       }),
+  },
+  "a script of N names and N commands that start the generator": {
+    base: 200,
+    run: (size) =>
+      withScript(
+        numbered(
+          size,
+          (index) =>
+            `const run${index} = execSync;\nrun${index}("npx openapi-typescript a -it");\n`,
+        ),
+      ),
+  },
+  "a script of a chain of N names of one function": {
+    base: 200,
+    run: (size) =>
+      withScript(
+        `const run0 = execSync;\n${numbered(size, (index) => `const run${index + 1} = run${index};\nrun${index + 1}("npx openapi-typescript a");\n`)}`,
+      ),
+  },
+  "a script of a command of N joined strings and N holes": {
+    base: 200,
+    run: (size) =>
+      withScript(
+        `execSync("npx openapi-typescript a"${' + " b"'.repeat(size)} + \`${`${HOLE}x} `.repeat(size)}\`);\n`,
+      ),
   },
   "N backquotes and tripled quotes that nothing closes": {
     base: 1000,

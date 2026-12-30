@@ -143,7 +143,7 @@ export function singleFileHost(file: ts.SourceFile): ts.CompilerHost {
  * A checker for this one file: no default library and no module resolution, which binding names
  * by scope does not need.
  */
-function createChecker(file: ts.SourceFile): ts.TypeChecker {
+export function createChecker(file: ts.SourceFile): ts.TypeChecker {
   const options: ts.CompilerOptions = { noLib: true, noResolve: true, allowJs: true, types: [] };
   const host = singleFileHost(file);
   return ts.createProgram({ rootNames: [file.fileName], options, host }).getTypeChecker();

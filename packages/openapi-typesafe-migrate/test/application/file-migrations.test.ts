@@ -311,6 +311,7 @@ describe("fileMigrationFor", () => {
 
 describe("fileMigrationFor and a source file too deep for the parser", () => {
   const tooDeep = {
+    commands: () => [],
     scan: (): never => {
       throw new SourceTooDeepError("deep.ts");
     },
@@ -333,6 +334,7 @@ describe("fileMigrationFor and a source file too deep for the parser", () => {
 
   it("fileMigrationFor keeps another error of the parser", () => {
     const broken = {
+      commands: () => [],
       scan: (): never => {
         throw new TypeError("broken");
       },
