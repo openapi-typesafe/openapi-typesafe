@@ -1,10 +1,11 @@
 import { FLAG_RENAMES } from "../package-names.js";
+import { type CallPlace, CallPlaces, type WrittenPlace } from "./call-places.js";
 import type { GraphCall } from "./graph-calls.js";
 
 /**
  * The answer record of the net (docs/architecture/migrate-call-graph.md, "The answer record"): the
- * calls that the readers of the graph saw reach one body, by their `path:line`, each with the old
- * flags that were among the words they saw it pass.
+ * calls that the readers of the graph saw reach one body, by their place, each with the old flags
+ * that were among the words they saw it pass.
  */
 
 const WORD_END_RE = /[\s=]+/;
@@ -23,27 +24,22 @@ function wordsOf({ pieces, names, passed }: GraphCall): string[] {
 }
 
 export class SeenFlags {
-  private readonly places = new Map<string, Set<string>>();
+  private readonly places = new CallPlaces<ReadonlySet<string>>();
 
   /** Keeps a call with the words it was seen to pass. */
-  add(location: string, words: readonly string[]): void {
-    const before = this.places.get(location) ?? [];
-    this.places.set(location, new Set([...before, ...oldFlagsIn(words)]));
+  add(place: CallPlace, words: readonly string[]): void {
+    this.places.add(place, new Set(oldFlagsIn(words)));
   }
 
   /** Keeps a call of the graph; one that a file only shows is no reading of it. */
   addCall(call: GraphCall): void {
     if (call.isShown !== true) {
-      this.add(call.location, wordsOf(call));
+      this.add(call, wordsOf(call));
     }
   }
 
-  hasCall(location: string): boolean {
-    return this.places.has(location);
-  }
-
-  /** Whether a call at a place was seen to pass every one of the flags. */
-  hasFlags(location: string, flags: readonly string[]): boolean {
-    return flags.every((flag) => this.places.get(location)?.has(flag) === true);
+  /** The old flags of each call at a place. */
+  flagsAt(place: WrittenPlace): readonly ReadonlySet<string>[] {
+    return this.places.at(place);
   }
 }

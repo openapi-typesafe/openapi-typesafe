@@ -19,12 +19,18 @@ const SCRIPTS_KEY = "scripts";
 export interface ScriptText {
   readonly text: string;
   readonly line: number;
+  /** Where a character of the command stands in the manifest. */
+  readonly offsetOf: (index: number) => number;
 }
 
-const scriptText = (value: TreeScalar, lineOf: (offset: number) => number): ScriptText => ({
-  text: value.value,
-  line: lineOf(value.start),
-});
+/** A character of a JSON string as written, an escape as one. */
+const CHARACTER_RE = /\\(?:u[\da-f]{4}|.)|./gi;
+
+/** Where each character of a string of a manifest's text stands there. */
+export function characterOffsets({ content: { start, end } }: TreeScalar, text: string) {
+  const written = [...text.slice(start, end).matchAll(CHARACTER_RE)].map(({ index }) => index);
+  return (index: number): number => start + (written[index] ?? end - start);
+}
 
 /** The document of a manifest text, or undefined for one that does not parse. */
 export function manifestDocument(text: string, readers: DocumentReaders): TreeNode | undefined {
@@ -48,7 +54,10 @@ export function readManifest(text: string, readers: DocumentReaders) {
   const document = manifestDocument(text, readers);
   const lineOf = lineLocator(text);
   const scripts = new Map(
-    manifestScripts(document).map(({ name, value }) => [name, scriptText(value, lineOf)] as const),
+    manifestScripts(document).map(({ name, value }): [string, ScriptText] => {
+      const offsetOf = characterOffsets(value, text);
+      return [name, { text: value.value, line: lineOf(value.start), offsetOf }];
+    }),
   );
   const names: ManifestNames = {
     packageName: packageName(document),

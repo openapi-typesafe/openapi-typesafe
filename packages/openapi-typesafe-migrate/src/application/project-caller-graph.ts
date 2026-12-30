@@ -174,7 +174,8 @@ function shellCallsOf({ texts, isShellText, siteOf }: ShellTexts) {
             const locate = (offset: number) => `${path}:${lineOf(offset)}`;
             const found = findInvocations(text);
             const sourced = sourcedNames(found.invocations, () => siteOf(path));
-            const reading = { path, locate, sourced, isEditable: true, isWholeFile: true };
+            const place = { path, locate, offsetOf: (offset: number) => offset };
+            const reading = { ...place, sourced, isEditable: true, isWholeFile: true };
             return new ShellCalls(found, reading);
           });
     known.set(path, calls);

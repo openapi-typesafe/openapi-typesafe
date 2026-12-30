@@ -1,3 +1,4 @@
+import type { WrittenPlace } from "../domain/call-graph/call-places.js";
 import type { CallerGraph } from "../domain/call-graph/caller-graph.js";
 import type { BodyKey } from "../domain/call-graph/graph-calls.js";
 import type { ReachedBody } from "../domain/call-graph/reached-bodies.js";
@@ -16,10 +17,10 @@ import { lastSegment } from "./segment-index.js";
  */
 
 /**
- * Whether there is an answer record for a call at a `path:line`, which writes the callee as `word`:
+ * Whether there is an answer record for a call at a place, which writes the callee as `word`:
  * a reader saw it reach the body with all the flags, or proved that it runs another.
  */
-type IsAnswered = (location: string, word: string, flags: readonly string[]) => boolean;
+type IsAnswered = (at: WrittenPlace, word: string, flags: readonly string[]) => boolean;
 
 /** What a text names to run a body: a script file, a package.json script, a recipe, a function. */
 export type CalleeKind = "file" | "script" | "recipe" | "function";
@@ -62,7 +63,6 @@ const KINDS: ReadonlyMap<string, CalleeKind> = new Map([
 ]);
 const MANIFEST = "manifest";
 const KEY_SEPARATOR = "\u0000";
-const LOCATION_SEPARATOR = ":";
 
 /** Whether the plan renamed the generator of a body. */
 function isRenamedBody(body: BodyKey, isRenamed: IsRenamed): boolean {
@@ -91,10 +91,9 @@ interface FrontEnds {
  * The calls of a function's name that the graph reads in a shell text. It knows which definition
  * each runs, so its answer holds also where that one is no callee.
  */
-function functionCalls({ callsOf }: FrontEnds): (location: string, name: string) => SeenFlags {
+function functionCalls({ callsOf }: FrontEnds): (path: string, name: string) => SeenFlags {
   const known = new Map<string, SeenFlags>();
-  return (location, name) => {
-    const path = location.slice(0, location.lastIndexOf(LOCATION_SEPARATOR));
+  return (path, name) => {
     const key = [path, name].join(KEY_SEPARATOR);
     const seen = known.get(key) ?? new SeenFlags();
     if (!known.has(key)) {
@@ -113,20 +112,20 @@ function functionCalls({ callsOf }: FrontEnds): (location: string, name: string)
  */
 function answersOf(read: FrontEnds, index: IndexAnswers) {
   const functions = functionCalls(read);
-  const ownCalls = (kind: CalleeKind, name: string, location: string) =>
+  const ownCalls = (kind: CalleeKind, name: string, path: string) =>
     kind === "function"
-      ? [functions(location, name)]
+      ? [functions(path, name)]
       : // The words after `just` may be written where a script of the name is looked for.
         [read.justfiles.callsNamed(name), kind === "script" ? index.scripts.get(name) : undefined];
   return (kind: CalleeKind, name: string, seen: readonly SeenFlags[]): IsAnswered =>
-    (location, word, flags) => {
-      const calls = [...seen, ...ownCalls(kind, name, location)].filter(
-        (one) => one?.hasCall(location) === true,
+    (at, word, flags) => {
+      const calls = [...seen, ...ownCalls(kind, name, at.path)].flatMap(
+        (one) => one?.flagsAt(at) ?? [],
       );
       const isOther = kind === "script" || kind === "recipe";
       return calls.length > 0
-        ? calls.some((one) => one?.hasFlags(location, flags))
-        : isOther && index.runsOther(kind === "recipe", location, word, flags);
+        ? calls.some((one) => flags.every((flag) => one.has(flag)))
+        : isOther && index.runsOther(kind === "recipe", at, word, flags);
     };
 }
 

@@ -203,3 +203,25 @@ export const OTHER_COMMAND_FILES: readonly CallingFile[] = [
   },
   { name: "a comment at the end", path: "x.sh", text: "pnpm gen # docker exec -it db psql\n" },
 ];
+
+/** The calls that a reader reads and that give no old flag to the root's `gen`. */
+const READ_CALLS: Readonly<Record<string, string>> = {
+  "another script": 'execSync("pnpm lint gen -it", o);',
+  "a program that prints": 'execSync("echo gen -it", o);',
+  "words of another script": 'spawnSync("pnpm", ["lint", "gen", "-it"], o);',
+};
+/** The calls of `gen` that no reader reads: a string that the program runs later. */
+const LATER_CALLS: Readonly<Record<string, string>> = {
+  "a list": 'for (const c of ["pnpm gen -it"]) execSync(c, o);',
+  "a name": 'const c = "pnpm gen -it"; execSync(c, o);',
+  "a key": 'const t = { a: "echo gen -it", b: "pnpm gen -it" }; execSync(t.b, o);',
+};
+
+/** Files that write a read call and an unread one on one line, in both orders. */
+export const ONE_LINE_FILES: readonly CallingFile[] = Object.entries(READ_CALLS).flatMap(
+  ([read, first]) =>
+    Object.entries(LATER_CALLS).flatMap(([later, second]) => [
+      { name: `${read}, then ${later}`, path: "b.mjs", text: `${first} ${second}\n` },
+      { name: `${later}, then ${read}`, path: "b.mjs", text: `${second} ${first}\n` },
+    ]),
+);

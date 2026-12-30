@@ -1,6 +1,7 @@
 import { pushTo } from "../list-append.js";
-import { type PlacedCommandText, textLines } from "../project-commands.js";
+import { type PlacedCommandText, textPlaces } from "../project-commands.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import { commandSpan } from "./call-places.js";
 import type { GraphCall } from "./graph-calls.js";
 import { namedSegment } from "./shell-bodies.js";
 import { type LineTarget, wordRun } from "./text-line-calls.js";
@@ -16,14 +17,15 @@ export class HostTextCalls {
   private readonly byName = new Map<string, (() => GraphCall)[]>();
 
   constructor(path: string, text: string, texts: readonly PlacedCommandText[]) {
-    const linesOf = textLines(text);
+    const placesOf = textPlaces(text);
     for (const placed of texts) {
-      const lineAt = linesOf(placed);
+      const { lineAt, offsetAt } = placesOf(placed);
       for (const invocation of findInvocations(placed.text, placed.holes).invocations) {
+        const span = commandSpan(invocation.words, offsetAt);
         for (const [index, word] of invocation.words.entries()) {
           const run = () => {
             const call = wordRun(invocation, index, `${path}:${lineAt(word.start)}`);
-            return { ...call, path, at: placed.offset + word.start };
+            return { ...call, path, at: placed.offset + word.start, span };
           };
           pushTo(this.byName, word.value, run);
           pushTo(this.bySegment, namedSegment(word.value) ?? "", run);

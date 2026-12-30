@@ -16,6 +16,7 @@ import {
   sourcedWords,
   type TextCall,
 } from "./appended-calls.js";
+import { commandSpan } from "./call-places.js";
 import type { ArgPiece } from "./caller-slots.js";
 import { CommandIndex } from "./command-index.js";
 import { mayExpand } from "./expanding-parts.js";
@@ -300,8 +301,8 @@ export class ShellCalls {
       from: this.bodyOf(invocation),
       path: this.reading.path,
       edge: appendedEdge(invocation, at),
-      at: word.start,
-      location: this.reading.locate(word.start),
+      ...{ at: word.start, location: this.reading.locate(word.start) },
+      span: commandSpan(invocation.words, this.reading.offsetOf),
       pieces,
       passed,
       isSure:

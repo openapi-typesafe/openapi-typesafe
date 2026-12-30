@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type CallingFile,
   HIDDEN_WORD_FILES,
+  ONE_LINE_FILES,
   OPEN_FOLDER_FILES,
   OTHER_COMMAND_FILES,
   WEB_FOLDER_FILES,
@@ -90,4 +91,33 @@ describe("migrateProject and an old flag that another command gets", () => {
       expect(found).toMatchObject({ root: true, steps: 0 });
     });
   }
+});
+
+describe("migrateProject and two calls on one line", () => {
+  for (const file of ONE_LINE_FILES) {
+    it(`migrateProject answers for the read call alone: ${file.name}`, async () => {
+      const found = await outcome({ [ROOT]: manifest("lint", "gen") }, file);
+
+      expect(found.steps).toBeGreaterThan(0);
+    });
+  }
+
+  it("migrateProject finds an unread call of a manifest on one line", async () => {
+    const scripts = { gen: "openapi-typescript a.yaml", say: "echo gen -it" };
+    const text = JSON.stringify({ scripts, notes: { a: "pnpm gen -it" } });
+
+    const { allSteps } = await migratedMakefile({ [ROOT]: text }, {});
+
+    expect(allSteps).not.toEqual([]);
+  });
+
+  it("migrateProject finds the place of a command after escapes", async () => {
+    const scripts = { gen: "openapi-typescript a.yaml", say: 'echo "a" "b" "c" "d" "e" gen -it' };
+    const text = JSON.stringify({ scripts }, null, 2);
+
+    const { files, allSteps } = await migratedMakefile({ [ROOT]: text }, {});
+
+    expect(files[ROOT]).toContain(NEW_NAME);
+    expect(allSteps).toEqual([]);
+  });
 });

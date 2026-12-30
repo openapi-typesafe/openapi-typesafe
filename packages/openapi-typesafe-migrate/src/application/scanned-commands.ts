@@ -13,9 +13,10 @@ import { commentMarkOf } from "./project-file-names.js";
  * program's lists and strings over several lines are read by its own reader (host-files.ts).
  */
 
-/** The words of one command, and the line of each. */
+/** The words of one command, and where each stands: its offset in the file and its line. */
 export interface ScannedCommand {
   readonly words: readonly string[];
+  readonly offsets: readonly number[];
   readonly lines: readonly number[];
 }
 
@@ -73,16 +74,21 @@ function withoutComment(line: string, mark: string | undefined): string {
 class CommandScan {
   readonly found: ScannedCommand[] = [];
   private words: string[] = [];
-  private lines: number[] = [];
+  private offsets: number[] = [];
+  private readonly lineOf: (offset: number) => number;
+
+  constructor(text: string) {
+    this.lineOf = lineLocator(text);
+  }
 
   /** Reads a piece of text; `goesOn` says whether its last command does in the next piece. */
-  feed(text: string, lineAt: (index: number) => number, goesOn: boolean): void {
+  feed(text: string, offsetAt: (index: number) => number, goesOn: boolean): void {
     for (const match of text.matchAll(TOKEN_RE)) {
       if (OPERATORS.has(match[0])) {
         this.end();
       } else {
         this.words.push(match[0]);
-        this.lines.push(lineAt(match.index));
+        this.offsets.push(offsetAt(match.index));
       }
     }
     if (!goesOn) {
@@ -92,20 +98,24 @@ class CommandScan {
 
   end(): void {
     if (this.words.length > 0) {
-      this.found.push({ words: this.words, lines: this.lines });
+      const { words, offsets } = this;
+      this.found.push({ words, offsets, lines: offsets.map(this.lineOf) });
     }
     this.words = [];
-    this.lines = [];
+    this.offsets = [];
   }
 }
 
 /** The commands of a document: those of its code, each code span a text of its own. */
 function documentCommands(scan: CommandScan, lines: readonly string[]): void {
+  let start = 0;
   for (const [index, pieces] of documentCode(lines).entries()) {
     const line = lines[index] ?? "";
     for (const piece of pieces) {
-      scan.feed(piece, () => index + 1, piece === line && isContinued(line));
+      const offset = start + line.indexOf(piece);
+      scan.feed(piece, (at) => offset + at, piece === line && isContinued(line));
     }
+    start += line.length + 1;
   }
 }
 
@@ -115,7 +125,10 @@ function lineCommands(scan: CommandScan, path: string, lines: readonly string[])
   const mark = commentMarkOf(path);
   let depth = 0;
   let start = 0;
+  let next = 0;
   for (const [index, line] of lines.entries()) {
+    const offset = next;
+    next += line.length + 1;
     if (skipped.has(index)) {
       continue;
     }
@@ -125,17 +138,17 @@ function lineCommands(scan: CommandScan, path: string, lines: readonly string[])
     depth = isInList ? Math.max(depth + opened, 0) : 0;
     const code = withoutComment(line, mark);
     let from = 0;
-    for (const start of commandStarts(code)) {
-      scan.feed(code.slice(from, start), () => index + 1, false);
-      from = start;
+    for (const end of [...commandStarts(code), code.length]) {
+      const at = offset + from;
+      const goesOn = end === code.length && (depth > 0 || isContinued(code));
+      scan.feed(code.slice(from, end), (index) => at + index, goesOn);
+      from = end;
     }
-    scan.feed(code.slice(from), () => index + 1, depth > 0 || isContinued(code));
   }
 }
 
 /** The commands of the lists and strings that a program writes over several lines. */
-function programCommands(scan: CommandScan, texts: readonly HostText[], text: string): void {
-  const lineOf = lineLocator(text);
+function programCommands(scan: CommandScan, texts: readonly HostText[]): void {
   for (const { text: command, offset, offsetOf } of texts) {
     scan.end();
     const placeOf = offsetOf ?? ((index: number) => offset + index);
@@ -143,7 +156,7 @@ function programCommands(scan: CommandScan, texts: readonly HostText[], text: st
     for (const line of command.split(NEWLINE)) {
       const start = next;
       next += line.length + 1;
-      scan.feed(line, (index) => lineOf(placeOf(start + index)), isContinued(line));
+      scan.feed(line, (index) => placeOf(start + index), isContinued(line));
     }
   }
 }
@@ -154,7 +167,7 @@ export function scannedCommands(
   text: string,
   hosts: HostFiles,
 ): readonly ScannedCommand[] {
-  const scan = new CommandScan();
+  const scan = new CommandScan(text);
   const lines = text.split(NEWLINE);
   if (isDocumentFile(path)) {
     documentCommands(scan, lines);
@@ -162,7 +175,7 @@ export function scannedCommands(
     // The mark of a generated file is no reason here: a program that a tool wrote still runs.
     lineCommands(scan, path, lines);
     if (isProgramFile(path)) {
-      programCommands(scan, hosts.textsOf(path, text), text);
+      programCommands(scan, hosts.textsOf(path, text));
     }
   }
   scan.end();

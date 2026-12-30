@@ -157,11 +157,10 @@ function generatorRun(command: ProjectCommand, names: ReadonlySet<string>) {
 }
 
 /** The step of a run of a generator image: none where it passes known words and no old flag. */
-function runStep(command: ProjectCommand, { passed }: ContainerRun): ManualStep[] {
+function runStep({ location }: ProjectCommand, { passed }: ContainerRun): ManualStep[] {
   if (passed.kind === "closed" && passed.items.length === 0) {
     return [];
   }
-  const location = `${command.path}:${command.line}`;
   const edge = passed.kind === "open" ? passed.edge : undefined;
   return [{ kind: "caller-arguments", location, flags: passed.items, edge, isImageRun: true }];
 }

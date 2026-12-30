@@ -30,6 +30,19 @@ export const CALL_FLAG_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     base: 500,
     run: (size) => withProcfile(`a: pnpm ${"gen ".repeat(size)}-it\n`),
   },
+  "a read command that names one script N times": {
+    base: 500,
+    run: (size) =>
+      stepsOf({ ...PROJECT, "a.mjs": `execSync("echo ${"gen ".repeat(size)}-it");\n` }),
+  },
+  "a line of N read calls and a call that no reader reads": {
+    base: 100,
+    run: (size) =>
+      stepsOf({
+        ...PROJECT,
+        "a.mjs": `${'execSync("echo gen -it");'.repeat(size)}f(["pnpm gen -it"]);\n`,
+      }),
+  },
   "a command of N continued lines": {
     base: 500,
     run: (size) => withProcfile(`a: pnpm gen ${"\\\n  -it ".repeat(size)}\n`),

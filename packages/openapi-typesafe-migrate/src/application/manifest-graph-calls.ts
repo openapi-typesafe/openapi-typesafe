@@ -37,8 +37,8 @@ export class ManifestGraphCalls {
     this.commands = commands;
     this.runs = new ScriptRuns(shellsOf);
     for (const [manifest, scripts] of commands?.manifests ?? []) {
-      for (const [name, { text, line }] of scripts) {
-        this.scripts.set(scriptTextPath(manifest, name), { manifest, name, text, line });
+      for (const [name, script] of scripts) {
+        this.scripts.set(scriptTextPath(manifest, name), { manifest, name, ...script });
       }
     }
   }
@@ -69,7 +69,7 @@ export class ManifestGraphCalls {
     if (written === undefined || script === undefined || text === undefined) {
       return written === undefined ? [] : [written];
     }
-    const run = this.bunTexts.get(path) ?? scriptTextCalls({ ...script, text });
+    const run = this.bunTexts.get(path) ?? scriptTextCalls({ ...script, text, offsetOf: () => 0 });
     this.bunTexts.set(path, run);
     return [written, run];
   }

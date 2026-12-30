@@ -26,6 +26,7 @@ import type { ManifestNames } from "../domain/workspace-packages.js";
 import { HostFiles, isHostFile, isProgramFile, mayRunCommands } from "./host-files.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import {
+  characterOffsets,
   manifestDocument,
   manifestScripts,
   readManifest,
@@ -93,6 +94,7 @@ const holdsCommands = (path: string): boolean =>
 const scriptTexts = (path: string, text: string, readers: DocumentReaders): PlacedCommandText[] =>
   manifestScripts(manifestDocument(text, readers)).map(({ name, value }) => ({
     ...{ offset: value.content.start, text: value.value, folder: folderOf(path), script: name },
+    offsetOf: characterOffsets(value, text),
   }));
 
 /** The words of a manager's or just's call before the name of what it runs. */
@@ -173,8 +175,10 @@ function bunCommands(manifests: Iterable<string>, reading: IndexReading): Projec
     const text = reading.context.texts.get(path) ?? "";
     return scriptTexts(path, text, reading.readers).flatMap((written) => {
       const run = bunScriptText(written.text);
+      // The words that bun puts in stand nowhere in the file: the written ones answer for a call.
+      const offsetOf = () => written.offset;
       const commandsOf = (one: string) =>
-        fileCommands({ path, text, texts: [{ ...written, text: one }] }, () => true);
+        fileCommands({ path, text, texts: [{ ...written, text: one, offsetOf }] }, () => true);
       return run === undefined ? [] : changedCommands(commandsOf(written.text), commandsOf(run));
     });
   });

@@ -114,12 +114,12 @@ function targetCalls({ words }: ScannedCommand, targets: ReadonlyMap<string, Tar
   });
 }
 
-/** Whether no step and no answer record covers a flagged call at any of its lines. */
-function isUnanswered({ path }: CallScanFile, covers: CoversLine, call: FlaggedCall): boolean {
-  const { callee, word, flags } = call;
-  const isAnswered = (line: number) =>
-    call.isAnswerable && callee.isAnswered(`${path}:${line}`, word, flags);
-  return !call.lines.some((line) => covers(path, line) || isAnswered(line));
+/** Whether no answer record is of a flagged call at its place in a command. */
+function isUnanswered(path: string, { lines, offsets }: ScannedCommand, call: FlaggedCall) {
+  const { callee, word, index, flags } = call;
+  const locations = new Set([lines[0], lines[index]].map((line) => `${path}:${line}`));
+  const place = { path, at: offsets[index] ?? 0, locations };
+  return !(call.isAnswerable && callee.isAnswered(place, word, flags));
 }
 
 /** Whether the text of a call may run the function: it names the file that defines it. */
@@ -131,12 +131,13 @@ const seesFunction = ({ path, text = "" }: CallScanFile, { callee }: FlaggedCall
 /** The owners of the renamed generators that one command gives old flags, with those flags. */
 function commandCalls(file: CallScanFile, command: ScannedCommand, callees: Callees) {
   const { covers, names, targets } = callees;
+  if (command.lines.some((line) => covers(file.path, line))) {
+    return [];
+  }
   const calls = names
-    .callsIn(command)
-    .filter((call) => isUnanswered(file, covers, call) && seesFunction(file, call))
+    .callsIn(command, (call) => isUnanswered(file.path, command, call) && seesFunction(file, call))
     .map(({ callee, flags }): [string, readonly string[]] => [callee.owner, flags]);
-  const isCovered = command.lines.some((line) => covers(file.path, line));
-  return isCovered ? calls : [...calls, ...targetCalls(command, targets)];
+  return [...calls, ...targetCalls(command, targets)];
 }
 
 /** What the plan renamed and texts may call, and the lines its steps cover. */

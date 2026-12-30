@@ -110,9 +110,9 @@ export const writtenPieces = (values: readonly string[]): ArgPiece[] =>
   }));
 
 /** The call of a command that no shell text gives, with no words yet. */
-export const commandCall = ({ path, line, script }: ProjectCommand): GraphCall => ({
+export const commandCall = ({ path, location, script, span }: ProjectCommand): GraphCall => ({
   ...{ from: script === undefined ? undefined : manifestBody(path, script) },
-  ...{ path, at: 0, location: `${path}:${line}` },
+  ...{ path, at: 0, location, span },
   pieces: [],
   isSure: false,
   isEditable: false,
