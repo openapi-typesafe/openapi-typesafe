@@ -2,15 +2,19 @@
 "openapi-typesafe": patch
 ---
 
-More `$ref`s into a schema compile and get the type they point at:
+A `$ref` into a part of another schema or operation compiles and has the type it points at. These
+did not compile:
 
-- A `$ref` into the `content` of a header or parameter follows the generated type: the media type
-  member of a header (`components["headers"]["H"]["text/plain"]`), or with the
-  `parameter-header-content` fix the media type's type itself. A parameter typed `string` and
-  `content` next to a `schema` are typed in place. Before, `["content"]["text/plain"]["schema"]`
-  did not compile (TS2339).
-- With `--read-write-markers`, a `$ref` through an optional property gets `NonNullable` as
-  without the flag; one through a `$Read` or `$Write` property is typed in place.
-- A `$ref` through a property with a `default` that the output makes optional (in a request body,
-  or under a property named `hyperparameters`) gets `NonNullable`: the property is read as
-  optional or required by where it is, not where the `$ref` is.
+- through an optional or nullable property
+  (`#/components/schemas/Pet/properties/owner/properties/name`), also where `Pet` has a
+  `discriminator`, `oneOf` or `anyOf`;
+- into `items`, `prefixItems`, `allOf/0`, `oneOf/0`, `patternProperties` or `unevaluatedProperties`,
+  and into the `schema` or `content` of a parameter or header;
+- to a parameter of another operation (`#/paths/~1a/get/parameters/0`) whose location has only
+  optional parameters;
+- with `--path-params-as-types`, into a path with a `number` or `boolean` parameter;
+- with `--exclude-deprecated`, to a property it leaves out;
+- to a key with `~`, `/` or `%` in another file.
+
+A `$ref` to `#/$defs/<name>` is no longer `never` (upstream
+[#2664](https://github.com/openapi-ts/openapi-typescript/issues/2664)).
