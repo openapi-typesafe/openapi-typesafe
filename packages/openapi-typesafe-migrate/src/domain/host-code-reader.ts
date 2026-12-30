@@ -29,6 +29,7 @@ export interface CodeLanguage {
 }
 
 const NEWLINE = "\n";
+const COMMENT_END = "*/";
 const BACKSLASH = "\\";
 const BACKQUOTE = "`";
 const OPENERS = "([{";
@@ -52,6 +53,8 @@ export class HostCodeReader {
   private readonly language: CodeLanguage;
   private readonly frames: HostFrames;
   private at = 0;
+  /** Where each mark is next (`nextOf`). */
+  private readonly marks = new Map<string, number>();
   /** Whether a quote that may span lines was never closed: then no later one is. */
   private hasOpenQuote = false;
 
@@ -105,18 +108,26 @@ export class HostCodeReader {
     if (!isLine && !isBlock) {
       return false;
     }
-    const end = isLine ? text.indexOf(NEWLINE, at) : text.indexOf("*/", at + 2);
+    const end = isLine ? text.indexOf(NEWLINE, at) : text.indexOf(COMMENT_END, at + 2);
     this.at = end < 0 ? text.length : end + (isLine ? 0 : 2);
     return true;
   }
 
   /** Whether a `/*` is glued to a name and closed nowhere on its line: `image/*` in JSX text. */
   private isMediaType(): boolean {
-    const { text, at } = this;
-    const lineEnd = text.indexOf(NEWLINE, at);
-    const end = text.indexOf("*/", at + 2);
-    const isClosed = end >= 0 && (lineEnd < 0 || end < lineEnd);
-    return this.frames.nameEndingAt(at) !== undefined && !isClosed;
+    const isClosed = this.nextOf(COMMENT_END, this.at + 2) < this.nextOf(NEWLINE, this.at);
+    return this.frames.nameEndingAt(this.at) !== undefined && !isClosed;
+  }
+
+  /** Where a mark is next, or Infinity; searched once for all the offsets before it. */
+  private nextOf(mark: string, from: number): number {
+    let next = this.marks.get(mark) ?? -1;
+    if (next < from) {
+      const found = this.text.indexOf(mark, from);
+      next = found < 0 ? Number.POSITIVE_INFINITY : found;
+      this.marks.set(mark, next);
+    }
+    return next;
   }
 
   /** Whether a quote that goes on over lines stands after a word of a text (`the \` key`). */

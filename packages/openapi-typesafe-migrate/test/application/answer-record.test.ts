@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type CallingFile,
+  GUESSED_FOLDER_FILES,
   HIDDEN_WORD_FILES,
   ONE_LINE_FILES,
   OPEN_FOLDER_FILES,
@@ -49,6 +50,52 @@ describe("migrateProject and a call that starts in another folder", () => {
       expect(found.steps).toBeGreaterThan(0);
     });
   }
+
+  for (const file of GUESSED_FOLDER_FILES) {
+    it(`migrateProject takes a folder without the script for a wrong guess: ${file.name}`, async () => {
+      const found = await outcome({ [ROOT]: manifest(), [WEB]: manifest("gen") }, file);
+
+      expect(found.steps).toBeGreaterThan(0);
+    });
+  }
+
+  it("migrateProject gives no step to a script that another package has and that is no generator", async () => {
+    const web = JSON.stringify({ scripts: { gen: "openapi-typescript a.yaml", test: "vitest" } });
+    const call = {
+      name: "a test",
+      path: ".gitlab-ci.yml",
+      text: "a:\n  script: npm run test -- -it\n",
+    };
+
+    const found = await outcome({ [ROOT]: manifest(), [WEB]: web }, call);
+
+    expect(found).toEqual({ root: false, web: true, steps: 0 });
+  });
+
+  for (const call of ['npm run "gen:$KIND" -- -it', 'npx run-s "gen:* -- -it"']) {
+    it(`migrateProject takes a folder without a script of the pattern for a wrong guess: ${call}`, async () => {
+      const text = `a:\n  script:\n    - cd web\n    - ${call}\n`;
+      const file = { name: "a pattern", path: ".gitlab-ci.yml", text };
+
+      const found = await outcome({ [ROOT]: manifest("lint"), [WEB]: manifest("gen:a") }, file);
+
+      expect(found.steps).toBeGreaterThan(0);
+    });
+  }
+
+  it("migrateProject finds the other names of a restart in the folder that has them", async () => {
+    const root = JSON.stringify({ scripts: { start: "openapi-typescript a.yaml" } });
+    const web = JSON.stringify({ scripts: { restart: "echo" } });
+    const call = {
+      name: "a restart",
+      path: ".gitlab-ci.yml",
+      text: "a:\n  script: npm restart -- -it\n",
+    };
+
+    const found = await outcome({ [ROOT]: root, [WEB]: web }, call);
+
+    expect(found.steps).toBeGreaterThan(0);
+  });
 
   for (const file of OPEN_FOLDER_FILES) {
     it(`migrateProject keeps each script that may run: ${file.name}`, async () => {

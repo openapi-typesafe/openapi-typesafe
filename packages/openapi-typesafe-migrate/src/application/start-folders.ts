@@ -23,8 +23,6 @@ const OWN_FOLDER_FILES: ReadonlySet<string> = new Set([
   ...[MANIFEST_FILE, LINT_STAGED_JSON_FILE, "pyproject.toml", "Rakefile", "tasks.json"],
   ...[...LINT_STAGED_YAML_FILES, ...DENO_CONFIG_FILES],
 ]);
-/** What moves a program to another folder, or gives a command one the reader may not see. */
-export const MOVES_FOLDER_RE = /\b(?:chdir|cwd|current_dir)\b|\.Dir\b|\b(?:cd|dir|directory)\s*\(/;
 
 /** Where the commands of a file start (above); `isScript` for a program or a shell script. */
 export function startFolders(

@@ -225,3 +225,47 @@ export const ONE_LINE_FILES: readonly CallingFile[] = Object.entries(READ_CALLS)
       { name: `${later}, then ${read}`, path: "b.mjs", text: `${second} ${first}\n` },
     ]),
 );
+
+/** The files whose commands start in the folder of another line, which the tool only guesses. */
+export const GUESSED_FOLDER_FILES: readonly CallingFile[] = [
+  {
+    name: "a GitLab script",
+    path: ".gitlab-ci.yml",
+    text: `a:\n  script:\n    - cd web\n    - ${CALL}\n`,
+  },
+  {
+    name: "a GitLab before_script",
+    path: ".gitlab-ci.yml",
+    text: `a:\n  before_script:\n    - cd web\n  script:\n    - ${CALL}\n`,
+  },
+  {
+    name: "an AWS buildspec",
+    path: "buildspec.yml",
+    text: `version: 0.2\nphases:\n  build:\n    commands:\n      - cd web\n      - ${CALL}\n`,
+  },
+  {
+    name: "a Drone step",
+    path: ".drone.yml",
+    text: `kind: pipeline\nsteps:\n  - name: a\n    commands:\n      - cd web\n      - ${CALL}\n`,
+  },
+  {
+    name: "a Travis script",
+    path: ".travis.yml",
+    text: `before_script: cd web\nscript:\n  - ${CALL}\n`,
+  },
+  {
+    name: "a justfile setting",
+    path: "justfile",
+    text: `set working-directory := "web"\n\na:\n  ${CALL}\n`,
+  },
+  {
+    name: "a make recipe in one shell",
+    path: "Makefile",
+    text: `.ONESHELL:\na:\n\tcd web\n\t${CALL}\n`,
+  },
+  {
+    name: "a checkout with a path",
+    path: ".github/workflows/a.yml",
+    text: `on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v6\n        with: { path: src }\n      - run: cd src/web\n      - run: ${CALL}\n`,
+  },
+];

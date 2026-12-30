@@ -11,6 +11,9 @@ export const FOLDER_KEYS: ReadonlySet<string> = new Set([
   ...["working-directory", "workingDirectory", "workingDir"],
 ]);
 
+/** What moves a program to another folder, or gives a command one the reader may not see. */
+export const MOVES_FOLDER_RE = /\b(?:chdir|cwd|current_dir)\b|\.Dir\b|\b(?:cd|dir|directory)\s*\(/;
+
 /** The programs that run a command where the project's folders say nothing: in a container. */
 export const CONTAINER_PROGRAMS: ReadonlySet<string> = new Set([
   ...["docker", "docker-compose", "podman", "podman-compose", "nerdctl", "kubectl", "ssh"],

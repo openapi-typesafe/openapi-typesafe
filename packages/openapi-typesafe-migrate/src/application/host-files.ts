@@ -1,6 +1,7 @@
 import { HostTextCalls } from "../domain/call-graph/host-text-calls.js";
 import {
   FOLDER_KEYS,
+  MOVES_FOLDER_RE,
   type StartFolders,
   startIn,
   type WrittenFolder,
@@ -26,7 +27,7 @@ import {
   SIMPLE_GIT_HOOKS_FILES,
   YAML_EXTENSIONS,
 } from "./project-file-names.js";
-import { MOVES_FOLDER_RE, startFolders } from "./start-folders.js";
+import { startFolders } from "./start-folders.js";
 import { readingFile } from "./tool-bugs.js";
 import type { CiCallers } from "./yaml-callers-reach.js";
 import { isComposeFile } from "./yaml-file-kinds.js";
