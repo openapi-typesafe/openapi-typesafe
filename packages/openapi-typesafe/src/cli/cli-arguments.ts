@@ -1,7 +1,6 @@
 import { kebabCase } from "scule";
 import parser from "yargs-parser";
 import type { OutputFixName } from "../domain/output-fixes.js";
-import { redactLocationSecrets } from "../domain/url-secrets.js";
 import { cliError } from "./cli-errors.js";
 import {
   ALIASES,
@@ -11,7 +10,7 @@ import {
   type GeneratorFlags,
   STRING_FLAGS,
 } from "./cli-flag-names.js";
-import { MULTIPLE_SCHEMAS_DOCS_URL } from "./docs-links.js";
+import { extraInputsError } from "./extra-inputs.js";
 import { fixNamesOf } from "./fix-option.js";
 import { withSingleShortFlags } from "./short-flags.js";
 import {
@@ -20,7 +19,9 @@ import {
   rejectNegatedValueFlags,
   rejectRemovedFlags,
   unknownFlagNames,
+  type WordAfterFlag,
   withoutUnknownFlags,
+  wordsAfterUnknownFlags,
   writtenFlags,
 } from "./written-flags.js";
 
@@ -115,16 +116,12 @@ function refLimitsOf(parsed: parser.Arguments): CliRefLimits {
  * The one schema argument. More than one fails with `CLI_INPUT_EXTRA`: the original CLI read the
  * first and dropped the rest, so a glob the shell expanded (`g/*.yaml`) generated one schema.
  */
-function inputOf(positionals: readonly (string | number)[]): string | undefined {
+function inputOf(
+  positionals: readonly (string | number)[],
+  afterUnknownFlags: readonly WordAfterFlag[],
+): string | undefined {
   if (positionals.length > 1) {
-    // Each argument is a location, which may be a URL with a space before its query.
-    const shown = positionals.map((positional) => redactLocationSecrets(String(positional)));
-    throw cliError(
-      "CLI_INPUT_EXTRA",
-      `Only one schema argument is allowed, but ${positionals.length} were given: ` +
-        `${shown.join(" ")}. A shell expands an unquoted *; to generate several ` +
-        `schemas, list them under \`apis\` in redocly.yaml. See ${MULTIPLE_SCHEMAS_DOCS_URL}`,
-    );
+    throw extraInputsError(positionals.map(String), afterUnknownFlags);
   }
   const input = optionalString(positionals[0]);
   if (input === "") {
@@ -182,7 +179,7 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
     configuration: { "parse-positional-numbers": false },
   });
   return {
-    input: inputOf(parsed._),
+    input: inputOf(parsed._, wordsAfterUnknownFlags(options)),
     output: locationFlagValue(parsed, "output"),
     redocly: locationFlagValue(parsed, "redocly"),
     isCheck: parsed.check === true,

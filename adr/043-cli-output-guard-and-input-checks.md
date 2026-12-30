@@ -581,3 +581,13 @@ Decision:
    reads it and openapi-typescript accepted it. Here `--o=out.ts` was an unknown flag: the types
    went to stdout, and the exit code was `0`. The checks of the values and of `--no-` count
    these spellings.
+
+## Amendment (2026-12-30, third): the extra input names the unknown flag before it
+
+An unknown flag takes no value (item 4 of the amendment of 2026-11-11), so a script that passed
+`--prettier-config x api.yaml` to openapi-typescript 7.13.0, which took `x` as the value, fails with
+`CLI_INPUT_EXTRA`. The rule stays: with a value, a misspelled `--alphabetise api.yaml` takes the
+schema. But the message explained a glob that the shell expands, and the notice about the unknown
+flag comes only after the arguments are read, so nothing named the cause. When a word stands right
+after an unknown flag, the message now names the flag and the word and says what to do
+(`extra-inputs.ts`); otherwise it explains the glob, as before.

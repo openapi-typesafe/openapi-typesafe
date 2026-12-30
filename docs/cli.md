@@ -68,7 +68,7 @@ npx openapi-typesafe
 
 ::: warning
 
-Globs are not supported (openapi-typescript 7 removed them): a schema path with a `*` fails with `CLI_GLOB_UNSUPPORTED`. The CLI takes one schema argument, so a glob that the shell expands into several paths (an unquoted `g/*.yaml`) fails with `CLI_INPUT_EXTRA`; openapi-typescript generated the first one and passed. A URL (`…/openapi?fields=*`) and an existing file whose name has a `*` are read as they are. List the schemas under `apis` in `redocly.yaml` instead, which also gives each schema its own output location and settings.
+Globs are not supported (openapi-typescript 7 removed them): a schema path with a `*` fails with `CLI_GLOB_UNSUPPORTED`. The CLI takes one schema argument, so a glob that the shell expands into several paths (an unquoted `g/*.yaml`) fails with `CLI_INPUT_EXTRA`; openapi-typescript generated the first one and passed. A word after an unknown flag (`--prettier-config x api.yaml`) counts as a schema argument too, and the error then names that flag. A URL (`…/openapi?fields=*`) and an existing file whose name has a `*` are read as they are. List the schemas under `apis` in `redocly.yaml` instead, which also gives each schema its own output location and settings.
 
 :::
 

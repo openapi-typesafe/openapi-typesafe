@@ -151,6 +151,24 @@ export function unknownFlagNames(flags: readonly WrittenFlag[]): string[] {
   return [...new Set(flags.filter(isUnknownFlag).map(({ name }) => name))];
 }
 
+/** An argument that stands right after a flag, as the value of that flag would. */
+export interface WordAfterFlag {
+  readonly flag: string;
+  readonly word: string;
+}
+
+/** The words right after an unknown flag, for the error that names them as extra inputs. */
+export function wordsAfterUnknownFlags(options: readonly string[]): WordAfterFlag[] {
+  return options.flatMap((word, index) => {
+    const before = options[index - 1];
+    if (before === undefined || !isFlag(before) || isFlag(word)) {
+      return [];
+    }
+    const flag = writtenFlagOf(before);
+    return flag.value === undefined && isUnknownFlag(flag) ? [{ flag: flag.name, word }] : [];
+  });
+}
+
 /**
  * The arguments without the unknown flags, which the CLI ignores. yargs-parser gives an undeclared
  * flag the next argument (`--Enum api.yaml` read stdin), and it turns a declared `--enum-Values`
