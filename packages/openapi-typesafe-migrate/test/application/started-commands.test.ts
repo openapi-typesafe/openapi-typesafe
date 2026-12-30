@@ -7,6 +7,7 @@ import {
   REPORTED_JAVASCRIPT,
   UNCHANGED_JAVASCRIPT,
 } from "../support/javascript-command-cases.js";
+import { KEPT_NIX, RENAMED_NIX, UNCHANGED_NIX } from "../support/nix-command-cases.js";
 import {
   KEPT_LOOKUPS_POWERSHELL,
   KEPT_POWERSHELL,
@@ -34,6 +35,7 @@ const PYTHON_FILE = "gen.py";
 const PWSH = process.env.PWSH ?? "";
 const POWERSHELL_FILE = "gen.ps1";
 const BATCH_FILE = "gen.bat";
+const NIX_FILE = "gen.nix";
 
 describe("migrateProject and a generator that JavaScript starts", () => {
   it.each(RENAMED_JAVASCRIPT)(
@@ -251,5 +253,31 @@ describe("migrateProject and a generator that a batch file starts", () => {
 
   it.each(UNCHANGED_BATCH)("a text stays: %s", async (_, text) => {
     expect((await migratedProgram(BATCH_FILE, text)).text).toBe(text);
+  });
+});
+
+// No test machine has a real nix, so the text after the migration is compared.
+describe("migrateProject and a generator that a script of nix starts", () => {
+  it.each(RENAMED_NIX)("the name and its flags are renamed: %s", async (_, text) => {
+    const migrated = await migratedProgram(NIX_FILE, text);
+
+    expect(migrated.text).toBe(
+      text.replaceAll("openapi-typescript", "openapi-typesafe").replace(" -it", " --immutable"),
+    );
+    expect(migrated.steps).toEqual([]);
+    expect((await migratedProgram(NIX_FILE, migrated.text)).text).toBe(migrated.text);
+  });
+
+  it.each(KEPT_NIX)("a name stays with a step: %s", async (_, text, blockedBy) => {
+    const migrated = await migratedProgram(NIX_FILE, text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toContainEqual(
+      expect.objectContaining({ kind: "old-name-in-command", blockedBy }),
+    );
+  });
+
+  it.each(UNCHANGED_NIX)("a text stays: %s", async (_, text) => {
+    expect((await migratedProgram(NIX_FILE, text)).text).toBe(text);
   });
 });

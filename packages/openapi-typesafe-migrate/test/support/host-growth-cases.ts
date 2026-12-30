@@ -38,6 +38,10 @@ const withPowerShell = async (script: string): Promise<number> =>
 const withBatch = async (script: string): Promise<number> =>
   (await migratedProgram("gen.bat", script)).text.length;
 
+/** The same for a nix file. */
+const withNix = async (script: string): Promise<number> =>
+  (await migratedProgram("gen.nix", script)).text.length;
+
 /** The same for a Python file. */
 const withPython = async (script: string): Promise<number> =>
   (await migratedProgram("gen.py", `import subprocess\n${script}`)).text.length;
@@ -169,6 +173,22 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a batch command of N joined lines": {
     base: 500,
     run: (size) => withBatch(`npx openapi-typescript a${' ^\r\n "b>%A%" 2>x'.repeat(size)}\r\n`),
+  },
+  "a nix file of N scripts": {
+    base: 500,
+    run: (size) => withNix(`{ ${"exec = ''npx openapi-typescript a -it''; ".repeat(size)} }\n`),
+  },
+  "a nix script of N lines with values": {
+    base: 500,
+    run: (size) =>
+      withNix(
+        `{ exec = ''\n${"npx openapi-typescript $" + "{a}/x -it\n"}${("cp $" + "{a} '''b'''\n").repeat(size)}''; }\n`,
+      ),
+  },
+  "a nix file of N nested braces": {
+    base: 1000,
+    run: (size) =>
+      withNix(`${"{ a = ".repeat(size)}''npx openapi-typescript''${" }".repeat(size)}\n`),
   },
   "a PowerShell script of N commands in blocks": {
     base: 500,

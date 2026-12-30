@@ -1,5 +1,6 @@
 import { batchCommands } from "../domain/batch-commands.js";
 import type { HostCommand } from "../domain/host-scripts.js";
+import { nixCommands } from "../domain/nix-commands.js";
 import { powerShellCommands } from "../domain/powershell-commands.js";
 import { pythonCommands } from "../domain/python-commands.js";
 import { migrateStartedCommands } from "../domain/started-commands.js";
@@ -22,6 +23,7 @@ const startedCommandsKind = (
 export const HOST_FILE_KINDS: readonly FileKind[] = [
   ...[".py"].map((extension) => startedCommandsKind(extension, pythonCommands)),
   ...[".bat", ".cmd"].map((extension) => startedCommandsKind(extension, batchCommands)),
+  startedCommandsKind(".nix", nixCommands),
   ...[".ps1", ".psm1"].map((extension) => startedCommandsKind(extension, powerShellCommands)),
   {
     matches: (path) => extensionOf(path) === ".toml",

@@ -1131,7 +1131,7 @@ These get a step although the tool could decide:
 
 This is the planned part 6 of stage 3: a generator that JavaScript, Python, a TOML task, PowerShell,
 a batch file or nix starts itself. Today its name is always kept with a step. Where the build
-differs from this plan, "as built" will say so and be the rule.
+differs from this plan, "as built" below says so and is the rule.
 
 **What real projects hold.** The steps of label `s3i` on the 696 repositories (the same places as
 `s3base`), 379 lines in 231 repositories. JavaScript, Python and TOML were classified by the reader
@@ -1269,6 +1269,39 @@ comment and a regular expression. The growth cases get one file with N commands 
   repositories, but it needs the calls of each language followed;
 - paths to `bin/cli.js` or `.bin/openapi-typescript` that a program builds from parts;
 - `"npm:openapi-typescript" = "7.13.0"` in the `[tools]` of mise: a package with a version.
+
+### Generators started by programs, as built
+
+Each reader gives its commands as `HostCommand` (`domain/host-scripts.ts`), and
+`domain/started-commands.ts` asks the policy. The rules below replace the plan where they differ.
+
+- **Sure texts.** There is no `use` on `HostText`: the readers of commands are apart from the reader of
+  the call graph. A file that is not read exactly (an open quote or bracket) gives no command.
+- **JavaScript** follows `child_process` only, with the real parser.
+- **PowerShell** reads each bare word at the start of a statement as a command, but a cmdlet
+  (`Write-Host`) is none. A command in a block or a bracket is read too. The word rules were checked
+  with a real `pwsh`, which also runs the tests.
+- **Batch**: `&`, `&&`, `||` and `|` part the commands of a line. A line with a bracket outside quotes is
+  not read. **Nix**: `preX`, `postX`, `xPhase`, `exec`, `command`, `script` and `shellHook`. No real
+  `cmd.exe` or `nix` was at hand, so their tests compare texts only.
+- **Lookups.** `Get-Command`, `gcm`, `where` and `shutil.which` ask for the generator as `command -v`
+  does. With the old name the renamed run behind them would be skipped, so they are renamed, but only
+  with a run in the same file, and only where nothing but success is used (`if`, `is not None`,
+  `| Out-Null`). A result that is kept (`$tool = Get-Command …`) may be run with old flags, so it
+  stays with a step.
+- **An empty text** (`""`) has one offset, its place, so a step names it and no edit after it moves.
+
+### Left after the generators started by programs
+
+These keep the old name with a step:
+
+- JavaScript: `execa`, `zx`, `Bun.spawn`, and functions that a dynamic `import()` gives;
+- `execSync("where openapi-typescript")`: the policy knows `which` and `command -v`, not `where`;
+- batch: lines of `if` and `for`. `if not exist "node_modules\openapi-typescript"` before an install
+  that is renamed then installs at each run;
+- a nix file that changes the text of a renamed script (`substituteInPlace … --replace-fail`): the old
+  text is not found any more, and the build says so;
+- the forms under "Not planned" above.
 
 ## Open questions, decided
 
