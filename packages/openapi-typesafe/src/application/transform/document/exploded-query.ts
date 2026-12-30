@@ -12,15 +12,20 @@ import type { RefResolver } from "../schema/schema-context.js";
 
 const FORM_STYLE = "form";
 
-/** Whether a `$ref` chain has been followed already, so a cycle ends. */
+/** The `$ref`s followed on the way to a schema, so a cycle ends, through a composition too. */
 type SeenRefs = ReadonlySet<string>;
 
-function resolvedSchema(schema: Schema, refs: RefResolver, seen: SeenRefs): SchemaObject | null {
+interface ResolvedSchema {
+  readonly schema: SchemaObject;
+  readonly seen: SeenRefs;
+}
+
+function resolvedSchema(schema: Schema, refs: RefResolver, seen: SeenRefs): ResolvedSchema | null {
   if (typeof schema !== "object" || schema === null) {
     return null;
   }
   if (!("$ref" in schema)) {
-    return schema;
+    return { schema, seen };
   }
   if (seen.has(schema.$ref)) {
     return null;
@@ -50,22 +55,23 @@ function isObjectComposition(
   );
 }
 
-function isObjectSchemaWith(schema: Schema, refs: RefResolver, seen: SeenRefs): boolean {
-  const resolved = resolvedSchema(schema, refs, seen);
+function isObjectSchemaWith(start: Schema, refs: RefResolver, seenBefore: SeenRefs): boolean {
+  const resolved = resolvedSchema(start, refs, seenBefore);
   if (resolved === null) {
     return false;
   }
-  const types = nonNullTypes(resolved);
+  const { schema, seen } = resolved;
+  const types = nonNullTypes(schema);
   if (types.length > 0) {
     return types.every((type) => type === "object");
   }
   return (
-    resolved.properties !== undefined ||
-    resolved.additionalProperties !== undefined ||
-    resolved.patternProperties !== undefined ||
-    isObjectComposition(resolved.allOf, refs, seen) ||
-    isObjectComposition(resolved.oneOf, refs, seen) ||
-    isObjectComposition(resolved.anyOf, refs, seen)
+    schema.properties !== undefined ||
+    schema.additionalProperties !== undefined ||
+    schema.patternProperties !== undefined ||
+    isObjectComposition(schema.allOf, refs, seen) ||
+    isObjectComposition(schema.oneOf, refs, seen) ||
+    isObjectComposition(schema.anyOf, refs, seen)
   );
 }
 
