@@ -17,7 +17,10 @@ types.
 ## What is compared
 
 - **Golden output:** openapi-typescript at commit `d46a319a` (tag `fork-base`), the code of the
-  7.13.0 release. A separate run of 4,600 cases found it gives the same bytes as the published
+  7.13.0 release and the four changes that were merged upstream after it: two of the generator
+  ([settings of an API in `redocly.yaml`](./migration-guide.md#settings-of-an-api-in-redocly-yaml)
+  and [enums with `additionalProperties`](./migration-guide.md#enums-with-additionalproperties)),
+  one of openapi-fetch and one of openapi-react-query. A separate run of 4,600 cases found it gives the same bytes as the published
   `openapi-typescript@7.13.0` on every document both can load, and every nightly run compares the
   two again (without the fixes of openapi-typesafe, which neither has).
 - **Candidate:** the current openapi-typesafe generator.

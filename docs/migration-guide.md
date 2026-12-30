@@ -14,7 +14,7 @@ openapi-typesafe is a drop-in successor. A project on these packages moves by ch
 | `openapi-react-query`                          | `openapi-typesafe-react-query` |
 | `openapi-typescript-helpers`                   | `openapi-typesafe-helpers`     |
 
-All openapi-typesafe packages have one version number. The generated types are the same (except for the [changes below](#what-is-different)), the CLI flags are the same, and `redocly.yaml` keeps its `x-openapi-ts` settings.
+All openapi-typesafe packages have one version number. The generated types are the same (except for the [changes below](#what-is-different)), the CLI flags are the same, and `redocly.yaml` keeps its `x-openapi-ts` settings, which [now all apply](#settings-of-an-api-in-redocly-yaml).
 
 Coming from openapi-typescript **6.x**? Follow the [upstream guide to 7.x](https://openapi-ts.dev/migration-guide) first, then this one.
 
@@ -46,7 +46,7 @@ npm run generate       # your script that runs openapi-typesafe
 
 With Yarn 4 and `enableImmutableInstalls` (on by default in CI), this first install must change the lockfile: run `yarn install --no-immutable` once and commit `yarn.lock`.
 
-Commit the regenerated files once. Unless your schemas have [open string enums](#open-string-enums) or one of the [output fixes](#output-fixes) applies, the only changes are the comments that name the generator, first the header line:
+Commit the regenerated files once. Unless your `redocly.yaml` has [settings of an API](#settings-of-an-api-in-redocly-yaml), your schemas have [enums with `additionalProperties`](#enums-with-additionalproperties) or one of the [output fixes](#output-fixes) applies, the only changes are the comments that name the generator, first the header line:
 
 ```diff
  /**
@@ -113,18 +113,37 @@ A setting of the wrong type under `x-openapi-ts` in `redocly.yaml`, such as `roo
 
 Errors thrown by the Node API are `OpenAPITypesafeError`s with a stable `code` (see [errors](/node#errors)). The messages are unchanged. A file system error is kept as `cause`: check `error.cause.code` instead of `error.code === "ENOENT"`. With `silent: true`, the Node API no longer prints the problem lines of a document that fails (such as `Can't resolve $ref`); the error lists them in `details.problems`.
 
-### Open string enums
+### Settings of an API in `redocly.yaml`
 
-A `type: string` enum with `additionalProperties: true` is typed with any other string added, so
-editors still suggest the values while other strings are accepted:
+openapi-typescript 7.13.0 read only `output` from the `x-openapi-ts` of an API and ignored every
+other setting without a word. openapi-typesafe applies them all
+([openapi-typescript#2646](https://github.com/openapi-ts/openapi-typescript/pull/2646), merged
+upstream after 7.13.0). So look through your `redocly.yaml` before you regenerate: with
+`enum: true` in it, an enum that was a union of strings becomes a TypeScript `enum`, and with
+`default-non-nullable: false` a property with a default becomes optional. Remove a setting whose
+effect you do not want.
 
-```ts
-status: "active" | "inactive" | (string & {}); // openapi-typescript 7.13.0: "active" | "inactive"
-```
+The `rules` and `decorators` of one API (under `apis.<name>`) apply too, as `redocly lint <name>`
+and `redocly bundle <name>` apply them; 7.13.0 used only those of the root. A decorator such as
+`remove-x-internal: on` takes the paths it removes out of the types, and a rule with the severity
+`error` that the document breaks stops that API with exit code `3`.
 
-This change was merged upstream after 7.13.0 was published
+### Enums with `additionalProperties`
+
+`additionalProperties` next to an `enum` says whether other values are accepted. openapi-typescript
+7.13.0 dropped the listed values as soon as the keyword was there:
+
+| Schema | openapi-typescript 7.13.0 | openapi-typesafe |
+| :-- | :-- | :-- |
+| `type: string`, `enum: [active, inactive]`, `additionalProperties: true` | `string` | `("active" \| "inactive") \| (string & {})` |
+| the same with `additionalProperties: false` | `string` | `"active" \| "inactive"` |
+| `type: integer`, `enum: [1, 2]`, `additionalProperties: false` | `number` | `1 \| 2` |
+
+With `true`, the type accepts the same strings as before, and editors suggest the values. With
+`false`, the type is narrower: code that assigns any `string` or `number` no longer compiles, and
+such a value was never valid. This change was merged upstream after 7.13.0 was published
 ([openapi-typescript#2415](https://github.com/openapi-ts/openapi-typescript/pull/2415)) and is on
-by default. It changes valid output, so check the types of such schemas after you regenerate.
+by default.
 
 ### Discriminator mappings to escaped keys
 
@@ -155,6 +174,9 @@ Where openapi-typescript’s output did not compile, was unsafe or had wrong typ
 - `--root-types` names that were not identifiers now are: `--root-types-keep-casing` writes characters such as `-` as `_` (`SchemaAddress_3`), and `--root-types-no-schema-prefix` keeps the prefix before a digit (`Schema1`) and before a name that TypeScript reserves, which only `--root-types-keep-casing` can give (`Schemavoid`, not `void`).
 - `--root-types`: a character of a schema name that TypeScript 5.4 cannot read in a name (a letter newer than its Unicode tables, or a zero-width joiner) becomes `_` in the alias. Rename the imports of such an alias.
 - Names and URLs from the document are escaped where they reach code (`--root-types`, `--path-params-as-types`), so a document can no longer add code to the generated file.
+- An object with `properties` next to `additionalProperties` or `patternProperties`: the index signature also takes the types of the properties it does not admit (`{ total: number } & { [key: string]: string | number }`, was `[key: string]: string`). TypeScript checks the signature against the declared keys too, so the old type took no value that has them. Reading an unknown key gives the wider type: check it before you use it.
+- `const: null` is typed `null`; it was `unknown`.
+- A webhook that is a `$ref` (often to `components/pathItems`) is typed as the path item it points at (`petAdded: components["pathItems"]["PetEvent"]`); every method of it was `never`.
 - The `inject` option is printed as written, so comments in it are kept.
 - `--make-paths-enum`: `ApiPaths` members whose names collided (`GetUser` for both `/user` and `/user/{user_id}`) did not compile. Colliding names built from the URL now name the path parameters (`GetUserByUserId`); names that still collide, such as a repeated `operationId`, get a number (`listItems2`). Names that did not collide stay the same.
 - A repeated `operationId` gave the `operations` interface two members of one name, which did not compile (TS2300). The first operation keeps the ID and each later one gets the lowest free number (`listItems2`, as in `ApiPaths`); the path items refer to it. The `LINT_PROBLEM` warning stays.
@@ -174,7 +196,9 @@ Where openapi-typescript’s output did not compile, was unsafe or had wrong typ
 All other output stays the same. The [compatibility report](./compatibility.md) checks this on
 1,820 real-world documents with 28 option sets (50,960 cases): 99.99% of the outputs are the same
 byte for byte and 100% have the same types. Its golden output is the 7.13 code at tag `fork-base`,
-which already has the [open string enums](#open-string-enums) change.
+which already has the two upstream changes above
+([settings of an API](#settings-of-an-api-in-redocly-yaml) and
+[enums with `additionalProperties`](#enums-with-additionalproperties)).
 
 ### New options
 
