@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Print `name@version` of every public package whose prerelease is on npm but is not `latest`
-# while the package has no stable release, one per line: the versions tag-latest.sh still has to
+# while the package has no stable release, one per line: the versions move-dist-tags.sh still has to
 # tag (ADR-007).
 #
 # Usage: scripts/release/list-untagged.sh
@@ -17,8 +17,11 @@ for manifest in "${ROOT_DIR}"/packages/*/package.json; do
       "${manifest}"
   )
   [[ "${is_private}" == "true" || "${version}" != *-* ]] && continue
-  [[ "$("${ROOT_DIR}/scripts/release/is-on-npm.sh" "${name}" "${version}")" == "true" ]] || continue
-  [[ "$("${ROOT_DIR}/scripts/release/has-stable-release.sh" "${name}")" == "false" ]] || continue
+  # Assigned first, so a failed lookup stops the script instead of reading as an answer.
+  is_on_npm="$("${ROOT_DIR}/scripts/release/is-on-npm.sh" "${name}" "${version}")"
+  [[ "${is_on_npm}" == "true" ]] || continue
+  has_stable_release="$("${ROOT_DIR}/scripts/release/has-stable-release.sh" "${name}")"
+  [[ "${has_stable_release}" == "false" ]] || continue
   latest="$(npm view "${name}" dist-tags.latest)"
   [[ "${latest}" != "${version}" ]] && echo "${name}@${version}"
 done

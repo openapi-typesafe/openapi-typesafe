@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-Only the latest released version line receives security fixes: until 1.0.0, the latest `1.0.0-rc`; from 1.0.0,
-the latest 1.x minor version.
+Only the latest released version line receives security fixes: the latest 1.x minor version.
 
 ## Reporting a vulnerability
 

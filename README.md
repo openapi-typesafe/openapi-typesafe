@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/openapi-typesafe"><img alt="npm" src="https://img.shields.io/npm/v/openapi-typesafe/next?label=npm%40next"></a>
+  <a href="https://www.npmjs.com/package/openapi-typesafe"><img alt="npm" src="https://img.shields.io/npm/v/openapi-typesafe"></a>
   <a href="https://github.com/openapi-typesafe/openapi-typesafe/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/openapi-typesafe/openapi-typesafe/ci.yml?branch=main&label=CI"></a>
   <a href="https://github.com/openapi-typesafe/openapi-typesafe/actions/workflows/compat.yml?query=event%3Aschedule"><img alt="Nightly compatibility" src="https://img.shields.io/github/actions/workflow/status/openapi-typesafe/openapi-typesafe/compat.yml?event=schedule&label=nightly%20compatibility"></a>
   <a href="./tools/type-matrix"><img alt="TypeScript 5.4 | 6 | 7" src="https://img.shields.io/badge/TypeScript-5.4%20%7C%206%20%7C%207-3178c6"></a>
@@ -32,8 +32,8 @@ them](https://github.com/openapi-ts/openapi-typescript/issues/2874) in September
 openapi-typesafe is a fork with the full upstream history (see [NOTICE](./NOTICE)): the same CLI
 flags, Node API, generated types and client API, kept working and fixed.
 
-> **Release candidate.** The current version is `1.0.0-rc.N`; names and output can still change
-> before 1.0.0. [Versioning](./docs/compatibility.md#versioning) lists what 1.x will promise.
+Every package follows semantic versioning; [Versioning](./docs/compatibility.md#versioning) lists
+what 1.x promises.
 
 ## Why openapi-typesafe
 

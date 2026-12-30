@@ -32,5 +32,7 @@ only reports until you add `--write`, and logs every finding to a private JSON L
   in the file set to another program is reported, not changed), `Justfile`, Husky hooks, Nx
   `project.json` targets and `deno.json` tasks, read word by word as the shell splits them, also
   inside `if`, `while` and `{ … }` blocks. In YAML files only command keys (`run`, `script`,
-  `command`, …) and `env` values change. Install commands and `.github/dependabot.yml` get the new
+  `command`, …) and `env` values change. Commands that a program starts are read too:
+  `child_process` in JavaScript and TypeScript, `subprocess` and `os.system` in Python, PowerShell
+  and Windows batch files, Nix files, and the TOML tasks of mise, pixi and poe. Install commands and `.github/dependabot.yml` get the new
   package names; pinned versions and commands it cannot read safely are reported.

@@ -17,6 +17,8 @@ set -euo pipefail
 readonly ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly RELEASE_DIR="${1:?usage: create-github-releases.sh <release-dir> <commit>}"
 readonly COMMIT="${2:?usage: create-github-releases.sh <release-dir> <commit>}"
+# The package whose release GitHub shows as "Latest" on the repository page.
+readonly MAIN_PACKAGE="openapi-typesafe"
 readonly REPOSITORY="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is unset}"
 
 # Print `published`, `draft` or `missing` for the release of a tag.
@@ -56,7 +58,12 @@ create_release() {
   "${ROOT_DIR}/scripts/release/fetch-provenance.sh" "${tag%@*}" "${version}" "${provenance_file}"
   local options=(--repo "${REPOSITORY}" --target "${COMMIT}" --title "${tag}"
     --notes-file "${RELEASE_DIR}/${tag}.notes.md")
-  [[ "${version}" == *-* ]] && options+=(--prerelease)
+  if [[ "${version}" == *-* ]]; then
+    options+=(--prerelease)
+  else
+    # Without the option GitHub marks whichever release of the run it takes for the newest one.
+    options+=("--latest=$([[ "${tag%@*}" == "${MAIN_PACKAGE}" ]] && echo true || echo false)")
+  fi
   gh release create "${tag}" "${options[@]}" \
     "${RELEASE_DIR}/${tag}.cdx.json#${tag} SBOM (CycloneDX)" \
     "${provenance_file}#${tag} npm provenance (Sigstore bundle)"

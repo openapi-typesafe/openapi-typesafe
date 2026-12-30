@@ -3,12 +3,12 @@
 The steps of the 1.0 launch. Every step below is a one-way action, so the maintainer decides when
 each one starts. The commands and details are in [RELEASING.md](../../RELEASING.md).
 
-State on 2026-11-08: the repository is public since 2026-11-04. `1.0.0-rc.0` (2026-11-04),
-`1.0.0-rc.1` (2026-11-05), `1.0.0-rc.2` and `1.0.0-rc.3` (both 2026-11-08) are on npm with
-provenance; `latest` and `next` both point at `1.0.0-rc.3`. Trusted publishing is on and token
-publishing is off for all five packages. CI tests Node.js 22, 24 and 26. The project has the
-OpenSSF Best Practices passing badge (project 16469). Left: the fixes of the rc.3 review, then
-`1.0.0` and the skill registry.
+State on 2026-12-30: the repository is public since 2026-11-04. The release candidates
+`1.0.0-rc.0` (2026-11-04) to `1.0.0-rc.19` (2026-12-30) are on npm with provenance; `latest` and
+`next` both point at `1.0.0-rc.19`. Trusted publishing is on and token publishing is off for all
+five packages. CI tests Node.js 22, 24 and 26. The project has the OpenSSF Best Practices passing
+badge (project 16469). Left: the findings of the audit before 1.0.0, then `1.0.0` and the skill
+registry.
 
 ## Done
 
@@ -67,8 +67,9 @@ Done on 2026-11-04.
 - [x] `1.0.0-rc.2` and `1.0.0-rc.3` (2026-11-08) published. The workflow tagged them `latest` as
       well as `next`, which replaced the `0.0.0` placeholder on `latest`.
 - [x] OpenSSF Best Practices passing badge earned; the README shows it.
-- [ ] Fix the findings of the rc.3 review and release the next candidate the same way.
-- [ ] Before its version pull request is merged, refresh `docs/compatibility.md` from a full run
+- [x] Fix the findings of the rc.3 review and release the next candidates the same way
+      (`1.0.0-rc.4` to `1.0.0-rc.19`).
+- [x] Before each version pull request is merged, refresh `docs/compatibility.md` from a full run
       on the release commit (RELEASING.md, "Refresh the compatibility report"), and link it from
       the GitHub release notes.
 - [x] Once ADR-042 is on `main`, run the `docs` workflow by hand once, so the site shows the
@@ -77,10 +78,14 @@ Done on 2026-11-04.
 
 ## 4. Stable release
 
-- [ ] Refresh `docs/compatibility.md` for `1.0.0` (RELEASING.md), then
-      `pnpm exec changeset pre exit`, merge the version pull request, approve `publish`.
-- [ ] `1.0.0` on the `latest` tag with provenance.
-- [ ] Remove the "Release candidate" sentence from the READMEs and the docs introduction.
+The steps are in [RELEASING.md](../../RELEASING.md), "From release candidates to a stable release".
+
+- [ ] Remove the "Release candidate" sentence from the READMEs, the docs and the examples. This
+      comes first: a README on npm cannot be corrected.
+- [ ] Curate the changesets in `.changeset/pre/` (ADR-040).
+- [ ] Refresh `docs/compatibility.md` for `1.0.0`, then `pnpm exec changeset pre exit`, merge the
+      version pull request, approve `publish`.
+- [ ] `1.0.0` on the `latest` and `next` tags with provenance.
 
 ## 5. Agent skill
 

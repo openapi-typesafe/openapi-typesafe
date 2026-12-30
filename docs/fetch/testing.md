@@ -38,6 +38,10 @@ test("my request", async () => {
 
 ## Mocking Responses
 
+Build JSON responses with `Response.json(body, { status })`. `new Response(JSON.stringify(body))` has
+the type `text/plain`, which the platform sets for a string, so the client gives an error body of it
+as text, not as an object.
+
 [Mock Service Worker](https://mswjs.io/) is highly recommended for mocking API responses in tests:
 
 ::: code-group

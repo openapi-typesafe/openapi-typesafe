@@ -2,8 +2,10 @@
 "openapi-typesafe": patch
 ---
 
-The Node API now rejects options of the wrong type with `OPTION_INVALID` before anything runs: a
-Redocly config that was not made with `createConfig` or `loadConfig` (such as `{ extends: [...] }`),
-an `inject` that is no string, a callback that is no function, and a boolean option that is not
-`true` or `false`. A Redocly config or `inject` of the wrong type used to reject with a plain
-`TypeError`, and `enum: "false"` turned enums on.
+Node API fixes:
+
+- `silent: true` also hides the problem lines of a document that fails to load, such as
+  `Can't resolve $ref`; the rejected `SCHEMA_INVALID` error lists them in `details.problems`.
+- `cwd` can be the text of a URL (`"file:///app/specs/"`), and a source text that is only a relative
+  `file:` URL (`file:api.yaml`, also on stdin) loads that file from `cwd`.
+- `StringSubtype` has `minLength`, `maxLength` and `pattern`.

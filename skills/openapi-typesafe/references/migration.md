@@ -89,6 +89,11 @@ that runs `openapi-typescript`. Nothing else is required.
 - **Removed flag spellings** fail with a message that names the new one: `--immutable-types` /
   `-it` → `--immutable`, `--support-array-length` → `--array-length`, `--redoc` → `--redocly`,
   `-ap` → `--additional-properties`.
+- **Settings of an API in `redocly.yaml`** now apply: 7.13.0 read only `output` under
+  `x-openapi-ts` and ignored the `rules` and `decorators` of `apis.<name>`. Check them before you
+  regenerate; `enum: true` there turns unions into enums.
+- **Enums with `additionalProperties`** keep their values: `("a" | "b") | (string & {})` with `true`,
+  `"a" | "b"` with `false`; 7.13.0 gave `string` (or `number`) for both.
 - **Client fixes**: a string body with a non-JSON `Content-Type` (such as `text/plain`) is sent as
   is; a path parameter that makes a `.` or `..` segment is rejected before the request; a path
   whose first segment is empty (`/{org}/…` with `org: ""`, giving `//host`) throws
