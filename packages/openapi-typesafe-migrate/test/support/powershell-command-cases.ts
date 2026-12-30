@@ -11,6 +11,10 @@ export const RENAMED_POWERSHELL: readonly ProgramCase[] = [
   ["a line", `${GEN} a.yaml -o b.ts -it\n`],
   ["a call sign", `& npx --yes openapi-typescript a.yaml -it\n`],
   ["variables", `${VALUES}${GEN} ${DOLLAR}spec -o "${DOLLAR}out" -it\n`],
+  [
+    "parameters with values",
+    `Param(\n  [string]${DOLLAR}Spec = "a.yaml",\n  [string]${DOLLAR}Out = "b.ts"\n)\n${GEN} ${DOLLAR}Spec -o ${DOLLAR}Out -it\n`,
+  ],
   ["a member and a bracket", `${VALUES}${GEN} ${DOLLAR}spec.Length -o (Join-Path "x" "y") -it\n`],
   ["a path of a variable", `${VALUES}${GEN} x/${DOLLAR}out -o "${DOLLAR}(1 + 1)/b.ts" -it\n`],
   ["a joined line", `npx \`\n  openapi-typescript a.yaml \`\n  -it\n`],

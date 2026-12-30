@@ -18,7 +18,7 @@ const HELD_WORDS_RE = /\b(\w+)["']?[ \t]*(?:\+=|[:=][ \t]*(?:@\(|\[|["'`][^"'`\n
 /** The same in a batch file, where the value needs no quotes. */
 const SET_WORDS_RE = /^[ \t@]*set[ \t]+"?(\w+)=.*[ \t]-/gim;
 /** An array of PowerShell with no brackets: `$words = 'a.yaml', '-it'`. */
-const ARRAY_RE = /\$(\w+)[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*')[ \t]*,/g;
+const ARRAY_RE = /\$(\w+)[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*')[ \t]*,[ \t]*["']/g;
 /** One path that a program makes of its parts: `path.join(process.cwd(), "a.yaml")`. */
 const PATH_RE =
   /^\W*(?:os\.|(path|posix|win32)\.)*(?:resolve|join(?!\(\W*\)))\((?:[^()]|\([^()]*\))*\)\W*$/;
