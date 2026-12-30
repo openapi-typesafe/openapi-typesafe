@@ -6,7 +6,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { defaultRedoclyConfig } from "../../src/api/default-ports.js";
 import { generateDeclarations } from "../../src/api/openapi-ts.js";
-import { astToString } from "../../src/index.js";
+import openapiTS, { astToString } from "../../src/index.js";
 import { RecordingLogger } from "../fakes/cli-dependencies.js";
 import { RecordingDeprecations } from "../fakes/recording-deprecations.js";
 import { documentWith, generateCompiling, generationFailure, nestedObjects } from "./defensive-helpers.js";
@@ -36,6 +36,26 @@ function aliasBombYaml(): string {
     levels.push(`${name}: &${name} [${Array(10).fill(`*${previous}`).join(", ")}]`);
   }
   return ["openapi: 3.1.0", "info: { title: t, version: '1' }", "paths: {}", ...levels].join("\n");
+}
+
+/**
+ * A list of aliases as a mapping key (GHSA-2xrw-5p2q-h55j). js-yaml before 4.3.3 joined it into one
+ * string of `repeats * length` characters while parsing, before any limit of ours could run.
+ */
+function aliasListKeyYaml(repeats: number, length: number): string {
+  return [
+    "openapi: 3.1.0",
+    "info: { title: t, version: '1' }",
+    "paths: {}",
+    `x-text: &text "${"a".repeat(length)}"`,
+    "components:",
+    "  schemas:",
+    "    Pet:",
+    "      type: object",
+    "      properties:",
+    `        ? [${Array(repeats).fill("*text").join(", ")}]`,
+    "        : { type: string }",
+  ].join("\n");
 }
 
 describe("deep nesting", () => {
@@ -127,6 +147,14 @@ describe("deep nesting", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it("a YAML list of aliases as a key does not grow past the size of the document", async () => {
+    const yaml = aliasListKeyYaml(1_000, 1_000);
+
+    const output = astToString(await openapiTS(yaml, { silent: true }));
+
+    expect(output.length).toBeLessThan(yaml.length);
   });
 
   it("printing TypeScript nodes nested past the call stack fails with SCHEMA_TOO_DEEP", () => {
