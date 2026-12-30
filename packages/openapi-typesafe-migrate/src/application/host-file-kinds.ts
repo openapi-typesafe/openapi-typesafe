@@ -1,5 +1,5 @@
 import { batchCommands } from "../domain/batch-commands.js";
-import type { HostCommand } from "../domain/host-scripts.js";
+import type { HostCommand } from "../domain/host-words.js";
 import { nixCommands } from "../domain/nix-commands.js";
 import { powerShellCommands } from "../domain/powershell-commands.js";
 import { pythonCommands } from "../domain/python-commands.js";

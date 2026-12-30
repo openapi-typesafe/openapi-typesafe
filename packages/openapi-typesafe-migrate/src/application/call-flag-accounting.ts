@@ -3,7 +3,7 @@ import type { Change, ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES } from "../domain/package-names.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { CalledNames, type FlaggedCall } from "./reached-call-flags.js";
-import type { ReachedCallee } from "./reached-callees.js";
+import type { ReachedCallees } from "./reached-callees.js";
 import { type ScannedCommand, scannedCommands } from "./scanned-commands.js";
 import { lastSegment } from "./segment-index.js";
 import type { CoversLine } from "./step-coverage.js";
@@ -14,9 +14,8 @@ import { readingFile } from "./tool-bugs.js";
  * accounting): old flags left on calls of what the plan renamed. The call graph says which
  * scripts, files, recipes and functions pass words to a renamed generator (reached-callees.ts);
  * a command of any text file that gives one of them an old flag (`npm run gen -- -it` in a
- * README, `$PM gen -it` in a script) needs a step or a reading of the graph at one of its lines,
- * else the generator's file gets a `caller-arguments` step at the call. No file is left out
- * because a reader of the migration read it. A make target whose renamed recipe line reads a
+ * README, `$PM gen -it` in a script) needs a step or an answer record of the graph (seen-flags.ts),
+ * else the generator's file gets a `caller-arguments` step. A make target whose recipe reads a
  * variable is a callee of the same kind, found here until make is in the graph (stage 4).
  */
 
@@ -115,15 +114,12 @@ function targetCalls({ words }: ScannedCommand, targets: ReadonlyMap<string, Tar
   });
 }
 
-/** Whether no step and no reading of the graph answers a flagged call at any of its lines. */
-function isUnanswered({ path }: CallScanFile, covers: CoversLine, call: FlaggedCall): boolean {
-  const { callee, word, flags } = call;
-  const isRead = (line: number) => {
-    const location = `${path}:${line}`;
-    const isRun = callee.kind === "script" || callee.kind === "recipe";
-    return callee.isReadAt(location) || (isRun && callee.isRunRead(location, word, flags));
-  };
-  return !call.lines.some((line) => covers(path, line) || (call.isAnswerable && isRead(line)));
+/** Whether no answer record is of a flagged call at its place in a command. */
+function isUnanswered(path: string, { lines, offsets }: ScannedCommand, call: FlaggedCall) {
+  const { callee, word, index, flags } = call;
+  const locations = new Set([lines[0], lines[index]].map((line) => `${path}:${line}`));
+  const place = { path, at: offsets[index] ?? 0, locations };
+  return !(call.isAnswerable && callee.isAnswered(place, word, flags));
 }
 
 /** Whether the text of a call may run the function: it names the file that defines it. */
@@ -135,12 +131,13 @@ const seesFunction = ({ path, text = "" }: CallScanFile, { callee }: FlaggedCall
 /** The owners of the renamed generators that one command gives old flags, with those flags. */
 function commandCalls(file: CallScanFile, command: ScannedCommand, callees: Callees) {
   const { covers, names, targets } = callees;
+  if (command.lines.some((line) => covers(file.path, line))) {
+    return [];
+  }
   const calls = names
-    .callsIn(command)
-    .filter((call) => isUnanswered(file, covers, call) && seesFunction(file, call))
+    .callsIn(command, (call) => isUnanswered(file.path, command, call) && seesFunction(file, call))
     .map(({ callee, flags }): [string, readonly string[]] => [callee.owner, flags]);
-  const isCovered = command.lines.some((line) => covers(file.path, line));
-  return isCovered ? calls : [...calls, ...targetCalls(command, targets)];
+  return [...calls, ...targetCalls(command, targets)];
 }
 
 /** What the plan renamed and texts may call, and the lines its steps cover. */
@@ -187,7 +184,7 @@ const mayPassOldFlag = (text: string): boolean =>
 export function callFlagSteps(
   files: readonly CallScanFile[],
   covers: CoversLine,
-  reached: readonly ReachedCallee[],
+  { callees: reached, hosts, texts }: ReachedCallees,
 ): ReadonlyMap<string, readonly ManualStep[]> {
   const callers = files.filter(({ text }) => text !== undefined && mayPassOldFlag(text));
   const targets = new Map<string, Target>();
@@ -200,7 +197,9 @@ export function callFlagSteps(
   const steps = new CallSteps();
   for (const file of callers) {
     readingFile(file.path, () => {
-      for (const command of scannedCommands(file.path, file.text ?? "")) {
+      const { path, text = "" } = file;
+      const read = { text, source: texts.get(path) ?? text };
+      for (const command of scannedCommands(path, read, hosts)) {
         for (const [owner, flags] of commandCalls(file, command, callees)) {
           steps.add(owner, file.path, command, flags);
         }

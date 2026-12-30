@@ -1,6 +1,6 @@
 import ts from "@typescript/typescript6";
 import type { SourceStringScanner } from "../../application/ports.js";
-import type { HostCommand } from "../../domain/host-scripts.js";
+import type { HostCommand } from "../../domain/host-words.js";
 import type { SourceString } from "../../domain/source-migration.js";
 import { commandCalls } from "./command-calls.js";
 import { parsedDeepEnough } from "./parse-depth.js";

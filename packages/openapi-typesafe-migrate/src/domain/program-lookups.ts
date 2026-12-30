@@ -1,4 +1,4 @@
-import { type HostWord, lookupCommand } from "./host-scripts.js";
+import { type HostWord, lookupCommand } from "./host-words.js";
 
 /**
  * The commands of Windows that look a program up, as the lookup that the policy of shell

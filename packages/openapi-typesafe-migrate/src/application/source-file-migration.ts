@@ -1,7 +1,7 @@
 import { commandStringSteps } from "../domain/command-strings.js";
 import { unreadableConfig } from "../domain/config-documents.js";
 import { localPackagesFor, undeclaredImportSteps } from "../domain/declared-packages.js";
-import { commandSpan } from "../domain/host-scripts.js";
+import { commandSpan } from "../domain/host-words.js";
 import { isJestConfig, jestScriptSteps } from "../domain/jest-config.js";
 import { type FileMigration, unchanged } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";

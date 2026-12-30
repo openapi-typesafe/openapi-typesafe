@@ -1,4 +1,5 @@
 import { bunScriptText, changedCommands, mayRunBun } from "../domain/bun-scripts.js";
+import { folderOf } from "../domain/command-folders.js";
 import {
   type CommandText,
   dockerfileCommandTexts,
@@ -25,6 +26,7 @@ import type { ManifestNames } from "../domain/workspace-packages.js";
 import { HostFiles, isHostFile, isProgramFile, mayRunCommands } from "./host-files.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import {
+  characterOffsets,
   manifestDocument,
   manifestScripts,
   readManifest,
@@ -76,11 +78,7 @@ interface IndexReading extends CommandIndexReading {
   readonly hosts: HostFiles;
 }
 
-const PATH_SEPARATOR = "/";
 const MAKE_FLAGS_RE = /\b(?:GNU)?MAKEFLAGS\b|\bMFLAGS\b/;
-
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 const isManifest = (path: string): boolean => baseName(path) === MANIFEST_FILE;
 
@@ -96,6 +94,7 @@ const holdsCommands = (path: string): boolean =>
 const scriptTexts = (path: string, text: string, readers: DocumentReaders): PlacedCommandText[] =>
   manifestScripts(manifestDocument(text, readers)).map(({ name, value }) => ({
     ...{ offset: value.content.start, text: value.value, folder: folderOf(path), script: name },
+    offsetOf: characterOffsets(value, text),
   }));
 
 /** The words of a manager's or just's call before the name of what it runs. */
@@ -139,7 +138,7 @@ function textsOf(path: string, text: string, reading: IndexReading): PlacedComma
   if (isDockerfileName(baseName(path))) {
     return placed(dockerfileCommandTexts(text), undefined);
   }
-  return [{ offset: 0, text, folder: "" }];
+  return [{ offset: 0, text, ...reading.hosts.startOf(path) }];
 }
 
 /** The folders that hold the project's files, however deep, the top one ("") too. */
@@ -176,8 +175,10 @@ function bunCommands(manifests: Iterable<string>, reading: IndexReading): Projec
     const text = reading.context.texts.get(path) ?? "";
     return scriptTexts(path, text, reading.readers).flatMap((written) => {
       const run = bunScriptText(written.text);
+      // The words that bun puts in stand nowhere in the file: the written ones answer for a call.
+      const offsetOf = () => written.offset;
       const commandsOf = (one: string) =>
-        fileCommands({ path, text, texts: [{ ...written, text: one }] }, () => true);
+        fileCommands({ path, text, texts: [{ ...written, text: one, offsetOf }] }, () => true);
       return run === undefined ? [] : changedCommands(commandsOf(written.text), commandsOf(run));
     });
   });
@@ -186,7 +187,7 @@ function bunCommands(manifests: Iterable<string>, reading: IndexReading): Projec
 /** Reads the index (above) once every file that may hold commands is read. */
 async function readIndex(files: CommandIndexReading): Promise<ProjectCommandIndex> {
   const { context } = files;
-  const hosts = new HostFiles(files.ciCallers);
+  const hosts = new HostFiles(files.ciCallers, context.project);
   const reading = { ...files, hosts };
   const paths = [...context.project].filter(holdsCommands);
   const pending = paths.filter((path) => isPending(path, context));

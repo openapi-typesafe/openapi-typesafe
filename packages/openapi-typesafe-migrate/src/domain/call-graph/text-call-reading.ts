@@ -10,6 +10,8 @@ import type { OuterNames } from "./word-reading.js";
 export interface TextCallReading {
   readonly path: string;
   readonly locate: Locate;
+  /** Where a character of the text stands in its file, where that is known. */
+  readonly offsetOf?: ((index: number) => number) | undefined;
   readonly isEditable: boolean;
   /** Whether the text is a project file run as it is: no runner (`docker run`) appends words. */
   readonly isWholeFile?: boolean;

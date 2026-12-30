@@ -3,10 +3,10 @@ import {
   type HostCommand,
   type HostPart,
   type HostWord,
-  heldWord,
+  heldText,
   lookupCommand,
   openPart,
-} from "./host-scripts.js";
+} from "./host-words.js";
 import { PythonNames, splitTokens } from "./python-names.js";
 import { type PythonToken, pythonTokens, textOf } from "./python-tokens.js";
 import type { Span } from "./source/span.js";
@@ -141,7 +141,7 @@ class PythonCommands {
     }
     const isName = index === 0 && item.length === 1 && first?.kind === "name";
     const program = isName ? this.names.programOf(first.text) : undefined;
-    return program === undefined ? this.partsOf(item) : [heldWord(program, spanOf(item))];
+    return program === undefined ? this.partsOf(item) : [heldText(program, spanOf(item))];
   }
 
   /** The parts of a string: strings side by side and joined by `+`, and values for the rest. */

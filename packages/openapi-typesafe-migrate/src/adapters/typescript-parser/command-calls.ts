@@ -6,7 +6,7 @@ import {
   type HostPart,
   type HostWord,
   openPart,
-} from "../../domain/host-scripts.js";
+} from "../../domain/host-words.js";
 import type { Span } from "../../domain/source/span.js";
 import { CommandFunctions } from "./command-functions.js";
 import { unwrapped } from "./generator-calls.js";

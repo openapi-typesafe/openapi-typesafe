@@ -1,6 +1,6 @@
 import { closedSet, type OpenEdge } from "../closed-set.js";
 import { lineLiterals } from "../host-code-literals.js";
-import { lineText } from "../host-command-texts.js";
+import { commandText } from "../host-command-texts.js";
 import { appendAll } from "../list-append.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
@@ -144,7 +144,7 @@ const textAt = (text: string, start: number) => ({
  */
 function quotedTexts(line: string): LineText[] {
   return lineLiterals(line).map((literal): LineText => {
-    const { text, offsetOf } = lineText(literal.parts, true);
+    const { text, offsetOf } = commandText({ form: "line", words: [literal.parts] }, true);
     // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
     const isPrefixed = STRING_PREFIX_RE.test(line[literal.start - 1] ?? "");
     return {

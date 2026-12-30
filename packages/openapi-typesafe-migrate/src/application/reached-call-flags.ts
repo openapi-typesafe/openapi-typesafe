@@ -11,13 +11,13 @@ import { lastSegment } from "./segment-index.js";
  * `cmd: gen -it`): what is not known to be another program may be the one.
  */
 
-/** A call with the old flags it gives, and the lines its command is on. */
+/** A call with the old flags it gives, and the index of the word that names the callee. */
 export interface FlaggedCall {
   readonly callee: ReachedCallee;
   /** The callee as the command writes it (`ci::gen`). */
   readonly word: string;
   readonly flags: readonly string[];
-  readonly lines: readonly number[];
+  readonly index: number;
   /**
    * Whether a reading of the call by the graph answers for its flags: the graph knows the program,
    * and reads no value of a module's variable or of a recipe's option.
@@ -28,6 +28,8 @@ export interface FlaggedCall {
 const VALUE_MARK = "=";
 const END_OF_OPTIONS = "--";
 const JUST = "just";
+const EXEC = "exec";
+const RUN = "run";
 /** The programs that run a script, and whether they pass on only the words after `--`. */
 const SCRIPT_RUNNERS: ReadonlyMap<string, boolean> = new Map([
   ...(["pnpm", "yarn", "bun", "turbo", "nx"] as const).map((one) => [one, false] as const),
@@ -138,12 +140,12 @@ function isSeen({ kind }: ReachedCallee, before: Before, hasUnread: boolean): bo
   return kind === "file" || !isOpen;
 }
 
-/** What stands before the next word; nothing stands before the first one. */
+/** What stands before the next word; `kubectl -n $NS exec` is no package manager in a variable. */
 function withWord(before: Before | undefined, word: string): Before {
   const program = programOf(word);
   return {
     runner: SCRIPT_RUNNERS.has(program) || program === JUST ? program : before?.runner,
-    hasExpansion: before?.hasExpansion || EXPANSION_RE.test(word),
+    hasExpansion: (before?.hasExpansion && word !== EXEC) || EXPANSION_RE.test(word),
     isAssigned: before?.isAssigned || word.endsWith(VALUE_MARK),
     hasKey: before?.hasKey || word.endsWith(KEY_MARK),
   };
@@ -159,11 +161,10 @@ export class CalledNames {
     }
   }
 
-  /** The calls of the callees with old flags in one command (above). */
-  callsIn({ words, lines }: ScannedCommand): FlaggedCall[] {
+  /** The first open call of each callee with old flags in one command (above). */
+  callsIn({ words }: ScannedCommand, isOpen: (call: FlaggedCall) => boolean): FlaggedCall[] {
     const after = followers(words);
     const set = words.flatMap((word) => valueFlagOf(word) ?? []);
-    const places = [...new Set(lines)];
     const hasUnread = hasUnreadValue(words);
     const found = new Map<ReachedCallee, FlaggedCall>();
     let before = withWord(undefined, "");
@@ -174,12 +175,15 @@ export class CalledNames {
         const values = callee.kind === "recipe" && (before.runner ?? JUST) === JUST ? set : [];
         const flags = given === undefined ? [] : [...new Set([...values, ...given])];
         const isAnswerable = isSeen(callee, before, hasUnread);
+        const call = { callee, word, index, flags, isAnswerable };
         // The first call of a callee in a command holds the flags of every later one.
-        if (flags.length > 0 && !found.has(callee)) {
-          found.set(callee, { callee, word, flags, lines: places, isAnswerable });
+        if (flags.length > 0 && !found.has(callee) && isOpen(call)) {
+          found.set(callee, call);
         }
       }
       before = withWord(before, word);
+      // The words after a program that stands elsewhere (`const args = ["run", "gen", "-it"]`).
+      before = index === 0 && word === RUN ? { ...before, hasExpansion: true } : before;
     }
     return [...found.values()];
   }

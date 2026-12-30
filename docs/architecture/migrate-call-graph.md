@@ -1026,6 +1026,54 @@ now expect the step at the generator.
 **Decided: held commands and rare just forms are not modelled.** They fall under the one rule above.
 The corpus has a package manager in a variable in 19 repositories, never with an old flag.
 
+### The answer record
+
+The review of stage 3 found silent mixes with one cause: the net took "the index read this line" for
+an answer. A line can be read and the call still go to another manifest, lose the flag on the way,
+or be no call the tool found. So the net now asks for each pair of a call and an old flag whether
+there is a *record*, and gives a step where there is none.
+
+A record says: this call at this place reaches this body, and these old flags were among the words
+it was seen to pass. The readers of the graph write it, never the net:
+
+- a call of a package.json script: each call site of the index, with the words it passes;
+- a call of a script file, a function or a recipe: each call the graph read, with its written words;
+- a command that calls none of these: the index read all its words, and its program is written out. Any
+  program counts but an expansion or a substitution (`$PM gen -it`), so one that the tool does not know
+  is trusted to run no script. For a recipe, no word of it may start `just` either, but for a program
+  that takes its words as data (`echo`, `grep`).
+
+**The place is the span of the command in its file** (`call-graph/call-places.ts`), from its first word
+to its last. The line is not enough, as one line may hold a call that a reader saw and one that none
+did: `execSync("echo gen -it"); run(["pnpm gen -it"])`, or a `package.json` on one line. The net asks
+with the offset of the callee's word in the source, the text before the edits: a rename makes a line
+shorter, but it puts a word for a word. A text whose places are not known (a recipe line without its
+`@`, a list whose words the program keeps in another order) is known by its line.
+
+**The folder is a part of the call.** A call of `gen` reaches the manifest of its folder.
+
+- A folder that the file writes is read by one table of keys for every format
+  (`domain/command-folders.ts`): `cwd`, `dir`, `root`, `workdir`, `working-directory` and its spellings. The key
+  of the nearest object around the command counts.
+- A folder that is written but not literal (`cwd=ROOT`), a program that changes its folder
+  (`os.chdir`, `dir('web') { … }`) and a container are *open*: the call may reach every manifest
+  that has the script, and each of them keeps its name.
+- A format says where its commands start: a workflow in the root, a `package.json`, a Taskfile, a
+  mise, lint-staged or pyproject file in its own folder. A program or a shell script does not say it:
+  the root and the package that holds the file are both possible, so both get the call.
+- Where the folder that the tool found has no script of the name, or none that a pattern may be
+  (`gen:$KIND`), the guess was wrong and the call is open. So `cd web` in another line or key (GitLab,
+  Drone, Travis, a buildspec, `.ONESHELL`) needs no reader of its own. A name that no manifest has is
+  no call.
+
+**A list element the reader cannot give exactly is any number of words** (`anyWords` in
+`domain/host-command-texts.ts`): `...(ci ? ["-it"] : [])`, `*(["-it"] if ci else [])`. It is written into
+the shell text as an unquoted expansion, which every reader of the text takes for that already. It
+is never nothing.
+
+The host texts of a file are read once: the net asks the index for them. It still cuts the plain lines
+of each file into words itself, as a call may stand where no reader looks.
+
 ### Stage 3 as built
 
 Three parts, seven commits, **+2,200 / -438** lines in `src/`. The rule of this section wins where
@@ -1051,7 +1099,7 @@ that no reader models.
   host fills is an open word, and a value is never taken for exact when something beside it is
   not known.
 - *YAML* and the choice of a reader by the name of the file: `application/host-files.ts`. The
-  command index and the graph ask it for the same texts, and a file is read once.
+  command index, the graph and the check at the exit ask it for the same texts, read once a file.
 - A text of a program knows the offset of each of its characters (`HostText.offsetOf`).
 - *A text is run or shown.* A run text keeps the name for an old flag. A shown text (a message, a
   document, a call of a function the tool does not know) never does; its line gets a step.
@@ -1061,11 +1109,18 @@ that no reader models.
 - `call-graph/reached-bodies.ts` gives every body whose words reach a renamed generator, over any
   number of forwards; `reached-callees.ts` names them.
 - `scanned-commands.ts` cuts any text file into commands: lines that go on, arrays, code of a
-  document, lists and strings of a program. No file is left out.
+  document, lists and strings of a program. Comments, word lists and the files that never run their
+  text (`non-run-files.ts`: lock files, licences and the like) are left out.
 - `reached-call-flags.ts` finds a callee with an old flag after it, behind a program that runs such
   a callee or behind a word that is not known.
-- A call needs a step at one of its lines, or an answer of the graph or of the command index that
-  read it there. Else the generator's file gets a step at the call.
+- A call needs a step at one of its lines, or an answer record of its place ("The answer record").
+  Else the generator's file gets a step at the call.
+
+**After the review of stage 3** the net asks for the answer record instead of "the index read this
+line": +650 net lines in `src/` in four commits. The folder of a call, words under a condition,
+commands in containers, methods after a list and misread quotes are read, and two calls on one
+line no longer share an answer. The needless steps of `kubectl exec`, `docker compose exec`, the second
+command of a list and a comment at the end of a line are gone.
 
 **Why the check matches names itself.** The bodies come from the graph only. A name that the check
 matches counts only where the graph read no call, so there is none that the graph could resolve.
@@ -1098,7 +1153,13 @@ repositories no rename is lost and one step is new. It is needless:
 `subprocess.run(["scripts/openapi-typescript.sh", str(schema_path), "-o", …])` in
 `backend/scripts/check_generated_api.py` of Clawdi-AI/clawdi passes a path that the tool cannot read.
 No repository passes an old flag to a body, so the safety itself rests on the acceptance cases
-and the 21 reviewer sets. Branch coverage is 91.5%.
+and the reviewer sets. Branch coverage is 91.5%.
+
+*After the answer record:* the same 696 repositories give the same result, one new step. With `-it` added
+to 177 real calls of 112 repositories, 22 calls that were silent in stage 2 have a step. Seven lost one:
+six are comments, texts or documents, one is a list of file names. 2,927 projects of the reviewer sets and random
+ones against stage 3 before the review: no lost rename, no new silent mix, and 22 projects with a
+needless step more, most of them for a call that just refuses.
 
 ### Left after stage 3
 
@@ -1113,12 +1174,39 @@ These calls pass an old flag with no step, as they did before stage 3:
   justfile (`cd ci && bash run.sh`);
 - a field separator that `printf -v`, `read` or a sourced file sets (`read -r IFS`);
 - a workflow input between two commands of one line (`${{ inputs.flags }}`), before a call of a
-  sourced function.
+  sourced function;
+- a flag that a program adds to a list later: `args.push("-it")`, `cmd.append("-it")`, `[...base, "-it"]`;
+- a name and a flag in a list with no program and no `run` beside them: `[["gen", "-it"]]`, which a loop
+  gives to `spawnSync("pnpm", …)`;
+- a call in a folder that the tool guessed wrong, where that folder has a script of the same name with
+  other work: `cd web` on another line of a CI job, `build: ./web` in Compose, `cd "web" do` in a Rakefile, a
+  key `dir` that means something else. Four forms had a step before the call graph and lost it in stage 3: `pushd` and a
+  helper that takes the folder, both from another Python module, `[task_config] dir` of mise and `base`
+  of Netlify;
+- a flag under a condition on another line of a list whose program runs the call:
+  `spawnSync("timeout", ["60", "npm", "run", "gen", "--",` and then `...(ci ? ["-it"] : [])])`; the same in a shell,
+  `if …; then args+=(-it); fi`;
+- a quoted text for a shell in a container or on another host (`compose exec web sh -c "npm run gen -- -it"`,
+  `ssh host "…"`), where the root has a script of the same name with other work;
+- `lerna run gen -- -it` in a program or a README, and `concurrently 'npm:gen -- -it'` in a README;
+- a call over several lines in a form that no reader knows: `sh "npm", "run", …` or `%w[…]` in a Rakefile, a
+  PowerShell array, `commandLine` of Gradle, `.arg("…")` in Rust, `postCreateCommand` of a dev container,
+  `runtimeArgs` of a VS Code launch file; also `<pre>` in HTML and `nx:run-script` with `__unparsed__`;
+- a name or a list that a program builds: `const n = "gen"` with `npm run ${n} -- -it`, `new URL("./gen.sh", …)`,
+  an escape in the name (`"g\u0065n"`);
+- a runner that the tool does not read: `moon run`, `mise run gen -it`, `deno task`, `nr`, `rushx`, `vp`, and
+  `task gen -- -it` for a task that gives `{{.CLI_ARGS}}` to a script;
+- a regular expression of pnpm for script names: `pnpm run "/gen:.*/" -it`.
 
-These get a step although the tool could decide:
+These get a step, or keep the name, although the tool could decide:
 
+- a test of a program that writes a call as data: `run("npm run gen -- -it")` keeps the name;
 - the two forms of part 5 above;
 - words after the text of a second shell: in `bash -c 'npm run gen -- "$1"' -it` the flag is `$0`;
+- a call in a folder that is written out and has no such script (`npm --prefix web run gen -- -it`), which
+  the package manager refuses; the tool does not tell a written folder from a guessed one here;
+- a word `gen` that is a name of a container: `kubectl exec "$POD" -c gen -it`,
+  `docker run "${OPTS[@]}" --name gen -it`;
 - a `cd` in a subshell (`(cd web && just gen)`) leaves the folder unknown, for just as for the package
   managers;
 - `just` started by its own path inside a recipe (`{{just_executable()}} gen -it`) keeps the name;

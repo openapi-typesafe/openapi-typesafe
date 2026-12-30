@@ -1,7 +1,7 @@
 import type { TreeNode } from "../domain/config-documents.js";
 import type { DocumentPath } from "../domain/config-tree.js";
 import { appendAll } from "../domain/list-append.js";
-import { tomlStrings } from "../domain/toml-lists.js";
+import { readToml } from "../domain/toml-reader.js";
 import type { DocumentReaders } from "./ports.js";
 
 /**
@@ -74,7 +74,7 @@ export function decodedStrings(
 /** The strings of a JSON, YAML or TOML file as its format decodes them, escapes or not. */
 export function dataStrings(path: string, text: string, readers: DocumentReaders): DecodedString[] {
   if (TOML_FILE_RE.test(path)) {
-    return tomlStrings(text);
+    return readToml(text).strings;
   }
   const reader = JSON_FILE_RE.test(path)
     ? readers.json

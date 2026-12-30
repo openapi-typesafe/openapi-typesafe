@@ -5,8 +5,10 @@ import {
   isWritten,
   valueWord,
 } from "./host-code-expressions.js";
+import { FoundTexts, optionsFolder, writtenFolder } from "./host-code-folders.js";
 import { type CodeLanguage, HostCodeReader } from "./host-code-reader.js";
-import { type HostText, type HostWord, lineText, wordsText } from "./host-command-texts.js";
+import { commandText, type HostText } from "./host-command-texts.js";
+import { type HostCommand, type HostWord, heldText, pointAt } from "./host-words.js";
 import { appendAll } from "./list-append.js";
 
 /**
@@ -34,6 +36,7 @@ const TABLE_KEYS: ReadonlySet<string> = new Set(["commands", "lint-staged", "sim
 /** The scripts of a manifest, which its own front-end reads. */
 const SCRIPTS_KEY = "scripts";
 const LIST = "[";
+const BLOCK = "{";
 /** execa runs a template as one command: a line break in it parts two words. */
 const EXECA = "execa";
 const onOneLine = (line: HostWord): HostWord =>
@@ -46,16 +49,26 @@ export interface CodeFile {
   readonly isTable: boolean;
   /** Whether it is a package.json, whose scripts are bodies of their own. */
   readonly isManifest: boolean;
+  /** Whether it is data, whose objects write settings also where they hold no command. */
+  readonly isData: boolean;
 }
 
 const hasNoList = ({ list }: HostValue): boolean => list === undefined;
 
+/** The words that an element of a shown list may give, one condition deep. */
+const conditionalWords = (value: HostValue): readonly HostValue[] =>
+  value.list === undefined ? [value] : value.list.flatMap((inner) => inner.list ?? [inner]);
+
 class CommandTexts {
-  readonly found: HostText[] = [];
+  readonly found = new FoundTexts();
   private readonly file: CodeFile;
 
   constructor(file: CodeFile) {
     this.file = file;
+  }
+
+  private add(form: HostCommand["form"], words: readonly HostWord[], isShown: boolean): void {
+    this.found.add(commandText({ form, words }, isShown));
   }
 
   /** Reads what a bracket holds, or one value of the top of the file. */
@@ -63,6 +76,21 @@ class CommandTexts {
     if (this.file.isManifest && frame.keys[0] === SCRIPTS_KEY) {
       return;
     }
+    this.readTexts(frame);
+    const folder = this.folderIn(frame);
+    if (folder !== undefined) {
+      this.found.startIn(frame.start, folder);
+    }
+  }
+
+  /** The folder that a bracket writes for the commands in it. */
+  private folderIn({ opener, callee, values }: HostFrame) {
+    const isObject = this.file.isData || values.some(({ key }) => RUN_KEYS.has(key ?? ""));
+    const isPlace = callee !== undefined || (opener === BLOCK && isObject);
+    return isPlace ? (writtenFolder(values) ?? optionsFolder(values)) : undefined;
+  }
+
+  private readTexts(frame: HostFrame): void {
     const isTable = this.file.isTable || frame.keys.some((key) => TABLE_KEYS.has(key));
     if (frame.callee !== undefined && RUN_FUNCTIONS.has(frame.callee)) {
       this.readCall(frame.values, false);
@@ -109,10 +137,10 @@ class CommandTexts {
   private addLine(values: readonly HostValue[], tail?: HostValue): void {
     const [program, ...words] = values;
     const line = program === undefined ? [] : valueWord(program);
-    const blank = { text: " ", offsets: [line[0]?.offsets[0] ?? 0], isOpen: false };
+    const blank = heldText(" ", pointAt(line[0]?.offsets[0] ?? 0));
     const rest = [...words, ...(tail === undefined ? [] : [tail])];
     const parts = rest.flatMap((word) => [blank, ...valueWord(word)]);
-    this.found.push(lineText([...line, ...parts], false));
+    this.add("line", [[...line, ...parts]], false);
   }
 
   private readValue(value: HostValue, isTable: boolean): void {
@@ -124,7 +152,7 @@ class CommandTexts {
     } else if (isWritten(value) && (isRun || isLine(value))) {
       const line =
         head?.startsWith(EXECA) === true ? onOneLine(valueWord(value)) : valueWord(value);
-      this.found.push(lineText(line, !isRun));
+      this.add("line", [line], !isRun);
     }
   }
 
@@ -133,19 +161,24 @@ class CommandTexts {
     const pending = [list];
     for (let values = pending.pop(); values !== undefined; values = pending.pop()) {
       const inner = values.flatMap((value) => (value.list === undefined ? [] : [value.list]));
-      this.addList(values.filter(hasNoList), isShown, isTable);
+      this.addList(values, isShown, isTable);
       appendAll(pending, inner);
     }
   }
 
   /** The strings of a list: commands of their own where one is a line, else words of one. */
-  private addList(words: readonly HostValue[], isShown: boolean, isTable: boolean): void {
+  private addList(values: readonly HostValue[], isShown: boolean, isTable: boolean): void {
+    const words = values.filter(hasNoList);
     if (isTable || words.some(isLine)) {
-      const lines = words.filter(isWritten).map((word) => lineText(valueWord(word), isShown));
-      appendAll(this.found, lines);
+      for (const word of words.filter(isWritten)) {
+        this.add("line", [valueWord(word)], isShown);
+      }
     }
-    if (words.length > 1 && !isTable) {
-      this.found.push(wordsText(words.map(valueWord), isShown));
+    // Two lines are two commands, not the words of one.
+    const isOne = values.length > 1 && words.filter(isLine).length < 2;
+    if (isOne && !isTable && words.some(isWritten)) {
+      const shown = isShown ? values.flatMap(conditionalWords) : values;
+      this.add("words", shown.map(valueWord), isShown);
     }
   }
 
@@ -157,13 +190,14 @@ class CommandTexts {
   private readCall(values: readonly HostValue[], isShown: boolean): void {
     const own = values.filter(({ key }) => key === undefined || RUN_KEYS.has(key));
     const lines = own.filter((value) => hasNoList(value) && isLine(value));
-    const texts = lines.map((value) => lineText(valueWord(value), isShown));
-    appendAll(this.found, texts);
+    for (const value of lines) {
+      this.add("line", [valueWord(value)], isShown);
+    }
     const listAt = own.findIndex((value) => !hasNoList(value));
     const before = own.slice(0, listAt < 0 ? own.length : listAt);
     const words = [...before.filter((value) => !isLine(value)), ...(own[listAt]?.list ?? [])];
     if (words.some(isWritten)) {
-      this.found.push(wordsText(words.map(valueWord), isShown));
+      this.add("words", words.map(valueWord), isShown);
     }
   }
 }
@@ -172,5 +206,5 @@ class CommandTexts {
 export function codeTexts(text: string, file: CodeFile): HostText[] {
   const texts = new CommandTexts(file);
   new HostCodeReader(text, file.language, (frame) => texts.readFrame(frame)).read();
-  return texts.found;
+  return texts.found.all;
 }

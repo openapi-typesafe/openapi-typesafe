@@ -1,5 +1,5 @@
 import type { SourceStringScanner } from "../../src/application/ports.js";
-import type { HostCommand } from "../../src/domain/host-scripts.js";
+import type { HostCommand } from "../../src/domain/host-words.js";
 import type { SourceString } from "../../src/domain/source-migration.js";
 
 /**

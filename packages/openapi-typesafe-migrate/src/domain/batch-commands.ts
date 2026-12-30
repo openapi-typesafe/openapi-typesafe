@@ -1,4 +1,4 @@
-import { type HostCommand, type HostWord, PartList } from "./host-scripts.js";
+import { type HostCommand, type HostWord, PartList } from "./host-words.js";
 import { programLookup } from "./program-lookups.js";
 
 /**
@@ -108,7 +108,7 @@ class BatchLine {
     const hole = this.take(HOLE_RE);
     this.parts ??= new PartList();
     if (hole !== undefined) {
-      this.parts.open({ start, end: this.offset + this.at }, hole === EVERY_ARGUMENT);
+      this.parts.open({ start, end: this.offset + this.at }, { isMany: hole === EVERY_ARGUMENT });
       return true;
     }
     const one = this.isQuoted ? this.line[this.at++] : this.take(CHARACTER_RE);

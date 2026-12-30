@@ -1,5 +1,5 @@
 import type { DocumentRead } from "../domain/config-documents.js";
-import type { HostCommand } from "../domain/host-scripts.js";
+import type { HostCommand } from "../domain/host-words.js";
 import type { FolderListing } from "../domain/make-wildcards.js";
 import type { FileMigration } from "../domain/migration-findings.js";
 import type { SourceString } from "../domain/source-migration.js";

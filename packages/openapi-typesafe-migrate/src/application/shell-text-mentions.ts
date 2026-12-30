@@ -11,7 +11,7 @@ import { isInSpans, printedHeredocSpans } from "../domain/shell-invocations/prin
 import { textArgumentSpans } from "../domain/shell-invocations/text-arguments.js";
 import { lexShell } from "../domain/shell-lexer/shell-lexer.js";
 import type { Span } from "../domain/source/span.js";
-import { lineFinder } from "./command-arrays.js";
+import { lineLocator } from "../domain/text-lines.js";
 import { hasCommandPlace } from "./command-places.js";
 import type { LineAt } from "./data-value-mentions.js";
 import type { ShellTextKind } from "./file-migrations.js";
@@ -91,7 +91,7 @@ function shellTextOutcomes(shellText: CommandText, lineAt: LineAt, found: ShellM
  */
 function textLines({ offset, text }: CommandText, lineAt: LineAt): LineAt {
   const first = lineAt(offset);
-  const lineInText = lineFinder(text);
+  const lineInText = lineLocator(text);
   return (at) => first + lineInText(at) - 1;
 }
 

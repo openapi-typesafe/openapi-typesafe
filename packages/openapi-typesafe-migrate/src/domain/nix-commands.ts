@@ -1,4 +1,4 @@
-import { type HostCommand, PartList } from "./host-scripts.js";
+import { type HostCommand, PartList } from "./host-words.js";
 
 /**
  * The shell texts of a nix file: a `''` string set to a key that nix or devenv runs (`preBuild`,

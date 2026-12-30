@@ -25,7 +25,7 @@ const shellOf = (text: string): ShellCalls =>
 
 /** A site that runs the script `gen` from the command `values` of `path`. */
 function site(path: string, values: readonly string[], passed: readonly string[]): ScriptCallSite {
-  const command = { path, line: 1, folder: "", values, isLast: true };
+  const command = { path, line: 1, location: `${path}:1`, folder: "", values, isLast: true };
   return {
     manifest: "package.json",
     name: "gen",

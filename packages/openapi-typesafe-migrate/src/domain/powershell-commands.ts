@@ -1,4 +1,4 @@
-import { anyWords, type HostCommand, type HostWord, PartList } from "./host-scripts.js";
+import { anyWords, type HostCommand, type HostWord, PartList } from "./host-words.js";
 import { mayNameGenerator } from "./package-names.js";
 import { DROPPED_RE, POWERSHELL_LOOKUPS, TESTED_RE } from "./powershell-lookups.js";
 import { programLookup } from "./program-lookups.js";

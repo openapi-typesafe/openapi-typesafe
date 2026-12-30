@@ -1,6 +1,6 @@
 import type { ManualStep } from "../domain/migration-findings.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
-import { lineFinder } from "./command-arrays.js";
+import { lineLocator } from "../domain/text-lines.js";
 import {
   hasCommandPlace,
   hasCommandShape,
@@ -215,7 +215,7 @@ export function fileMentions(
   if (!file.text.includes(GENERATOR_COMMAND) && !file.text.includes(ESCAPE)) {
     return [];
   }
-  const lineAt = lineFinder(file.text);
+  const lineAt = lineLocator(file.text);
   const found = mentionOutcomes(file, readers, lineAt, (line) => !covers(file.path, line));
   return [...found.outcomes].map(([line, outcome]) => ({
     line,

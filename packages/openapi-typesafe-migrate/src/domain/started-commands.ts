@@ -1,8 +1,10 @@
 import type { Finding } from "./argument-findings.js";
 import { type CommandMigration, textFindings } from "./command-migration.js";
-import { commandScript, type HostCommand, hostFindings } from "./host-scripts.js";
+import { hostFindings } from "./host-scripts.js";
+import { commandCharacters, type HostCommand } from "./host-words.js";
 import { mayNameGenerator } from "./package-names.js";
 import type { ProgramFolders } from "./shell-policy/search-path.js";
+import { placedScript } from "./source/embedded-script.js";
 import { lineLocator } from "./text-lines.js";
 import { appliedFindings } from "./yaml-migration.js";
 
@@ -31,7 +33,7 @@ export function migrateStartedCommands(
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${path}:${lineOf(offset)}`;
   const read = commands.map((command) => {
-    const script = commandScript(text, command);
+    const script = placedScript(text, commandCharacters(command), "whole");
     return mayNameGenerator(script.text) ? hostFindings(text, [{ script, programs }], locate) : [];
   });
   const isRunRenamed = read.some(

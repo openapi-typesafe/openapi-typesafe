@@ -770,7 +770,7 @@ without a word.
   the recipe lines that run them, or that run an automatic variable of a rule whose header
   names a kept value. Every edit in a frozen value or line becomes a step
   (`make-header-findings.ts`), so the target and its value change together by hand, never one
-  side alone. TOML is read by its own string lexer (`toml-strings.ts`, `toml-lists.ts`);
+  side alone. TOML is read by its own string lexer (`toml-strings.ts`, `toml-reader.ts`);
   escaped names in JSON, TOML and YAML strings are decoded before matching
   (`decoded-strings.ts`). A YAML list that is the words of one command stays one command
   (`yaml-exec-lists.ts`). An environment-file write whose value is not read is `unread` and

@@ -20,6 +20,7 @@ import {
 } from "./project-accounting.js";
 import { type ProjectTarget, planProjectTarget } from "./project-target.js";
 import { type ChangedFile, type WriteOutcome, writeFiles } from "./project-writes.js";
+import { noCallees } from "./reached-callees.js";
 import { bugText } from "./tool-bugs.js";
 import { UnlistedReads } from "./unlisted-reads.js";
 
@@ -234,7 +235,7 @@ function accountedFiles(
   target: ProjectTarget,
   skipped: SkippedPath[],
 ): PlannedFile[] {
-  const { calleesOf = () => [] } = target.sourcedScripts;
+  const { calleesOf = () => noCallees() } = target.sourcedScripts;
   const accounting = projectAccounting(planned, dependencies.readers, calleesOf);
   const files: PlannedFile[] = [];
   for (const file of planned) {

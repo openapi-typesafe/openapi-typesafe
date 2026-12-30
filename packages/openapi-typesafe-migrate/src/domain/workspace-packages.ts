@@ -1,3 +1,4 @@
+import { folderOf } from "./command-folders.js";
 import { folderFrom } from "./github-env-scripts.js";
 import { appendAll, pushTo } from "./list-append.js";
 import type { NamedWorkspaces } from "./manager-invocations.js";
@@ -14,10 +15,6 @@ export interface ManifestNames {
   readonly packageName?: string | undefined;
   readonly scripts: ReadonlySet<string>;
 }
-
-/** The folder of a project path, `""` for the root. */
-const folderOf = (path: string): string =>
-  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 /** The path of the manifest in a folder. */
 const manifestIn = (folder: string): string =>

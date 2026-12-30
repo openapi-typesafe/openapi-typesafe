@@ -178,7 +178,7 @@ export interface DocumentPlace {
  * How many keys from the top a place keeps (`head`): the includes read up to three, the matrix
  * layouts up to five (job-matrices.ts). A head shorter than this is the whole path.
  */
-export const HEAD_KEYS = 5;
+const HEAD_KEYS = 5;
 
 /** The top of a document; its key is no part of any path. */
 export const TOP_PLACE: DocumentPlace = { key: "", head: [] };

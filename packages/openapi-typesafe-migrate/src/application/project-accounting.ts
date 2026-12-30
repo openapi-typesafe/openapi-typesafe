@@ -4,7 +4,7 @@ import { callFlagSteps } from "./call-flag-accounting.js";
 import { type IsKeptPlace, keptPlaces, withEarnedKeptAt } from "./kept-places.js";
 import { type AccountedFile, accountingSteps } from "./mention-accounting.js";
 import type { DocumentReaders } from "./ports.js";
-import type { IsRenamed, ReachedCallee } from "./reached-callees.js";
+import type { IsRenamed, ReachedCallees } from "./reached-callees.js";
 import { type CoversLine, stepCoverage } from "./step-coverage.js";
 
 /**
@@ -81,7 +81,7 @@ function renamedIn(files: readonly UnaccountedFile[]): IsRenamed {
 export function projectAccounting(
   files: readonly UnaccountedFile[],
   readers: DocumentReaders,
-  calleesOf: (isRenamed: IsRenamed) => readonly ReachedCallee[],
+  calleesOf: (isRenamed: IsRenamed) => ReachedCallees,
 ): ProjectAccounting {
   const stepped = files.map(({ report, accounted }) => ({
     path: report.path,

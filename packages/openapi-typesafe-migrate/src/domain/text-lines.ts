@@ -1,3 +1,5 @@
+import { lastAtMost } from "./source/span-cover.js";
+
 /** Line and column numbers of character offsets in a text, for the places a report names. */
 
 /** Line number (1-based) of a character offset. */
@@ -20,20 +22,8 @@ export function lineLocator(text: string): (offset: number) => number {
   for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", index + 1)) {
     lineStarts.push(index + 1);
   }
-  return (offset) => {
-    // The last line start at or before `offset`; a break at `offset` itself ends that line.
-    let low = 0;
-    let high = lineStarts.length - 1;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if ((lineStarts[middle] as number) <= offset) {
-        low = middle;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return low + 1;
-  };
+  // The last line start at or before `offset`; a break at `offset` itself ends that line.
+  return (offset) => lastAtMost(lineStarts, offset) + 1;
 }
 
 /** Column number (1-based) of a character offset. */

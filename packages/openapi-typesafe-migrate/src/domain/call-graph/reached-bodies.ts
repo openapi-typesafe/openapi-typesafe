@@ -1,5 +1,6 @@
 import type { AskedSlot } from "./caller-slots.js";
 import type { BodyKey, GraphCall } from "./graph-calls.js";
+import { SeenFlags } from "./seen-flags.js";
 
 /**
  * The bodies whose callers' words reach a generator (docs/architecture/migrate-call-graph.md,
@@ -11,8 +12,8 @@ import type { BodyKey, GraphCall } from "./graph-calls.js";
 export interface ReachedBody {
   readonly body: BodyKey;
   readonly owner: BodyKey;
-  /** Each `path:line` where the graph read a call of the body, so its words are answered. */
-  readonly readAt: ReadonlySet<string>;
+  /** The calls of the body that the graph read, with the old flags it saw. */
+  readonly seen: SeenFlags;
 }
 
 /** A state of the pass: a body and the slot asked of it. */
@@ -26,7 +27,7 @@ export class ReachedBodies {
   private readonly questions = new Set<string>();
   private readonly states = new Map<string, MetState>();
   private readonly callers = new Map<string, readonly string[]>();
-  private readonly read = new Map<BodyKey, Set<string>>();
+  private readonly read = new Map<BodyKey, SeenFlags>();
 
   ask(key: string): void {
     this.questions.add(key);
@@ -36,11 +37,9 @@ export class ReachedBodies {
   meet(key: string, state: MetState, calls: readonly GraphCall[], from: readonly string[]) {
     const { body } = state;
     this.states.set(key, state);
-    const read = this.read.get(body) ?? new Set();
+    const read = this.read.get(body) ?? new SeenFlags();
     for (const call of calls) {
-      if (call.isShown !== true) {
-        read.add(call.location);
-      }
+      read.addCall(call);
     }
     this.read.set(body, read);
     this.callers.set(key, from);
@@ -63,8 +62,8 @@ export class ReachedBodies {
       }
       const { body } = state;
       seen.add(key);
-      const readAt = this.read.get(body) ?? new Set<string>();
-      found.set(body, found.get(body) ?? { body, owner, readAt });
+      const calls = this.read.get(body) ?? new SeenFlags();
+      found.set(body, found.get(body) ?? { body, owner, seen: calls });
       for (const caller of this.callers.get(key) ?? []) {
         pending.push({ key: caller, owner });
       }

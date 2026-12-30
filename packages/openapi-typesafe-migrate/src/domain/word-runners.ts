@@ -24,7 +24,12 @@ const DATA_PROGRAMS: ReadonlySet<string> = new Set([
   ...["grep", "sed", "awk", "head", "tail", "cat", "which", "logger", "git", "mkdir", "touch"],
   ...["rm", "cp", "mv", "ln", "ls", "chmod", "stat", "basename", "dirname", "realpath", "readlink"],
 ]);
+/** Whether a program reads its words as data, so none of them is a command. */
+export const readsWordsAsData = (program: string): boolean =>
+  SHELL_BUILTINS.has(program) || DATA_PROGRAMS.has(baseNameOf(program));
 const EVAL = "eval";
+/** The runners' names looked at in one command: a service or an image may be named `node`. */
+const MAX_RUNNERS = 4;
 /** The programs whose words are command lines. */
 const LINE_PROGRAMS: ReadonlySet<string> = new Set([...SHELLS, EVAL, "ssh"]);
 const EXPANSION_RE = /[$`]/;
@@ -68,20 +73,22 @@ export class WordRunners {
 
   /**
    * The index of the word that starts a package manager's or a task runner's command among the
-   * words of another program, given the word values of the command.
+   * words of another program or a launcher (`docker run img`), given the values of the command.
    */
   commandAt(invocation: Invocation, values: readonly string[]): number | undefined {
-    const program = commandRoles(invocation.words).program;
-    const at = values.findIndex(
-      (value, index) => index > (program ?? values.length) && SCRIPT_RUNNERS.has(baseNameOf(value)),
-    );
-    const isCommand =
-      at >= 0 &&
-      !runsScriptsByName(values) &&
-      this.mayRunWords(values[program ?? 0] ?? "") &&
-      runsScriptsByName(values.slice(at)) &&
-      this.isCommandLine(invocation);
-    return isCommand ? at : undefined;
+    const { program } = commandRoles(invocation.words);
+    if (program === undefined || runsScriptsByName(values)) {
+      return undefined;
+    }
+    const at = values
+      .flatMap((value, index) =>
+        index > 0 && SCRIPT_RUNNERS.has(baseNameOf(value)) ? [index] : [],
+      )
+      .slice(0, MAX_RUNNERS)
+      .find((index) => runsScriptsByName(values.slice(index)));
+    // A launcher runs the words up to its program, any other program those it may take for one.
+    const mayRun = at !== undefined && (at <= program || this.mayRunWords(values[program] ?? ""));
+    return mayRun && this.isCommandLine(invocation) ? at : undefined;
   }
 
   /**
@@ -113,9 +120,7 @@ export class WordRunners {
 
   /** Whether the program or function of a name may run the words it gets. */
   private mayRunWords(name: string): boolean {
-    return this.bodies.has(name)
-      ? this.isRunner(name)
-      : !(SHELL_BUILTINS.has(name) || DATA_PROGRAMS.has(baseNameOf(name)));
+    return this.bodies.has(name) ? this.isRunner(name) : !readsWordsAsData(name);
   }
 
   private isRunner(name: string): boolean {

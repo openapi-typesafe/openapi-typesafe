@@ -2,7 +2,8 @@ import { ARRAY_LAUNCHERS, commandItemIndex, itemBaseName } from "../domain/comma
 import type { TreeNode } from "../domain/config-documents.js";
 import { appendAll } from "../domain/list-append.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
-import { tomlArrays } from "../domain/toml-lists.js";
+import { lineLocator } from "../domain/text-lines.js";
+import { readToml } from "../domain/toml-reader.js";
 import { InlineLists, type ListItem } from "./inline-lists.js";
 import type { DocumentReaders } from "./ports.js";
 
@@ -14,7 +15,7 @@ import type { DocumentReaders } from "./ports.js";
  * path; options between), or the first item, run by its path or with an option after it. A
  * list of names (`["openapi-typescript", "openapi-fetch"]`) or a name and a file is data.
  * JSON (with comments) and YAML are read by the project's parsers, so comments, nesting and
- * escapes are theirs, and TOML is read by its own reader (toml-lists.ts, round 25); JSON5 and a
+ * escapes are theirs, and TOML is read by its own reader (toml-reader.ts); JSON5 and a
  * file the parser rejects are scanned (inline-lists.ts).
  */
 
@@ -30,23 +31,6 @@ const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
 /** The first line of a list whose items form a command of the old generator, or undefined. */
 const commandLineOf = (items: readonly ListItem[]): number | undefined =>
   items[commandItemIndex(items.map(({ value }) => value))]?.line;
-
-/** The 1-based line of each offset of a text, by a search of its line starts. */
-export function lineFinder(text: string): (offset: number) => number {
-  const starts = [0];
-  for (let at = text.indexOf(NEWLINE); at !== -1; at = text.indexOf(NEWLINE, at + 1)) {
-    starts.push(at + 1);
-  }
-  return (offset) => {
-    let low = 0;
-    let high = starts.length - 1;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      [low, high] = (starts[middle] ?? 0) <= offset ? [middle, high] : [low, middle - 1];
-    }
-    return low + 1;
-  };
-}
 
 /** A node of a parsed document, with the launcher a sibling entry names for a list. */
 interface PlacedNode {
@@ -84,7 +68,7 @@ function listItems(placed: PlacedNode, lineOf: LineOf): ListItem[] {
 
 /** The first line of a list of the parsed documents that holds a command, or undefined. */
 function treeCommandLine(documents: readonly TreeNode[], text: string): number | undefined {
-  const lineOf = lineFinder(text);
+  const lineOf = lineLocator(text);
   const found: number[] = [];
   const stack: PlacedNode[] = documents.map((node) => ({ node }));
   for (let placed = stack.pop(); placed !== undefined; placed = stack.pop()) {
@@ -171,10 +155,10 @@ export function commandArrayLine(
   return read?.kind === "read" ? treeCommandLine(read.documents, text) : scannedCommandLine(text);
 }
 
-/** The first line of a TOML array that holds a command, read by the TOML reader (toml-lists.ts). */
+/** The first line of a TOML array that holds a command (toml-reader.ts). */
 function tomlCommandLine(text: string): number | undefined {
-  const lineOf = lineFinder(text);
-  const found = tomlArrays(text).flatMap((items) => {
+  const lineOf = lineLocator(text);
+  const found = readToml(text).lists.flatMap((items) => {
     const line = commandLineOf(items.map(({ value, start }) => ({ value, line: lineOf(start) })));
     return line === undefined ? [] : [line];
   });

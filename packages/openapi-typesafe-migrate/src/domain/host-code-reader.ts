@@ -22,10 +22,16 @@ export interface CodeLanguage {
   readonly hasHashComments: boolean;
   /** Whether it has `//` and block comments; then a `/` may also start a regular expression. */
   readonly hasSlashComments: boolean;
+  /** Whether a string in backquotes has no escapes (Go). */
+  readonly hasRawBackquotes?: boolean;
+  /** Whether a `[name]` line starts an object that ends at the next one (TOML). */
+  readonly hasSections?: boolean;
 }
 
 const NEWLINE = "\n";
+const COMMENT_END = "*/";
 const BACKSLASH = "\\";
+const BACKQUOTE = "`";
 const OPENERS = "([{";
 const CLOSERS = ")]}";
 /** The signs that end a value: of a list, a statement, a condition or an alternative. */
@@ -38,6 +44,8 @@ const COMPARISONS = "=!<>";
 const NAME_RE = /[\w$@-]+/y;
 const NAME_START_RE = /[\w$@]/;
 const BLANK_RE = /[ \t\r]/;
+/** The header of a TOML table, with nothing else on its line. */
+const SECTION_RE = /\[[^\n#]*\][ \t]*(?=#|\r?$)/my;
 const REGEXP_RE = /\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
 
 export class HostCodeReader {
@@ -45,6 +53,8 @@ export class HostCodeReader {
   private readonly language: CodeLanguage;
   private readonly frames: HostFrames;
   private at = 0;
+  /** Where each mark is next (`nextOf`). */
+  private readonly marks = new Map<string, number>();
   /** Whether a quote that may span lines was never closed: then no later one is. */
   private hasOpenQuote = false;
 
@@ -94,13 +104,36 @@ export class HostCodeReader {
     const isLine =
       (language.hasHashComments && text[at] === "#") ||
       (language.hasSlashComments && text.startsWith("//", at));
-    const isBlock = language.hasSlashComments && text.startsWith("/*", at);
+    const isBlock = language.hasSlashComments && text.startsWith("/*", at) && !this.isMediaType();
     if (!isLine && !isBlock) {
       return false;
     }
-    const end = isLine ? text.indexOf(NEWLINE, at) : text.indexOf("*/", at + 2);
+    const end = isLine ? text.indexOf(NEWLINE, at) : text.indexOf(COMMENT_END, at + 2);
     this.at = end < 0 ? text.length : end + (isLine ? 0 : 2);
     return true;
+  }
+
+  /** Whether a `/*` is glued to a name and closed nowhere on its line: `image/*` in JSX text. */
+  private isMediaType(): boolean {
+    const isClosed = this.nextOf(COMMENT_END, this.at + 2) < this.nextOf(NEWLINE, this.at);
+    return this.frames.nameEndingAt(this.at) !== undefined && !isClosed;
+  }
+
+  /** Where a mark is next, or Infinity; searched once for all the offsets before it. */
+  private nextOf(mark: string, from: number): number {
+    let next = this.marks.get(mark) ?? -1;
+    if (next < from) {
+      const found = this.text.indexOf(mark, from);
+      next = found < 0 ? Number.POSITIVE_INFINITY : found;
+      this.marks.set(mark, next);
+    }
+    return next;
+  }
+
+  /** Whether a quote that goes on over lines stands after a word of a text (`the \` key`). */
+  private isInProse(quote: string, { end }: CodeLiteral): boolean {
+    const isApart = this.frames.hasName() && this.frames.nameEndingAt(this.at) === undefined;
+    return isApart && quote === BACKQUOTE && this.text.slice(this.at, end).includes(NEWLINE);
   }
 
   /** The literal that a quote opens here; none after one that nothing closed. */
@@ -117,7 +150,9 @@ export class HostCodeReader {
   private readString(quote: string): void {
     const glued = this.frames.nameEndingAt(this.at);
     const prefix = glued === undefined ? undefined : literalPrefix(glued);
-    const literal = this.literalAt(quote, prefix ?? NO_PREFIX);
+    const isRaw = quote === BACKQUOTE && this.language.hasRawBackquotes === true;
+    const read = this.literalAt(quote, prefix ?? { ...NO_PREFIX, isRaw });
+    const literal = read === undefined || this.isInProse(quote, read) ? undefined : read;
     if (literal !== undefined) {
       this.frames.addString(literal.parts, prefix !== undefined);
     }
@@ -149,6 +184,11 @@ export class HostCodeReader {
       frames.addOpen(at);
       return length;
     }
+    SECTION_RE.lastIndex = at;
+    const section = this.language.hasSections === true ? SECTION_RE.exec(text) : null;
+    if (section !== null && frames.startSection(at)) {
+      return section[0].length;
+    }
     this.readBracketOrJoin(character);
     return 1;
   }
@@ -156,7 +196,7 @@ export class HostCodeReader {
   private readBracketOrJoin(character: string): void {
     const { at, frames } = this;
     if (OPENERS.includes(character)) {
-      frames.open(character);
+      frames.open(character, at);
     } else if (CLOSERS.includes(character)) {
       frames.close(at);
     } else if (SEPARATORS.includes(character)) {

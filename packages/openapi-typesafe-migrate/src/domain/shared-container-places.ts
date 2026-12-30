@@ -1,6 +1,7 @@
 import { type Finding, type Locate, withoutValue } from "./argument-findings.js";
 import type { DocumentString } from "./config-documents.js";
 import type { ManualStep, WordRename } from "./migration-findings.js";
+import { lastAtMost } from "./source/span-cover.js";
 
 /**
  * A YAML anchor gives the same text to every map that uses it, through an alias (`command:
@@ -36,17 +37,6 @@ interface PlaceReaders {
   containers: number;
 }
 
-/** The index of the last place that starts at or before an offset, in places sorted by start. */
-function placeIndexOf(starts: readonly number[], offset: number): number {
-  let low = 0;
-  let high = starts.length - 1;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    [low, high] = (starts[middle] ?? 0) <= offset ? [middle, high] : [low, middle - 1];
-  }
-  return low;
-}
-
 /**
  * A reading's strings and findings at each place it reads, by the place's start: each finding is
  * placed once (binary search), and a place the reading lists twice keeps both strings.
@@ -61,7 +51,7 @@ function readsByStart(reading: PlaceReading): Map<number, PlaceRead> {
   const sorted = [...reading.places].sort((left, right) => left.start - right.start);
   const starts = sorted.map(({ start }) => start);
   for (const finding of reading.findings) {
-    const place = sorted[placeIndexOf(starts, finding.offset)];
+    const place = sorted[lastAtMost(starts, finding.offset)];
     if (place !== undefined && finding.offset >= place.start && finding.offset < place.end) {
       byStart.get(place.start)?.findings.push(finding);
     }

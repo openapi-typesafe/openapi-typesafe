@@ -214,6 +214,11 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     run: (size) =>
       withPowerShell(`${"Foo { ".repeat(size)}npx openapi-typescript a${" }".repeat(size)}\n`),
   },
+  "N openings of a comment after a name that nothing closes": {
+    base: 5000,
+    run: (size) =>
+      stepsOf({ ...PROJECT, "a.mjs": `execSync("bash gen.sh");\n${"a/* ".repeat(size)}` }),
+  },
   "N backquotes and tripled quotes that nothing closes": {
     base: 1000,
     run: (size) => withTasks(`"bash gen.sh"\n\`${"\"\"\"\n'''x".repeat(size)}`),

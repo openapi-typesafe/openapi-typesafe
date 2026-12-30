@@ -1,4 +1,4 @@
-import type { HostPart } from "./host-command-texts.js";
+import { emptyPart, type HostPart, PartList } from "./host-words.js";
 
 /**
  * A string literal of a program or a data file, decoded to the parts its language joins: exact
@@ -43,31 +43,6 @@ const PREFIX_RE = /^[fbru]{1,2}$/i;
 export const literalPrefix = (name: string): LiteralPrefix | undefined =>
   PREFIX_RE.test(name) ? { isFormat: /f/i.test(name), isRaw: /r/i.test(name) } : undefined;
 
-/** The parts of a literal while it is decoded. */
-class PartBuilder {
-  readonly parts: HostPart[] = [];
-  private text: string[] = [];
-  private offsets: number[] = [];
-
-  character(character: string, offset: number): void {
-    this.text.push(character);
-    this.offsets.push(offset);
-  }
-
-  open(offset: number): void {
-    this.close();
-    this.parts.push({ text: "", offsets: [offset], isOpen: true });
-  }
-
-  close(): void {
-    if (this.text.length > 0) {
-      this.parts.push({ text: this.text.join(""), offsets: this.offsets, isOpen: false });
-    }
-    this.text = [];
-    this.offsets = [];
-  }
-}
-
 /** The longest hole looked for, so the search from each hole that is not closed stays short. */
 const MAX_HOLE = 1000;
 
@@ -98,14 +73,14 @@ const isKeptPair = (text: string, at: number, { isRaw, keepsQuotes }: LiteralPre
   isRaw && keepsQuotes === true && (QUOTES + BACKSLASH).includes(text[at + 1] ?? NEWLINE);
 
 /** Reads the escape at `at` into the parts; gives the offset after it. */
-function readEscape(text: string, at: number, built: PartBuilder): number {
+function readEscape(text: string, at: number, built: PartList): number {
   const escaped = text[at + 1] ?? "";
   const exact = EXACT_ESCAPES.get(escaped);
   // An escaped line break joins the lines in every language that allows it.
   if (exact !== undefined) {
-    built.character(exact, at + 1);
+    built.add(exact, at, at + 2);
   } else if (escaped !== NEWLINE) {
-    built.open(at);
+    built.open({ start: at, end: at + 2 });
   }
   return at + 2;
 }
@@ -125,7 +100,7 @@ export function codeLiteralAt(
   prefix: LiteralPrefix,
 ): CodeLiteral | undefined {
   const isMultiline = mayBeMultiline(quote);
-  const built = new PartBuilder();
+  const built = new PartList();
   let at = start + quote.length;
   while (at < text.length && !text.startsWith(quote, at)) {
     const character = text[at] as string;
@@ -134,27 +109,28 @@ export function codeLiteralAt(
     }
     const hole = holeStart(text, at, prefix);
     if (prefix.isFormat && DOUBLED_BRACES.some((one) => text.startsWith(one, at))) {
-      built.character(character, at);
+      built.add(character, at, at + 2);
       at += 2;
     } else if (character === BACKSLASH && isKeptPair(text, at, prefix)) {
-      built.character(character, at);
-      built.character(text[at + 1] as string, at + 1);
+      built.add(character, at, at + 1);
+      built.add(text[at + 1] as string, at + 1, at + 2);
       at += 2;
     } else if (character === BACKSLASH && !prefix.isRaw) {
       at = readEscape(text, at, built);
     } else if (hole !== undefined) {
-      built.open(at);
-      at = holeEnd(text, hole, isMultiline);
+      const end = holeEnd(text, hole, isMultiline);
+      built.open({ start: at, end }, { hole: text.slice(at, end) });
+      at = end;
     } else {
-      built.character(character, at);
+      built.add(character, at, at + 1);
       at += 1;
     }
   }
-  built.close();
-  if (built.parts.length === 0) {
-    built.parts.push({ text: "", offsets: [start], isOpen: false });
-  }
-  return at >= text.length ? undefined : { parts: built.parts, end: at + quote.length };
+  const end = at + quote.length;
+  const parts = built.end();
+  return at >= text.length
+    ? undefined
+    : { parts: parts.length === 0 ? [emptyPart({ start, end })] : parts, end };
 }
 
 const TRIPLE = 3;

@@ -62,9 +62,9 @@ export function startedRuns(
 
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7" } });
 
-/** One file of a project after the migration with the real parsers, and the steps for it. */
-export async function migratedProgram(path: string, text: string) {
-  const files = new InMemoryProjectFiles({ "package.json": MANIFEST, [path]: text });
+/** The files of a project after the migration with the real parsers, and all its steps. */
+export async function migratedProjectFiles(sources: Readonly<Record<string, string>>) {
+  const files = new InMemoryProjectFiles(sources);
   const migration = await migrateProject(
     {
       files,
@@ -75,6 +75,17 @@ export async function migratedProgram(path: string, text: string) {
     },
     { version: "1.0.0", isWrite: true },
   );
-  const report = migration.files.find((file) => file.path === path);
-  return { text: files.files.get(path) ?? "", steps: report?.manualSteps ?? [] };
+  const steps = migration.files.flatMap(({ path, manualSteps }) =>
+    manualSteps.map((step) => ({ path, step })),
+  );
+  return { textOf: (path: string) => files.files.get(path) ?? "", steps };
+}
+
+/** One file of a project after the migration, and the steps for it. */
+export async function migratedProgram(path: string, text: string) {
+  const { textOf, steps } = await migratedProjectFiles({ "package.json": MANIFEST, [path]: text });
+  return {
+    text: textOf(path),
+    steps: steps.filter((one) => one.path === path).map(({ step }) => step),
+  };
 }

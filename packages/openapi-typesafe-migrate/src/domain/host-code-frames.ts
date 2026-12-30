@@ -1,22 +1,17 @@
 import { type HostFrame, type HostValue, isLine } from "./host-code-expressions.js";
-import type { HostPart } from "./host-command-texts.js";
+import { writtenFolder } from "./host-code-folders.js";
+import { addGroup, addMethod, addOpenPart, callListMethod } from "./host-code-values.js";
+import { type HostPart, heldText, pointAt } from "./host-words.js";
 import { appendAll } from "./list-append.js";
 
 /**
- * The brackets and values that a pass over a host file has open (host-code-reader.ts). It proves
- * nothing about what it does not know: any text beside a string is an open part of its value, so
- * a value is never taken for exact by mistake.
+ * The brackets and values that a pass over a host file has open (host-code-reader.ts); what a
+ * value takes is in host-code-values.ts.
  */
 
 const LIST = "[";
 const GROUP = "(";
 const BLOCK = "{";
-/** The methods of a string that keep its words (`"npm run gen".split()`). */
-const PLAIN_METHODS: ReadonlySet<string> = new Set([
-  ...["split", "strip", "trim", "splitlines", "toString", "stripIndent", "trimIndent"],
-]);
-const FORMAT = "format";
-const SPLIT = "split";
 /**
  * How many of the outermost names of the objects around it a bracket keeps beside its own, so
  * a file of N nested objects does not keep N names for each.
@@ -26,12 +21,19 @@ const OUTER_KEYS = 4;
 const SEPARATOR_WORDS: ReadonlySet<string> = new Set([
   ...["if", "else", "or", "and", "for", "in", "do", "then", "unless"],
 ]);
+/** The words before a value (`return /x/`), which are no value of their own. */
+const VALUE_STARTS: ReadonlySet<string> = new Set([
+  ...["return", "typeof", "case", "of", "yield", "await", "throw", "void", "delete", "new"],
+]);
 
 /** The frame being read, with the value at its end. */
 interface OpenFrame extends HostFrame {
   value: HostValue;
+  /** Whether it is a section of TOML, which the next one ends. */
+  isSection?: boolean;
 }
 
+const TOP = { opener: "", start: 0 };
 const emptyValue = (key?: string): HostValue => ({ parts: [], key });
 
 export class HostFrames {
@@ -47,7 +49,7 @@ export class HostFrames {
   /** `onFrame` gets each bracket's values when it closes, and those of the top one by one. */
   constructor(onFrame: (frame: HostFrame) => void) {
     this.onFrame = onFrame;
-    this.frames = [{ opener: "", callee: undefined, keys: [], values: [], value: emptyValue() }];
+    this.frames = [{ ...TOP, callee: undefined, keys: [], values: [], value: emptyValue() }];
   }
 
   private get frame(): OpenFrame {
@@ -60,10 +62,15 @@ export class HostFrames {
     return name !== undefined && name.start + name.text.length === at ? name.text : undefined;
   }
 
+  /** Whether a name that may be a value stands before what comes next. */
+  hasName(): boolean {
+    return this.name !== undefined && !VALUE_STARTS.has(this.name.text);
+  }
+
   /** Whether the value being read has a part already, so a `/` divides it. */
   hasValue(): boolean {
     const { value } = this.frame;
-    return this.name !== undefined || value.parts.length > 0 || value.list !== undefined;
+    return this.hasName() || value.parts.length > 0 || value.list !== undefined;
   }
 
   /** Adds a string to the value; the name before it is its head, or a part not seen. */
@@ -87,24 +94,12 @@ export class HostFrames {
     if (SEPARATOR_WORDS.has(text) && !this.isMember) {
       this.endValue();
     } else if (this.isMember && (value.parts.length > 0 || value.list !== undefined)) {
-      this.addMethod(text, start);
+      addMethod(value, text, start);
     } else {
       this.name = { text, start };
     }
     this.isMember = false;
     this.isJoining = false;
-  }
-
-  private addMethod(name: string, start: number): void {
-    const { value } = this.frame;
-    if (name === FORMAT) {
-      value.isTemplate = true;
-    } else if (!PLAIN_METHODS.has(name)) {
-      this.addOpen(start);
-      return;
-    }
-    value.isEnded = true;
-    value.isSplit ||= name === SPLIT;
   }
 
   /** The name read last is a part of the value that the tool does not see. */
@@ -115,21 +110,24 @@ export class HostFrames {
     this.name = undefined;
   }
 
-  /** Adds an open part to the value: to its string, or as a word to its list. */
+  /** Adds an open part to the value (host-code-values.ts). */
   addOpen(offset: number): void {
-    const { value } = this.frame;
-    const open = { text: "", offsets: [offset], isOpen: true };
-    if (value.isEnded === true) {
-      return;
-    }
-    if (value.list !== undefined) {
-      value.list.push({ parts: [open] });
-    } else if (value.parts.at(-1)?.isOpen !== true) {
-      value.parts.push(open);
-    }
+    addOpenPart(this.frame.value, offset);
   }
 
-  open(opener: string): void {
+  /** Starts the object that a `[name]` line of TOML opens; false inside another bracket. */
+  startSection(start: number): boolean {
+    const { isSection, value } = this.frame;
+    if (this.frames.length > (isSection === true ? 2 : 1) || value.key !== undefined) {
+      return false;
+    }
+    this.end(start);
+    this.open(BLOCK, start);
+    this.frame.isSection = true;
+    return true;
+  }
+
+  open(opener: string, start: number): void {
     const { name, frame } = this;
     if (opener === LIST) {
       this.openName();
@@ -138,7 +136,7 @@ export class HostFrames {
     const callee = opener === LIST ? undefined : name?.text;
     const { key } = frame.value;
     const keys = key === undefined ? frame.keys : [...frame.keys.slice(0, OUTER_KEYS), key];
-    this.frames.push({ opener, callee, keys, values: [], value: emptyValue() });
+    this.frames.push({ opener, start, callee, keys, values: [], value: emptyValue() });
     this.isJoining = false;
   }
 
@@ -153,11 +151,15 @@ export class HostFrames {
       return;
     }
     this.onFrame(closed);
-    if (closed.callee === undefined) {
+    const { value } = this.frame;
+    if (closed.callee === undefined && value.method !== undefined) {
+      callListMethod(value, closed.values, at);
+    } else if (closed.callee === undefined) {
       this.addOpen(at);
+      value.folder = closed.opener === BLOCK ? writtenFolder(closed.values) : undefined;
     } else {
       // A tagged template may follow a call of its options: `$({ cwd })\`npm run gen\``.
-      this.name = { text: closed.callee, start: at };
+      this.name = { text: closed.callee, start: at + 1 - closed.callee.length };
     }
   }
 
@@ -173,19 +175,14 @@ export class HostFrames {
    * Makes a list, a tuple or a value in parentheses the value of the bracket around it; false for
    * a call, an object, a block and an index (`words["gen"]`).
    */
-  private keepGroup({ opener, callee, values }: OpenFrame): boolean {
+  private keepGroup({ opener, start, callee, values }: OpenFrame): boolean {
     const { value } = this.frame;
     const isGroup = opener === LIST || (opener === GROUP && callee === undefined);
-    if (!isGroup || value.parts.length > 0) {
+    if (!isGroup || value.parts.length > 0 || (opener === GROUP && value.method !== undefined)) {
       return false;
     }
-    const [only] = values;
-    if (opener === GROUP && only !== undefined && values.length === 1) {
-      appendAll(value.parts, only.parts);
-      value.list = only.list;
-      return true;
-    }
-    value.list = [...(value.list ?? []), ...values];
+    addGroup(value, values, opener === LIST);
+    value.start ??= start;
     return true;
   }
 
@@ -224,7 +221,7 @@ export class HostFrames {
     this.isJoining = true;
     const { value } = this.frame;
     if (value.isEnded === true && value.isSplit === true) {
-      value.parts.push({ text: " ", offsets: [at], isOpen: false });
+      value.parts.push(heldText(" ", pointAt(at)));
     }
     value.isEnded = false;
   }

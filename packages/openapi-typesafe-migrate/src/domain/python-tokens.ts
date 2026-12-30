@@ -1,11 +1,5 @@
-import {
-  type CodeLiteral,
-  codeLiteralAt,
-  literalPrefix,
-  NO_PREFIX,
-  quoteAt,
-} from "./host-code-literals.js";
-import { type HostPart, openPart } from "./host-scripts.js";
+import { codeLiteralAt, literalPrefix, NO_PREFIX, quoteAt } from "./host-code-literals.js";
+import type { HostPart } from "./host-words.js";
 
 /**
  * The tokens of a Python file: names, strings, signs and the breaks between statements. A text
@@ -37,16 +31,6 @@ const FOREIGN_SIGNS: readonly string[] = ["\\", "`"];
 const OPENERS = "([{";
 const CLOSERS = ")]}";
 
-/** The parts of a literal with the end of each character: every one is written as itself. */
-const placedParts = ({ parts, end }: CodeLiteral, quote: string): HostPart[] =>
-  parts.map((part, index) => {
-    const start = part.offsets[0] ?? end;
-    const next = parts[index + 1]?.offsets[0] ?? end - quote.length;
-    return part.isOpen
-      ? openPart({ start, end: next })
-      : { ...part, ends: part.offsets.map((offset) => offset + 1) };
-  });
-
 class PythonTokenReader {
   readonly tokens: PythonToken[] = [];
   /** The closing brackets that the open ones wait for. */
@@ -69,7 +53,12 @@ class PythonTokenReader {
     return this.open.length === 0;
   }
 
-  private add(kind: PythonToken["kind"], start: number, end: number, parts: HostPart[] = []): void {
+  private add(
+    kind: PythonToken["kind"],
+    start: number,
+    end: number,
+    parts: readonly HostPart[] = [],
+  ): void {
     const text = this.text.slice(start, end);
     this.tokens.push({ kind, text, start, end, depth: this.open.length, parts });
     this.at = end;
@@ -88,7 +77,7 @@ class PythonTokenReader {
       return false;
     }
     const start = prefix === undefined ? at : (tokens.pop()?.start ?? at);
-    this.add("string", start, literal.end, placedParts(literal, quote));
+    this.add("string", start, literal.end, literal.parts);
     return true;
   }
 
