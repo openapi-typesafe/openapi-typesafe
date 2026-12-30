@@ -14,7 +14,7 @@ openapi-typesafe is a drop-in successor. A project on these packages moves by ch
 | `openapi-react-query`                          | `openapi-typesafe-react-query` |
 | `openapi-typescript-helpers`                   | `openapi-typesafe-helpers`     |
 
-All openapi-typesafe packages have one version number. The generated types are the same (except for the [changes below](#what-is-different)), the CLI flags are the same, and `redocly.yaml` keeps its `x-openapi-ts` settings.
+All openapi-typesafe packages have one version number. The generated types are the same (except for the [changes below](#what-is-different)), the CLI flags are the same, and `redocly.yaml` keeps its `x-openapi-ts` settings, which [now all apply](#settings-of-an-api-in-redocly-yaml).
 
 Coming from openapi-typescript **6.x**? Follow the [upstream guide to 7.x](https://openapi-ts.dev/migration-guide) first, then this one.
 
@@ -46,7 +46,7 @@ npm run generate       # your script that runs openapi-typesafe
 
 With Yarn 4 and `enableImmutableInstalls` (on by default in CI), this first install must change the lockfile: run `yarn install --no-immutable` once and commit `yarn.lock`.
 
-Commit the regenerated files once. Unless your schemas have [open string enums](#open-string-enums) or one of the [output fixes](#output-fixes) applies, the only changes are the comments that name the generator, first the header line:
+Commit the regenerated files once. Unless your `redocly.yaml` has [settings of an API](#settings-of-an-api-in-redocly-yaml), your schemas have [enums with `additionalProperties`](#enums-with-additionalproperties) or one of the [output fixes](#output-fixes) applies, the only changes are the comments that name the generator, first the header line:
 
 ```diff
  /**
@@ -109,20 +109,52 @@ Without `--output`, the types still go to stdout, and warnings now go to stderr;
 
 OpenAPI 3.2 documents get types for `query` and `additionalOperations` operations, `itemSchema` (an `itemContent` map next to `content`), `in: querystring` parameters and `components.mediaTypes`; openapi-typescript leaves them out. `HttpMethod` from `openapi-typesafe-helpers` includes `"query"`, and the fetch client has `QUERY()`. A `Record<HttpMethod, …>` you write yourself needs a `query` entry. The path-based client no longer offers `PARAMETERS()`, which was typed but always failed. The types of these 3.2 additions are experimental in 1.x and may change in a minor release. See [OpenAPI 3.2 support](/introduction#openapi-3-2-support).
 
+Command lines that openapi-typescript misread without a word now fail with `2`:
+
+- a second schema argument, often an unquoted `*.yaml` that the shell expanded (only the first schema was generated);
+- a boolean flag with a value other than `true` or `false` (`--enum=1` turned the flag off);
+- an empty `--output` or schema argument, such as `-o "$OUT"` with `OUT` unset;
+- `--no-output`, which counted as no `--output`: the types went to stdout;
+- a Windows path with a doubled slash (`C://specs/api.yaml`), which is read as a URL: exit code `2` for an output, `3` for a schema. Write `C:/specs/api.yaml`;
+- a removed flag in another spelling (`--immutableTypes`, `--redoc=…`), which was ignored.
+
+A setting of the wrong type under `x-openapi-ts` in `redocly.yaml`, such as `root-types: "true"` (a text, not a boolean), fails that API with `2` and `CLI_CONFIG_INVALID`; openapi-typescript ignored it. Write `root-types: true`. An unknown CLI flag, such as `--silent`, gets a notice and changes nothing; openapi-typescript passed it on without a word.
+
+An option of the wrong type in the Node API rejects with `OPTION_INVALID`; `enum: "false"`, a text, turned enums on.
+
 Errors thrown by the Node API are `OpenAPITypesafeError`s with a stable `code` (see [errors](/node#errors)). The messages are unchanged. A file system error is kept as `cause`: check `error.cause.code` instead of `error.code === "ENOENT"`. With `silent: true`, the Node API no longer prints the problem lines of a document that fails (such as `Can't resolve $ref`); the error lists them in `details.problems`.
 
-### Open string enums
+### Settings of an API in `redocly.yaml`
 
-A `type: string` enum with `additionalProperties: true` is typed with any other string added, so
-editors still suggest the values while other strings are accepted:
+openapi-typescript 7.13.0 read only `output` from the `x-openapi-ts` of an API and ignored every
+other setting without a word. openapi-typesafe applies them all
+([openapi-typescript#2646](https://github.com/openapi-ts/openapi-typescript/pull/2646), merged
+upstream after 7.13.0). So look through your `redocly.yaml` before you regenerate: with
+`enum: true` in it, an enum that was a union of strings becomes a TypeScript `enum`, and with
+`default-non-nullable: false` a property with a default becomes optional. Remove a setting whose
+effect you do not want.
 
-```ts
-status: "active" | "inactive" | (string & {}); // openapi-typescript 7.13.0: "active" | "inactive"
-```
+The `rules` and `decorators` of one API (under `apis.<name>`) apply too, as `redocly lint <name>`
+and `redocly bundle <name>` apply them; 7.13.0 used only those of the root. A decorator such as
+`remove-x-internal: on` takes the paths it removes out of the types, and a rule with the severity
+`error` that the document breaks stops that API with exit code `3`.
 
-This change was merged upstream after 7.13.0 was published
+### Enums with `additionalProperties`
+
+`additionalProperties` next to an `enum` says whether other values are accepted. openapi-typescript
+7.13.0 dropped the listed values as soon as the keyword was there:
+
+| Schema | openapi-typescript 7.13.0 | openapi-typesafe |
+| :-- | :-- | :-- |
+| `type: string`, `enum: [active, inactive]`, `additionalProperties: true` | `string` | `("active" \| "inactive") \| (string & {})` |
+| the same with `additionalProperties: false` | `string` | `"active" \| "inactive"` |
+| `type: integer`, `enum: [1, 2]`, `additionalProperties: false` | `number` | `1 \| 2` |
+
+With `true`, the type accepts the same strings as before, and editors suggest the values. With
+`false`, the type is narrower: code that assigns any `string` or `number` no longer compiles, and
+such a value was never valid. This change was merged upstream after 7.13.0 was published
 ([openapi-typescript#2415](https://github.com/openapi-ts/openapi-typescript/pull/2415)) and is on
-by default. It changes valid output, so check the types of such schemas after you regenerate.
+by default.
 
 ### Discriminator mappings to escaped keys
 
@@ -132,12 +164,28 @@ schema (`./openapi.yaml#/components/schemas/a~0b`), no longer adds a copy of tha
 escaped name. openapi-typescript 7.13 wrote both `"a~b"` and `"a~0b"`; only `"a~b"` is left, so
 write `components["schemas"]["a~b"]` where you used `components["schemas"]["a~0b"]`.
 
+### Where relative `$ref`s resolve
+
+In the Node API and on stdin, relative `$ref`s of a source that has no address of its own (a string,
+an object, a buffer or a stream) resolve in `cwd`. openapi-typescript 7.13.0 resolved them in the
+parent folder of `cwd`, so with files of the same name in both folders the types can change: pass
+the `cwd` that the `$ref`s are written for.
+
+### Remote documents
+
+Relative `$ref`s of a remote document that redirects resolve from the URL it was redirected to, not
+from the one you asked for. If they relied on the first address, write them as full URLs.
+
+A remote document whose URL has a `/` in its query (`pet.yaml?ref=feature/new`) is named after its
+file: `components["schemas"]["pet"]`, was `["new"]`. Rename such keys where you use them.
+
 ### Headers for remote documents
 
 Headers from `resolve.http.headers` in `redocly.yaml` go over plain HTTP only to this machine
 (`localhost`, `127.0.0.0/8`, `::1`) or when the pattern starts with `http://`. A header for a plain
-HTTP server on another machine needs its pattern written as `http://api.internal:8080/**`. Headers
-are no longer sent on through a redirect to another origin.
+HTTP server on another machine needs its pattern written as `http://api.internal:8080/**`. Each
+redirect is matched again: a URL that no pattern matches gets none of the headers, also when the
+first URL got them.
 
 ### Output fixes
 
@@ -148,10 +196,17 @@ Where openapi-typescript’s output did not compile, was unsafe or had wrong typ
 - `--root-types`: a root type alias that had the same name as a helper type of the file (a schema named `WithRequired` with `--root-types-no-schema-prefix`) gets the same suffix (`WithRequired_2`).
 - `--root-types`: an alias that had the name of `ApiPaths` (with `--make-paths-enum`), a root interface, a `--read-write-markers` type or a type declared in `inject` gets the same suffix (`ApiPaths_2`); that output did not compile (TS2567, TS2300).
 - `--enum`: an enum that had the name of a global type the output refers to gets a number. With `--binary-as-blob`, a schema enum named `Blob` took the place of the global `Blob`, so every `format: binary` field silently got the enum's type; it is now `Blob_2`, and the fields are `Blob` again. An enum named `Record`, `Omit` or `Partial` did not compile; it is now `Record_2`. The same holds for the name of a helper type and of `ApiPaths`. An enum keeps its name where the output does not use the global (`Blob` without `--binary-as-blob`).
-- `--enum`: two schemas whose enum names came out the same (`status` and `Status`, `my-status` and `myStatus`) were merged into one enum, which compiled, but each schema then accepted the values of the other. The later schema's enum now gets a number (`Status_2`), so the type of that schema changes. If you import such an enum, check its name after you regenerate. The requests of one schema location (a property and an inline `allOf` item of it) still share one enum, declared once with the values of all of them; a request that lists fewer values is typed by its members (`IssueState.open` where the enum also has `closed`), so it no longer accepts the values only the other lists. The elements of one `prefixItems` tuple are typed at the tuple's location, so they were merged the same way; an element whose values differ from an earlier element's now gets a number too (`[Pair, Pair_2]`, numbered by position in the tuple, and two tuples of one name one after the other in the order of the document), wherever the tuple is (a component, a property, an `items`, a union member, a parameter or a body), and elements of the same values still share one enum. A number skips every name another location asks for, so a component `Pair_2` keeps its name and the element gets `Pair_3`; the same holds for a property `sort_2` next to a tuple `sort`. The properties of tuple elements, of array `items` and of record values (`additionalProperties`, `patternProperties`, `unevaluatedProperties`) are named after the same location too (each `kind` of the elements of `Shape` is `ShapeKind`, and a `mode` of the record values of `Settings` meets the own property `mode`), so their enums were merged the same way; such an enum whose values differ now gets a number too (`ShapeKind_2`, `SettingsMode_2`), and enums of the same values there share one enum, also with the own property's enum. The numbers no longer change when a `$ref` points into a later tuple element. The items, record values, tuple elements and nested properties of a property and of an inline `allOf` item of one schema share one enum too, as the property does (`TList.a[] & TList[]`, not `TList.a[] & TList_2[]`, which was `never`). With `--dedupe-enums`, an enum is shared only between schema locations whose whole enums have the same members, so a schema that lists the values of only the property or only the `allOf` item of another schema gets its own enum (`UMode`) instead of splitting that schema's enum in two.
+- `--enum`: two schemas whose enum names came out the same (`status` and `Status`, `my-status` and `myStatus`) were merged into one enum, which compiled, but each schema then accepted the values of the other. The later schema's enum now gets a number (`Status_2`), so the type of that schema changes. If you import such an enum, check its name after you regenerate. The requests of one schema location (a property and an inline `allOf` item of it) still share one enum, declared once with the values of all of them; a request that lists fewer values is typed by its members (`IssueState.open` where the enum also has `closed`), so it no longer accepts the values only the other lists. The elements of one `prefixItems` tuple are typed at the tuple's location, so they were merged the same way; an element whose values differ from an earlier element's now gets a number too (`[Pair, Pair_2]`, numbered by position in the tuple, and two tuples of one name one after the other in the order of the document), wherever the tuple is (a component, a property, an `items`, a union member, a parameter or a body), and elements of the same values still share one enum. A number skips every name another location asks for, so a component `Pair_2` keeps its name and the element gets `Pair_3`; the same holds for a property `sort_2` next to a tuple `sort`. The properties of tuple elements, of array `items` and of record values (`additionalProperties`, `patternProperties`, `unevaluatedProperties`) are named after the same location too (each `kind` of the elements of `Shape` is `ShapeKind`, and a `mode` of the record values of `Settings` meets the own property `mode`), so their enums were merged the same way; such an enum whose values differ now gets a number too (`ShapeKind_2`, `SettingsMode_2`), and enums of the same values there share one enum, also with the own property's enum. The items, record values, tuple elements and nested properties of a property and of an inline `allOf` item of one schema share one enum too, as the property does (`TList.a[] & TList[]`, not `TList.a[] & TList_2[]`, which was `never`). With `--dedupe-enums`, an enum is shared only between schema locations whose whole enums have the same members, so a schema that lists the values of only the property or only the `allOf` item of another schema gets its own enum (`UMode`). With several APIs in `redocly.yaml`, an enum no longer takes the name of a schema of another API: import it by its own name.
 - `--enum` and `--enum-values`: a key that contains `#/` (a property `a#/b`, a path `/items/#/x`) was read as a `$ref`, so its enum was named by the text after the last `#/` (`RateB` for the property `a#/b` of `Rate`), and such a key with `%` in it threw `URIError`. The whole key now names the enum (`RateAB`); update the imports of such an enum after you regenerate.
 - `--root-types` names that were not identifiers now are: `--root-types-keep-casing` writes characters such as `-` as `_` (`SchemaAddress_3`), and `--root-types-no-schema-prefix` keeps the prefix before a digit (`Schema1`) and before a name that TypeScript reserves, which only `--root-types-keep-casing` can give (`Schemavoid`, not `void`).
+- `--root-types`: a character of a schema name that TypeScript 5.4 cannot read in a name (a letter newer than its Unicode tables, or a zero-width joiner) becomes `_` in the alias. Rename the imports of such an alias.
 - Names and URLs from the document are escaped where they reach code (`--root-types`, `--path-params-as-types`), so a document can no longer add code to the generated file.
+- An object with `properties` next to `additionalProperties` or `patternProperties`: the index signature also takes the types of the properties it does not admit (`{ total: number } & { [key: string]: string | number }`, was `[key: string]: string`). TypeScript checks the signature against the declared keys too, so the old type took no value that has them. Reading an unknown key gives the wider type: check it before you use it.
+- `const: null` is typed `null`; it was `unknown`.
+- A `required` that is not a list is ignored. The text `required: id` made the property `id` required, and also every property whose name is part of the text; write `required: [id]`.
+- A `$ref` to a property of another schema has the type of that property's schema. It had the value that a `discriminator` gives the property there (`"dog"` for a `type: string`), or what an `allOf` next to it left of it.
+- `--enum`: properties of the same name in tuple elements and in record values (`additionalProperties`, `patternProperties`) that list other values get an enum of their own (`SettingsMode_2`); they were merged into the first one.
+- A webhook that is a `$ref` (often to `components/pathItems`) is typed as the path item it points at (`petAdded: components["pathItems"]["PetEvent"]`); every method of it was `never`.
 - The `inject` option is printed as written, so comments in it are kept.
 - `--make-paths-enum`: `ApiPaths` members whose names collided (`GetUser` for both `/user` and `/user/{user_id}`) did not compile. Colliding names built from the URL now name the path parameters (`GetUserByUserId`); names that still collide, such as a repeated `operationId`, get a number (`listItems2`). Names that did not collide stay the same.
 - A repeated `operationId` gave the `operations` interface two members of one name, which did not compile (TS2300). The first operation keeps the ID and each later one gets the lowest free number (`listItems2`, as in `ApiPaths`); the path items refer to it. The `LINT_PROBLEM` warning stays.
@@ -171,7 +226,9 @@ Where openapi-typescript’s output did not compile, was unsafe or had wrong typ
 All other output stays the same. The [compatibility report](./compatibility.md) checks this on
 1,820 real-world documents with 28 option sets (50,960 cases): 99.99% of the outputs are the same
 byte for byte and 100% have the same types. Its golden output is the 7.13 code at tag `fork-base`,
-which already has the [open string enums](#open-string-enums) change.
+which already has the two upstream changes above
+([settings of an API](#settings-of-an-api-in-redocly-yaml) and
+[enums with `additionalProperties`](#enums-with-additionalproperties)).
 
 ### New options
 
@@ -235,11 +292,11 @@ aliased to `openapi-typesafe-fetch` with `overrides` (npm, bun, `pnpm-workspace.
 - A path parameter that makes a `.` or `..` segment is rejected before the request is sent.
 - openapi-typesafe-react-query fails on every non-OK response, also one without a body. Without an error body (none, or JSON `null`) it throws a `ResponseError` (`status`, `response`). The hooks' `error` type is the error body, `ResponseError`, or TanStack Query's `DefaultError` (`Error`) for a request that got no response to read (a network, parse or middleware error, which reached `error` before too). Tell a `ResponseError` apart with the exported `isResponseError(error)`; `error instanceof Error` also matches the other errors, and narrows out the error body before you read its fields. See [Errors](/react-query/#errors).
 - Middleware request ids come from a counter instead of `Math.random()`.
-- A path that starts with `//` once the path parameters are in (an empty first parameter) is rejected before the request is sent, since a browser sends it to another host.
+- A request URL that starts with `//` once the path parameters are in (an empty first parameter, with no `baseUrl` or with `"/"`) is rejected before the request is sent, since a browser sends it to another host. With a `baseUrl` that names a host the request goes there, as before.
 - An error response with an empty body gives `error: undefined`, also without `Content-Length`; it gave `""`.
 - An error body is parsed as JSON only when its `Content-Type` is a JSON media type (`json` or a `+json` suffix), or when there is no `Content-Type` and the body parses. Any other error body is the text: a `text/plain` `429`, `true`, `0` or `null` was a number, a boolean or `null`, and a `0` or `null` skipped `if (error)`. The `error` type says so: a non-JSON error media type is a `string` whatever its schema (a `text/plain` error with an `integer` schema is a `string`), and a media range (`*/*`, `application/*`, `text/*`) is the schema or a `string`.
 - openapi-typesafe-react-query: the init in a query key has its `headers` as a plain object of the names and values they send, a `URLSearchParams`, `FormData`, `Blob` or bytes body by its content, and the `baseUrl` of the fetch client when the init has none, so two requests with different headers or bodies or two clients with different base URLs no longer share a cache entry (and one no longer got the other's data). If your server renders with another base URL than the browser uses, give both `createClient(fetchClient, { keyScope: "…" })` so the browser finds the server's data. `[method, path]` still matches every query as a prefix. Code that reads or writes an entry with a key written out (`setQueryData(["get", "/pets"], …)`) must take the key from `queryOptions(...).queryKey`, which has the `baseUrl`. The request is sent with the init of the call, and it stops when the query is cancelled even when the init has its own `signal`.
-- openapi-typesafe-react-query: `useInfiniteQuery` has its own query key, `[...queryKey, "infinite"]`, so it no longer shares a cache entry with `useQuery`. `[method, path]` still matches it as a prefix; code that reads or writes the entry with the exact key must append `"infinite"`.
+- openapi-typesafe-react-query: `useInfiniteQuery` has its own query key, `[...queryKey, "infinite"]`, so it no longer shares a cache entry with `useQuery`. `[method, path]` still matches it as a prefix; a `pageParamName` other than `"cursor"` follows it as `{ pageParamName }`. Code that reads or writes the entry with the exact key takes it from the new `infiniteQueryKey(queryKey, pageParamName?)`.
 - A `Blob`, `File`, `ArrayBuffer`, typed array, `URLSearchParams`, `ReadableStream` or async iterable (a Node.js `Readable`) body is sent as is (a stream with `duplex: "half"`); before, it was JSON-encoded (to `{}`, or to the internal fields of a `Readable`).
 - A nested object in an `application/x-www-form-urlencoded` body, also as an array item, throws instead of being sent as `[object Object]`; write a `bodySerializer` for the format your server reads.
 - An object body with `Content-Type: multipart/form-data` is sent as `FormData` (one part per field), not as JSON, with the boundary the platform picks (a boundary set by hand in the header is dropped), and a `multipart/form-data` header without a boundary no longer breaks a `FormData` upload.
@@ -248,7 +305,7 @@ aliased to `openapi-typesafe-fetch` with `overrides` (npm, bun, `pnpm-workspace.
 - `defaultBodySerializer` declares the type it returns instead of `string`: a raw body as its own type, `undefined` for `undefined`, and `FormData` or `string | FormData` for an object with a multipart or an unknown `Content-Type`. An object without headers, or with headers written as a record, is still `string` unless the `Content-Type` is multipart. Code that used the result as a `string` in the other cases, or in a global `bodySerializer` (its `body` is typed `undefined`), no longer compiles: check `typeof result === "string"`.
 - A `Date` parameter is sent as ISO 8601 (`toISOString()`) in every query and path style, and so is a `Date` field of a form or multipart body. Before, a `Date` on its own in the query or the path was left out (it is an object without members), one in an exploded query array or object (the default styles) threw "Deeply-nested arrays/objects aren't supported", and one in a query array or object with `explode: false` or in an `application/x-www-form-urlencoded` body was sent as `String(date)`, a local time text. Format a `Date` yourself if your server reads another format.
 - A query parameter that serializes to nothing (an empty array or object, `null`) no longer leaves a stray `&` (`a=1&&b=2`), and `null` and `undefined` items and members of arrays and objects are left out too, in every style and in the path and headers (`ids=1,null` and `filter=owner,undefined` before).
-- `querySerializer: { array: { style: "pipeDelimited" } }` (or `"spaceDelimited"`) without `explode` sends `id=3|4|5`, since OpenAPI makes `explode` default to `true` for `form` only; before, the style was ignored and `id=3&id=4&id=5` was sent. Set `explode: true` for the old output.
+- `querySerializer: { array: { style: "pipeDelimited" } }` (or `"spaceDelimited"`, with `%20`) without `explode` sends `id=3|4|5`, since OpenAPI makes `explode` default to `true` for `form` only; before, the style was ignored and `id=3&id=4&id=5` was sent. Set `explode: true` for the old output.
 - A success body that is not JSON (for example a proxy's HTML page) throws a `SyntaxError` that names the status, the `Content-Type` and the length of the body (not its text, which can hold a secret) and says which `parseAs` to set (`parseAs: "text"` for a `text/*` response); before, it was the parser's bare `SyntaxError`, whose message quotes the body. It has no `cause`, since that would be the same parser error. Bodies are still parsed as JSON unless `parseAs` is set, as in openapi-fetch. See [response body](/fetch/api#response-body).
 - `TRACE()` is unchanged, and its platform differences are documented: browsers, Node.js and Deno reject it, Bun sends it and returns an empty body. See [TRACE](/fetch/api#trace).
 - `Readable` and `Writable` keep function types, so a `Blob` or `Date` in response data keeps its methods (`data.file.arrayBuffer()`).
@@ -258,11 +315,23 @@ aliased to `openapi-typesafe-fetch` with `overrides` (npm, bun, `pnpm-workspace.
 - `createClient<any>()` types `data` and `error` as `any`, as openapi-fetch does; `SuccessResponse<any>` and `ErrorResponse<any>` are `any`.
 - In code generic in its operation or its paths, a constraint that leaves the responses open (`Op extends { responses: any }`, `Op extends OperationObject`, `Paths extends Record<string, any>`) types `data`, `error` and the response helpers as `unknown`, where openapi-fetch's fit any type. Check the value before you use it. The callers of such code still get the types of their operations. In generic code, name the types of a result by `FetchResponse<…>["data"]` and `["error"]`: `Readable<ErrorResponse<ResponseObjectMap<Op>>>` no longer relates to them.
 - A call whose method is typed `HttpMethod` (`client.request(method as HttpMethod, path)`, or `Parameters<typeof client.request>`) accepts every path that has some method, as `PathsWithMethod<Paths, HttpMethod>` now means (upstream [#2178](https://github.com/openapi-ts/openapi-typescript/issues/2178)). The method is not checked against the path then; pass the method as a literal type to have it checked.
-- `ReturnType`, `Parameters` and `vi.spyOn` of a client method (`typeof client.GET`) give the types of a call. With the generated `interface paths`, openapi-fetch gave `any` there (upstream [#2267](https://github.com/openapi-ts/openapi-typescript/issues/2267)), so a test double such as `spy.mockResolvedValue({ data: undefined, error: undefined })` compiled. Now the value needs a `response`, and `error` must fit the error type of the operations: write the whole result (`{ data, error: undefined, response: new Response() }`), or cast a partial one.
+- `ReturnType`, `Parameters` and `vi.spyOn` of a client method (`typeof client.GET`) give the types of a call. With the generated `interface paths`, openapi-fetch gave `any` or `never` there (upstream [#2267](https://github.com/openapi-ts/openapi-typescript/issues/2267)), so a test double such as `spy.mockResolvedValue({ data: undefined, error: undefined })` compiled. Now the value needs a `response`, and `error` must fit the error type of the operations: write the whole result (`{ data, error: undefined, response: new Response() }`), or cast a partial one.
 - `Client<paths>` has a `QUERY()` method for OpenAPI 3.2. An object you write by hand with the type `Client<paths>`, such as a fake client in tests, needs a `QUERY` member too, or TypeScript fails with TS2741.
 - A request header given as an array replaces the client's header of that name, as a string does: client `Accept: "application/json"` and request `Accept: ["text/csv"]` send `text/csv`, where openapi-fetch appended and sent `application/json, text/csv`. An empty array sends nothing and keeps the client's header, and only `null` removes it. To send both, list both in the request. Headers given as pairs (an array, a `Map`, `map.entries()`) follow the rule of a record: `null` removes the header and `undefined` sends nothing. openapi-fetch read every form but `Headers` with `Object.entries`: an array of pairs became headers named `0`, `1`, …, and a `Map`, an iterator or a `URLSearchParams` sent nothing. An object with a `get` method is read by its pairs when it is iterable (a `URLSearchParams` that repeats a name sends every value) and as a record when it is not. See [Headers](/fetch/api#headers).
 - A custom `fetch` must return a `Response` of any realm or Fetch implementation. An object without `ok`, `status`, `headers` and `text()`, such as a hand-written test double, throws `fetch: must return new Response()`, as such a result of middleware does; return `new Response(body, init)` from the double. openapi-fetch took such an object, and one without `ok` put the body of a 200 into `error`.
 - The client declares every helper type in its `openapi-typesafe-fetch/helpers` entry, `openapi-typesafe-helpers` re-exports them (it depends on the client now), and the hooks name them through the client. The names of both packages are one declaration, so they mix, also in generic code. So the declarations of a library built with `declaration: true` under pnpm or Yarn PnP name `openapi-typesafe-fetch/helpers` instead of `openapi-typesafe-helpers`, which such a library does not depend on: no TS2742 under pnpm, no unresolvable import for its users under Yarn PnP. The main entry of the client exports the names of openapi-fetch and no helper type, as before. Types of TanStack Query keep two limits; see [Libraries that export hooks](/react-query/#libraries-that-export-hooks).
-- `$api.queryOptions(...)` types its `queryKey` with the exported `QueryKeyWithDataTag`, so a library that exports a `queryOptions` result gets declarations that its users can read; they printed TanStack's tag keys without an import (TS2304, or `any` cached data with `skipLibCheck`).
+- `$api.queryOptions(...)` types its `queryKey` with the exported `QueryKeyWithDataTag`, so a library that exports a `queryOptions` result gets declarations that its users can read.
+- A `null` or `undefined` field of an `application/x-www-form-urlencoded` body is left out: `{ a: 1, b: null }` sends `a=1`, where openapi-fetch sent `a=1&b=null`. If your server reads the text `null`, send it as a string. A `Content-Type` with a parameter (`application/x-www-form-urlencoded; charset=utf-8`) sends a form too; openapi-fetch sent JSON under that header.
+- A success response without a body (`204`, `HEAD`, or `Content-Length: 0`) follows `parseAs`: `"text"` gives `""`, `"blob"` and `"arrayBuffer"` an empty value of that type, and `"stream"` gives `response.body`, which is `null` for a `204`. openapi-fetch gave `undefined` for each. With the default `parseAs`, `data` is still `undefined`.
+- A header parameter (`params.header`) is sent in the OpenAPI `simple` style: an array as `a,b` (it was `a, b`), an object as `role,admin` (it was `[object Object]`) and a `Date` as ISO 8601.
+- An array or object inside an array or object query parameter with `explode: false` throws before the request is sent, as it does with `explode: true`; openapi-fetch sent `f=a,1%2C2`, which a server cannot read back. Write a `querySerializer` for the format your server reads.
+- `querySerializer` options of a request are merged with those of the client: with `array: { style: "pipeDelimited", explode: false }` on the client, a request that sets only `array: { explode: false }` keeps the style. openapi-fetch replaced the client's `array` or `object` options as a whole. The types of openapi-fetch asked for both fields, so this can change plain JavaScript only.
+- openapi-typesafe-react-query: `useInfiniteQuery` with a page parameter that is `undefined` sends no page parameter; openapi-react-query sent `cursor=0`. Set `initialPageParam: 0` if your first page is `0`.
+- openapi-typesafe-react-query: a query gives `data: null` for every successful response without a body, and the type says so: `data` of an operation that also declares a response without a body is `Pet | null | undefined`, so `const pet: Pet | undefined = data` needs `data ?? undefined`.
+- A tuple in the schema (`[number, number]`) stays a tuple in the types of `body` and `data`; openapi-fetch made it an array, so a body with a plain `number[]` no longer compiles. Type the value as the tuple.
+- A test double `new Response(JSON.stringify(error), { status: 400 })` has the type `text/plain`, which the platform sets, so its `error` is a string now. Use `Response.json(error, { status: 400 })`.
 
-The full list, with the upstream issues each change closes, is in the [changelog](https://github.com/openapi-typesafe/openapi-typesafe/blob/main/packages/openapi-typesafe/CHANGELOG.md).
+The full lists, with the upstream issues each change closes, are in the changelogs of the
+[generator](https://github.com/openapi-typesafe/openapi-typesafe/blob/main/packages/openapi-typesafe/CHANGELOG.md),
+[openapi-typesafe-fetch](https://github.com/openapi-typesafe/openapi-typesafe/blob/main/packages/openapi-typesafe-fetch/CHANGELOG.md) and
+[openapi-typesafe-react-query](https://github.com/openapi-typesafe/openapi-typesafe/blob/main/packages/openapi-typesafe-react-query/CHANGELOG.md).
