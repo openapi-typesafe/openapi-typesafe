@@ -71,10 +71,17 @@ describe("migrateCommandLines and words read as one schema too many", () => {
   );
 
   it("migrateCommandLines hides the credentials of a URL in the step", () => {
-    const [step] = extraSchemas(`${RUN} a.yaml https://user:secret@example.com/b.yaml`);
+    const [step] = extraSchemas(`${RUN} a.yaml --base https://user:secret@example.com/b`);
 
-    expect(step?.word).toBe("https://***@example.com/b.yaml");
+    expect(step?.word).toBe("https://***@example.com/b");
   });
+
+  it.each(["a.yaml '{1}'", "a.yaml @FILE@", "a.yaml -", "a.yaml ''"])(
+    "migrateCommandLines of %s leaves the word to the step at the name",
+    (argv) => {
+      expect(extraSchemas(`${RUN} ${argv}`)).toEqual([]);
+    },
+  );
 
   it("migrateCommandLines gives no such step at a run of another program", () => {
     expect(extraSchemas("npx prettier a.yaml b.yaml")).toEqual([]);

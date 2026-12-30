@@ -2,6 +2,7 @@ import type { ExtraSchemaReason } from "../extra-schema-step.js";
 import { BOOLEAN_VALUES, REMOVED_OPTIONS, TYPESAFE_OPTIONS } from "../generator-options.js";
 import { FLAG_RENAMES } from "../package-names.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import { isSafeText } from "./argv-roles.js";
 import { isOpenWord, knownFields, openPrefix, type WordKnowledge } from "./word-knowledge.js";
 
 /**
@@ -98,6 +99,12 @@ function afterOption(written: string): NextWord {
     : TAKES_NOTHING;
 }
 
+/**
+ * Whether a second free word is plain text. Any other has a step that names it (argv-roles.ts:
+ * `{1}`, `@FILE@`), and a lone `-` may be the start of a flag that other text ends.
+ */
+const isPlainSchema = (text: string): boolean => isSafeText(text) && text !== SHORT_PREFIX;
+
 const isOption = (text: string): boolean => text.startsWith(SHORT_PREFIX) && text !== SHORT_PREFIX;
 
 /** The reading of one argv, word by word. */
@@ -185,5 +192,10 @@ export function extraSchemaWords(words: readonly WordKnowledge[]): ExtraSchemaWo
   if (schemas.length <= 1) {
     return lost.filter(({ reason }) => reason.kind === "value-of-unknown-option");
   }
-  return lost.length > 0 ? lost : schemas.slice(1, 2);
+  return lost.length > 0
+    ? lost
+    : schemas
+        .slice(1)
+        .filter(({ text }) => isPlainSchema(text))
+        .slice(0, 1);
 }

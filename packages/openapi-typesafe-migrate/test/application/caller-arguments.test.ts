@@ -330,7 +330,7 @@ describe("a generator word that the file gives no value", () => {
     ["the spec", "npx openapi-typescript $SPEC -it\n"],
     ["the value of -o", "npx openapi-typescript a.yaml -o $OUT -it\n"],
     ["the value of --output=", "npx openapi-typescript a.yaml --output=$OUT -it\n"],
-    ["a variable the file sets", "OUT=x.ts\nnpx openapi-typescript a.yaml $OUT -it\n"],
+    ["a variable the file sets", "OUT=x.ts\nnpx openapi-typescript a.yaml -o $OUT -it\n"],
   ])("migrateProject renames the generator with %s as a variable", async (_, text) => {
     const migrated = await migratedMakefile({ "gen.sh": text }, {});
 
