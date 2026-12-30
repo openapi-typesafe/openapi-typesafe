@@ -59,20 +59,26 @@ describe("EnumNaming", () => {
     expect(new EnumNaming().enumName(name)).toBe(expected);
   });
 
-  it("enumName without Latin letters keeps the name the original's state gave it", () => {
-    const naming = new EnumNaming();
+  it("enumName without Latin letters follows from the name alone, in any order of names", () => {
+    const names = ["a-", "/状態", "/支払状態", "/Order状態", "/状態🐱"];
+    const other = ["/支払状態", "/状態🐱", "/状態"];
+    const orders = [names, [...names].reverse(), names.flatMap((name) => ["b-", name])];
 
-    const names = ["a-", "/状態", "/状態", "b-"].map((name) => naming.enumName(name));
+    for (const order of orders) {
+      const naming = new EnumNaming();
+      const byName = new Map(order.map((name) => [name, naming.enumName(name)]));
 
-    expect(names).toEqual(["A", "態", "状態", "B"]);
+      expect(other.map((name) => byName.get(name))).toEqual(["支払状態", "状態", "状態"]);
+    }
   });
 
-  it("enumName writes the whole name where the original's state gave no identifier", () => {
+  it("enumName with a Latin letter keeps the name of the original's state after such a name", () => {
     const naming = new EnumNaming();
 
-    const names = ["a-", "/状態🐱"].map((name) => naming.enumName(name));
+    const names = ["a-", "/状態", "b--", "c-é"].map((name) => naming.enumName(name));
 
-    expect(names).toEqual(["A", "状態"]);
+    // As in the original after `a-`, whose skipped check the second name ends.
+    expect(names).toEqual(["A", "状態", "B", "CÉ"]);
   });
 
   it("arrayName starts a name of another script in lower case", () => {

@@ -1,5 +1,4 @@
 import { ERROR_CODES, OpenAPITypesafeError } from "../../../domain/errors.js";
-import { isIdentifierText } from "../../../domain/ir/identifier-text.js";
 import type { IrComment, IrEnumDeclaration } from "../../../domain/ir/nodes.js";
 import { withNumberedRepeats } from "../numbered-names.js";
 import { capitalized, uncapitalized, unicodeEnumName } from "./unicode-enum-name.js";
@@ -81,7 +80,10 @@ export class EnumNaming {
       throw new EmptyEnumNameError(name);
     }
     if (!VALID_CHARACTER_RE.test(name)) {
-      return this.nameWithoutAsciiCharacters(name);
+      // The original failed for such a name, or gave its last character when its regex skipped
+      // the check, which ended the skip.
+      this.isNextCheckSkipped = false;
+      return unicodeEnumName(name, NUMBER_PREFIX);
     }
     const sanitized = name.replace(INVALID_RUN_THEN_CHARACTER_RE, (run) => {
       const next = run.charAt(run.length - 1);
@@ -92,19 +94,6 @@ export class EnumNaming {
     // (docs/internal/research/legacy-bugs.md, item 15). Prefixing the sanitized name gives the
     // same name wherever the original was valid.
     return STARTS_WITH_DIGIT_RE.test(sanitized) ? `${NUMBER_PREFIX}${sanitized}` : sanitized;
-  }
-
-  /**
-   * The original failed for such a name, but after a check that found an invalid character it gave
-   * the last character (`状態` → `態`). Where that is an identifier it stays: code imports it.
-   */
-  private nameWithoutAsciiCharacters(name: string): string {
-    const isLastCharacterKept = this.isNextCheckSkipped;
-    this.isNextCheckSkipped = false;
-    const last = name.charAt(name.length - 1).toUpperCase();
-    return isLastCharacterKept && isIdentifierText(last)
-      ? last
-      : unicodeEnumName(name, NUMBER_PREFIX);
   }
 
   private isInvalid(character: string): boolean {

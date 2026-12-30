@@ -90,13 +90,18 @@ function run(footerOf: (ctx: never) => DocumentFooter, value: FooterInput): stri
   return `${names.join("|")}\n${astToString(ctx.injectFooter)}`;
 }
 
+/** Names without an ASCII identifier character. */
+const UNNAMED = NAMES.filter((candidate) => !/[A-Za-z0-9_$]/.test(candidate));
+
 /**
- * Whether the original could not name an enum without ASCII letters (`é`, `-`): it failed, or its
- * regex state gave the name `-`. Such names are built now (ADR-019, enum-naming.test.ts).
+ * Whether a run names an enum without ASCII letters (`é`, `-`): the original failed, or gave the
+ * last character when its regex state said so. Such names are built now (ADR-019,
+ * enum-naming.test.ts).
  */
-function hasUnnamedEnum(output: string): boolean {
-  const names = output.slice(0, output.indexOf("\n")).split("|");
-  return names.includes(FAILED_STEP) || /^export (?:enum|const) -/m.test(output);
+function namesEnumWithoutLetters(value: FooterInput): boolean {
+  return value.operations.some(
+    (step) => step.kind !== "withRequired" && UNNAMED.includes(step.name),
+  );
 }
 
 function mergesDifferentValues(value: FooterInput): boolean {
@@ -110,14 +115,13 @@ describe("footer parity", () => {
     () => {
       fc.assert(
         fc.property(input, (value) => {
-          fc.pre(!mergesDifferentValues(value));
+          fc.pre(!mergesDifferentValues(value) && !namesEnumWithoutLetters(value));
           const expected = run(originalFooter, value);
           fc.pre(!hasDuplicateEnumMembers(expected) && !hasRedeclaredConstArrays(expected));
           fc.pre(!hasRepeatedEnumDeclarations(expected));
           fc.pre(!hasRepeatedOperationKeys(expected));
           fc.pre(!hasRepeatedParametersIndex(expected));
           fc.pre(!hasUnquotedExtractProbe(expected));
-          fc.pre(!hasUnnamedEnum(expected));
           expect(run((ctx) => createTransformContext(ctx).footer, value)).toBe(expected);
         }),
         { numRuns: RUNS },

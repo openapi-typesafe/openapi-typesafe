@@ -86,7 +86,8 @@ name built before it.
    letters (`日本/status` → `Status`): these compile today, and code imports them. Keeping the
    other letters there too would be the better rule for a new tool; it changes output, so it is left
    for a fix by name (ADR-021) if someone asks for it.
-4. **The last character stays where the original gave it** (`態` for `状態`, when the name built
-   before ended with an invalid character) and it is an identifier: that output compiles today too.
-   It depends on the schema before it, as the other names that this state changes
-   (docs/internal/research/legacy-bugs.md, item 2).
+4. **Such a name follows from itself only.** The original gave `態` for `状態` when the name built
+   before it ended with an invalid character. That name is not kept, though it compiles: a schema
+   added or moved in the document gave the name to another enum. The rare import of it is renamed
+   once (docs/migration-guide.md). Names with an ASCII identifier character keep what this state
+   gives them (docs/internal/research/legacy-bugs.md, item 2), by point 3.
