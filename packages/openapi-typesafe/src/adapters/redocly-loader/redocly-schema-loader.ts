@@ -14,6 +14,7 @@ import type {
   SchemaLoadRequest,
 } from "../../application/ports/schema-loader.js";
 import { withStackOverflowReportedAsync } from "../../application/stack-overflow.js";
+import { withInvalidObjectNamed } from "../../domain/openapi/invalid-objects.js";
 import { redactLocationSecrets } from "../../domain/url-secrets.js";
 import { WARNING_CODES, warningText } from "../../domain/warnings.js";
 import type { OpenAPI3 } from "../../types.js";
@@ -74,7 +75,9 @@ async function rethrowDocumentError(
   }
   if (error instanceof TypeError) {
     const keys = findUnsupportedKeys(await loadedDocuments(root, resolver));
-    throw keys.length === 0 ? error : unsupportedKeysError(keys, error);
+    throw keys.length === 0
+      ? withInvalidObjectNamed(error, root.parsed)
+      : unsupportedKeysError(keys, error);
   }
   throw error;
 }

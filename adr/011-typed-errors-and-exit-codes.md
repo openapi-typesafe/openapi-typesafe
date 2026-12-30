@@ -72,3 +72,17 @@ document. The check now accepts just the texts Redocly accepts (they start with 
 version that is text or another major version; a value that is no text gets a message of its own,
 which asks for the full version in quotes. Turning the number into text was rejected: `3.10` and
 `3.1` are one number, and other tools refuse such a document.
+
+## Amendment (2026-12-30, second): values of a wrong kind name their place
+
+`get:` without a value, a parameter that is a name (`parameters: [id]`) or a number as an
+`operationId` pass the default lint and ended in a `TypeError` of Redocly or of the transform: exit
+code `70` and a stack trace that says nothing about the place. They now fail with
+`SCHEMA_OBJECT_INVALID`, as a schema that is no object does: `Expected an Operation Object, received
+null at #/paths/~1a/get`. The `TypeError` is the `cause`.
+
+The document is searched only after a step failed with a `TypeError` (`invalid-objects.ts`), as for
+the keys Redocly cannot walk. Checking each document first was rejected: the generator reads past
+many wrong values (`parameters: null`), and documents that have types today would fail. A `TypeError`
+of a document without such a value stays a bug with exit code `70`. So does one from a wrong value in
+a `$ref`'d file while Redocly loads it, since the place of that file in the document is not known then.
