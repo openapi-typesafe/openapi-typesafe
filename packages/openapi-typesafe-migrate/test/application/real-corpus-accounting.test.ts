@@ -93,9 +93,9 @@ describe("migrateProject and the forms of the real corpus that must get a step",
     });
   });
 
-  it("migrateProject reports a multi-line TOML task at the line of its command", async () => {
+  it("migrateProject reports a multi-line TOML string at the line of its command", async () => {
     const text =
-      '[tasks.gen]\nrun = """\nnpx --prefix w openapi-typescript \\\n  a.yaml -o b.ts\n"""\n';
+      '[deploy]\nrelease = """\nnpx --prefix w openapi-typescript \\\n  a.yaml -o b.ts\n"""\n';
 
     const steps = await migrated({ "mise.dev.toml": text });
 
@@ -106,7 +106,7 @@ describe("migrateProject and the forms of the real corpus that must get a step",
 
   it("migrateProject counts the lines a TOML backslash joins before the command", async () => {
     const script = ["make \\", "  -j1 \\", "", "  all", "npx openapi-typescript a.yaml -o b.ts"];
-    const text = `[tasks.gen]\nrun = """\n${script.join("\n")}\n"""\n`;
+    const text = `[deploy]\nrelease = """\n${script.join("\n")}\n"""\n`;
 
     const steps = await migrated({ "mise.dev.toml": text });
 

@@ -65,6 +65,33 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     run: (size) =>
       stepsOf({ ...PROJECT, "gen.sh": `npx openapi-typescript ${`${HOLE}A} `.repeat(size)}\n` }),
   },
+  "a TOML file of N tasks that start the generator": {
+    base: 500,
+    run: (size) =>
+      stepsOf({
+        ...PROJECT,
+        "mise.toml": numbered(
+          size,
+          (index) => `[tasks.t${index}]\nrun = "npx openapi-typescript a.yaml {{ x }} -it"\n`,
+        ),
+      }),
+  },
+  "a TOML task of N templates and N marks that nothing closes": {
+    base: 1000,
+    run: (size) =>
+      stepsOf({
+        ...PROJECT,
+        "mise.toml": `[tasks.a]\nrun = 'npx openapi-typescript ${"{{x}} {% ".repeat(size)}'\n`,
+      }),
+  },
+  "a TOML key of N names over N entries": {
+    base: 1000,
+    run: (size) =>
+      stepsOf({
+        ...PROJECT,
+        "mise.toml": `[${"a.".repeat(size)}tasks]\n${numbered(size, (index) => `k${index} = "npx openapi-typescript a"\n`)}`,
+      }),
+  },
   "N backquotes and tripled quotes that nothing closes": {
     base: 1000,
     run: (size) => withTasks(`"bash gen.sh"\n\`${"\"\"\"\n'''x".repeat(size)}`),

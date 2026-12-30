@@ -1,3 +1,5 @@
+import type { PlacedCharacters } from "./source/embedded-script.js";
+
 /**
  * The strings of TOML (round 25), read as TOML 1.0 and 1.1 write them: basic `"…"` with
  * escapes, literal `'…'`, multi-line basic `"""…"""` (a first line break dropped, a `\` at a
@@ -18,6 +20,8 @@ const TRIPLE = 3;
 const ESCAPE = "\\";
 const NEWLINE = "\n";
 const CARRIAGE_RETURN = "\r";
+/** What takes the characters of a value, with where each piece of them is written. */
+type Sink = (characters: string, start: number, end: number) => void;
 /** The escapes of one character. */
 const SIMPLE_ESCAPES: ReadonlyMap<string, string> = new Map([
   ["b", "\b"],
@@ -87,12 +91,11 @@ function escapeAt(text: string, at: number): { value: string; next: number } | u
   return code > 0x10ffff ? undefined : { value: String.fromCodePoint(code), next: at + 2 + digits };
 }
 
-/** The decoded value of the text of a basic string; undefined for an escape TOML has not. */
-function decodedBasic(text: string, isMultiLine: boolean): string | undefined {
-  let value = "";
+/** Decodes the text of a basic string into `sink`; false for an escape TOML has not. */
+function decodeBasic(text: string, isMultiLine: boolean, sink: Sink): boolean {
   for (let at = 0; at < text.length; ) {
     if (text[at] !== ESCAPE) {
-      value += text[at];
+      sink(text[at] as string, at, at + 1);
       at += 1;
     } else if (isMultiLine && isLineEndingEscape(text, at)) {
       at += 1;
@@ -102,13 +105,13 @@ function decodedBasic(text: string, isMultiLine: boolean): string | undefined {
     } else {
       const decoded = escapeAt(text, at);
       if (decoded === undefined) {
-        return undefined;
+        return false;
       }
-      value += decoded.value;
+      sink(decoded.value, at, decoded.next);
       at = decoded.next;
     }
   }
-  return value;
+  return true;
 }
 
 /** The end of a one-line basic string's text (its closing quote), past escaped quotes. */
@@ -127,33 +130,90 @@ function basicClose(text: string, from: number): number | undefined {
   return undefined;
 }
 
-/** Reads a multi-line string whose opener starts at `at`. */
-function multiLineAt(text: string, at: number, quote: string): TomlString | undefined {
-  const start = contentStart(text, at + TRIPLE);
-  const close = multiLineClose(text, start, quote);
-  if (close === undefined) {
-    return undefined;
-  }
-  const raw = text.slice(start, close);
-  const value = quote === BASIC_QUOTE ? decodedBasic(raw, true) : raw;
-  return value === undefined ? undefined : { value, end: close + TRIPLE };
+/** The closing quote of a one-line literal string, where its line has one. */
+function literalClose(text: string, from: number): number | undefined {
+  const close = text.indexOf(LITERAL_QUOTE, from);
+  const newline = text.indexOf(NEWLINE, from);
+  return close !== -1 && (newline === -1 || close < newline) ? close : undefined;
 }
 
-/** Reads the string that starts at `at` (its first quote); undefined where it is not valid. */
-export function tomlStringAt(text: string, at: number): TomlString | undefined {
+/** The written text of a string, between its quotes. */
+interface TomlContent {
+  readonly start: number;
+  readonly close: number;
+  /** The offset after the closing quotes. */
+  readonly end: number;
+  readonly hasEscapes: boolean;
+  readonly isMultiLine: boolean;
+}
+
+/** The content of a multi-line string whose opener starts at `at`. */
+function multiLineAt(text: string, at: number, quote: string): TomlContent | undefined {
+  const start = contentStart(text, at + TRIPLE);
+  const close = multiLineClose(text, start, quote);
+  const hasEscapes = quote === BASIC_QUOTE;
+  return close === undefined
+    ? undefined
+    : { start, close, end: close + TRIPLE, hasEscapes, isMultiLine: true };
+}
+
+/** The content of the string that starts at `at` (its first quote), if it ends. */
+function contentAt(text: string, at: number): TomlContent | undefined {
   const quote = text[at] ?? "";
   if (text.startsWith(quote.repeat(TRIPLE), at)) {
     return multiLineAt(text, at, quote);
   }
-  if (quote === LITERAL_QUOTE) {
-    const close = text.indexOf(LITERAL_QUOTE, at + 1);
-    const newline = text.indexOf(NEWLINE, at + 1);
-    const isClosed = close !== -1 && (newline === -1 || close < newline);
-    return isClosed ? { value: text.slice(at + 1, close), end: close + 1 } : undefined;
+  const hasEscapes = quote !== LITERAL_QUOTE;
+  const close = hasEscapes ? basicClose(text, at + 1) : literalClose(text, at + 1);
+  return close === undefined
+    ? undefined
+    : { start: at + 1, close, end: close + 1, hasEscapes, isMultiLine: false };
+}
+
+/** Reads the string that starts at `at` (its first quote); undefined where it is not valid. */
+export function tomlStringAt(text: string, at: number): TomlString | undefined {
+  const content = contentAt(text, at);
+  if (content === undefined) {
+    return undefined;
   }
-  const close = basicClose(text, at + 1);
-  const value = close === undefined ? undefined : decodedBasic(text.slice(at + 1, close), false);
-  return close === undefined || value === undefined ? undefined : { value, end: close + 1 };
+  const { start, close, end, hasEscapes, isMultiLine } = content;
+  const written = text.slice(start, close);
+  if (!hasEscapes) {
+    return { value: written, end };
+  }
+  let value = "";
+  const isValid = decodeBasic(written, isMultiLine, (characters) => {
+    value += characters;
+  });
+  return isValid ? { value, end } : undefined;
+}
+
+/**
+ * The value of the string that starts at `at`, each character with where the file writes it. A
+ * line break of the file is one line feed, as a TOML parser gives it.
+ */
+export function tomlCharacters(text: string, at: number): PlacedCharacters {
+  const placed = { characters: [] as string[], offsets: [] as number[], ends: [] as number[] };
+  const content = contentAt(text, at);
+  const { start = at, close = at, hasEscapes = false, isMultiLine = false } = content ?? {};
+  const add: Sink = (characters, from, end) => {
+    const isBreakStart = characters === CARRIAGE_RETURN && text[start + from + 1] === NEWLINE;
+    // Code units, as every offset of a text counts them.
+    for (const character of isBreakStart ? [] : characters.split("")) {
+      placed.characters.push(character);
+      placed.offsets.push(start + from);
+      placed.ends.push(start + end);
+    }
+  };
+  const written = text.slice(start, close);
+  if (hasEscapes) {
+    decodeBasic(written, isMultiLine, add);
+  } else {
+    for (let index = 0; index < written.length; index += 1) {
+      add(written[index] as string, index, index + 1);
+    }
+  }
+  return { text: placed.characters.join(""), offsets: placed.offsets, ends: placed.ends };
 }
 
 /** Whether a character opens a TOML string. */
