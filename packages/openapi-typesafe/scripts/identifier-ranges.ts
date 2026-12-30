@@ -3,9 +3,10 @@ import ts from "typescript-5.4";
 
 /**
  * Write src/domain/ir/newer-identifier-start.ts and newer-identifier-part.ts: the code points
- * that the running Node.js counts as identifier characters (`ID_Start`, `ID_Continue`, and ZWNJ and ZWJ inside a name) and the
- * scanner of the lowest supported TypeScript (5.4, ADR-006) does not: its tables follow an older
- * Unicode version, and the output must parse with it. Newer TypeScript versions accept more.
+ * that the running Node.js counts as identifier characters (`ID_Start`, `ID_Continue`, and ZWNJ
+ * and ZWJ inside a name) and the scanner of the lowest supported TypeScript (5.4, ADR-006) does
+ * not: its tables follow an older Unicode version, and the output must parse with it. Newer
+ * TypeScript versions accept more.
  * Run it after a Node.js update, or when the lowest supported TypeScript changes, when
  * test/domain/ir/identifier-text.test.ts fails.
  */
@@ -18,13 +19,21 @@ const HEX = 16;
 
 type Range = readonly [number, number];
 
-function newerRanges(isRuntime: (text: string) => boolean, isTypeScript: (point: number) => boolean) {
+interface CharacterTables {
+  readonly isRuntime: (text: string) => boolean;
+  readonly isTypeScript: (point: number) => boolean;
+}
+
+function newerRanges({ isRuntime, isTypeScript }: CharacterTables): Range[] {
+  const isNewerCharacter = (point: number) => {
+    const isKnownToRuntime = isRuntime(String.fromCodePoint(point));
+    return isKnownToRuntime && !isTypeScript(point);
+  };
   const ranges: Range[] = [];
   let start: number | undefined;
   for (let point = FIRST_NON_ASCII; point <= MAX_CODE_POINT + 1; point++) {
     const isSurrogate = point >= SURROGATES.first && point <= SURROGATES.last;
-    const isNewer =
-      point <= MAX_CODE_POINT && !isSurrogate && isRuntime(String.fromCodePoint(point)) && !isTypeScript(point);
+    const isNewer = point <= MAX_CODE_POINT && !isSurrogate && isNewerCharacter(point);
     if (isNewer && start === undefined) {
       start = point;
     } else if (!isNewer && start !== undefined) {
@@ -38,20 +47,22 @@ function newerRanges(isRuntime: (text: string) => boolean, isTypeScript: (point:
 /** One regex class item per line: `"\\u{88F}"` or `"\\u{1C89}-\\u{1C8A}"` (escapes for RegExp). */
 function classItems(ranges: readonly Range[]): string {
   const escapePoint = (point: number) => `\\\\u{${point.toString(HEX).toUpperCase()}}`;
+  const rangeItem = ([first, last]: Range) =>
+    first === last ? escapePoint(first) : `${escapePoint(first)}-${escapePoint(last)}`;
   return ranges
-    .map(([first, last]) => (first === last ? escapePoint(first) : `${escapePoint(first)}-${escapePoint(last)}`))
+    .map(rangeItem)
     .map((item) => `  "${item}",`)
     .join("\n");
 }
 
-const start = newerRanges(
-  (text) => /^\p{ID_Start}$/u.test(text),
-  (point) => ts.isIdentifierStart(point, ts.ScriptTarget.ESNext),
-);
-const part = newerRanges(
-  (text) => /^[\p{ID_Continue}\u{200C}\u{200D}]$/u.test(text),
-  (point) => ts.isIdentifierPart(point, ts.ScriptTarget.ESNext),
-);
+const start = newerRanges({
+  isRuntime: (text) => /^\p{ID_Start}$/u.test(text),
+  isTypeScript: (point) => ts.isIdentifierStart(point, ts.ScriptTarget.ESNext),
+});
+const part = newerRanges({
+  isRuntime: (text) => /^[\p{ID_Continue}\u{200C}\u{200D}]$/u.test(text),
+  isTypeScript: (point) => ts.isIdentifierPart(point, ts.ScriptTarget.ESNext),
+});
 
 /** One file per table: both in one file are longer than the size rules allow. */
 function sourceOf(property: string, constant: string, ranges: readonly Range[]): string {
