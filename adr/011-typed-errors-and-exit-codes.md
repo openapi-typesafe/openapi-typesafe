@@ -61,3 +61,14 @@ maps codes to messages and exit codes (task 7.2). Before this decision:
 - A user reports a script that depends on exit code 1 for a failure other than `--check`, or
 - the CLI gets localized messages (then the code becomes the message key), or
 - 2.0 planning starts.
+
+## Amendment (2026-12-30): every version Redocly does not read is a typed error
+
+`assertOpenAPI3` compared the major version as a number, so `openapi: 3.0` without quotes (a YAML
+number), `["3.0.3"]`, `"3"` and `"3.5.0"` passed it. Redocly reads the text of the version, and threw
+a plain `Error` for them: exit code `70`, a stack trace and "please report", for an error in the
+document. The check now accepts just the texts Redocly accepts (they start with `3.0`, `3.1` or
+`3.2`), and any other value fails with `SCHEMA_VERSION_UNSUPPORTED`. The original message stays for a
+version that is text or another major version; a value that is no text gets a message of its own,
+which asks for the full version in quotes. Turning the number into text was rejected: `3.10` and
+`3.1` are one number, and other tools refuse such a document.

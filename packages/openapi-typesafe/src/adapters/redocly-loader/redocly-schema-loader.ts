@@ -22,6 +22,7 @@ import { repairBundledRefs } from "./bundled-ref-repair.js";
 import { loadedDocuments, localFilesRead } from "./loaded-documents.js";
 import { findMalformedRefs, malformedRefsError } from "./malformed-refs.js";
 import { pointMappingNamesAtSchemas } from "./mapping-schema-names.js";
+import { assertOpenAPI3 } from "./openapi-version.js";
 import {
   type ComponentRenaming,
   componentKeysOf,
@@ -41,11 +42,7 @@ import {
   remoteRootRef,
   sourceAbsoluteRef,
 } from "./resolved-source.js";
-import {
-  refCycleError,
-  schemaInvalidError,
-  versionUnsupportedError,
-} from "./schema-load-errors.js";
+import { refCycleError, schemaInvalidError } from "./schema-load-errors.js";
 import { parseSchema, resolveSchemaSource } from "./schema-source.js";
 import { findUnsupportedKeys, unsupportedKeysError } from "./unsupported-keys.js";
 
@@ -61,39 +58,6 @@ export interface RedoclySchemaLoaderOptions {
   /** Time limit of one remote fetch, unless the Redocly config brings its own `customFetch`. */
   readonly remoteRefTimeoutMs: number;
   readonly remoteDocumentLimits: RemoteDocumentLimits;
-}
-
-const UNSUPPORTED_FORMAT_MESSAGE = "Unsupported schema format, expected `openapi: 3.x`";
-
-/**
- * Accept OpenAPI 3.x only; Swagger 2 and other formats get their own message. An empty file or a
- * `null` root parses to nothing, so it is checked before any field is read.
- */
-function assertOpenAPI3(document: unknown): void {
-  if (typeof document !== "object" || document === null) {
-    throw versionUnsupportedError(UNSUPPORTED_FORMAT_MESSAGE, {});
-  }
-  const parsed = document as Record<string, unknown>;
-  const openapiVersion = Number.parseFloat(parsed.openapi as string);
-  const isOpenAPI3 =
-    !parsed.swagger &&
-    Boolean(parsed.openapi) &&
-    !Number.isNaN(openapiVersion) &&
-    openapiVersion >= 3 &&
-    openapiVersion < 4;
-  if (isOpenAPI3) {
-    return;
-  }
-  if (parsed.swagger) {
-    throw versionUnsupportedError(
-      "Unsupported Swagger version: 2.x. Use OpenAPI 3.x instead.",
-      parsed,
-    );
-  }
-  if (parsed.openapi || openapiVersion < 3 || openapiVersion >= 4) {
-    throw versionUnsupportedError(`Unsupported OpenAPI version: ${parsed.openapi}`, parsed);
-  }
-  throw versionUnsupportedError(UNSUPPORTED_FORMAT_MESSAGE, parsed);
 }
 
 /** Report the document problems Redocly throws as typed errors; anything else passes through. */
