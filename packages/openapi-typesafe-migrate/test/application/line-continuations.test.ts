@@ -15,8 +15,8 @@ const FILES: Readonly<Record<ContinuedShell, string>> = {
   // A .sh file is parsed and renamed; a file that holds shell text the tool does not parse is
   // read by the accounting (round 27, the nix regression).
   shell: "flake.nix",
-  cmd: "gen.cmd",
-  // A script of PowerShell itself is read as one, so its mark is tested in a template.
+  // Scripts of Windows are read as scripts, so their marks are tested in templates.
+  cmd: "gen.cmd.tmpl",
   powershell: "gen.ps1.tmpl",
 };
 

@@ -34,6 +34,10 @@ const withScript = async (script: string): Promise<number> => {
 const withPowerShell = async (script: string): Promise<number> =>
   (await migratedProgram("gen.ps1", script)).text.length;
 
+/** The same for a batch file. */
+const withBatch = async (script: string): Promise<number> =>
+  (await migratedProgram("gen.bat", script)).text.length;
+
 /** The same for a Python file. */
 const withPython = async (script: string): Promise<number> =>
   (await migratedProgram("gen.py", `import subprocess\n${script}`)).text.length;
@@ -152,6 +156,19 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
       withPython(
         `subprocess.run("npx openapi-typescript a"${' + "b "'.repeat(size)} f"${"{x} ".repeat(size)}", shell=True)\n`,
       ),
+  },
+  "a batch file of N lines": {
+    base: 500,
+    run: (size) =>
+      withBatch('call npx openapi-typescript %A% "%B%/x" -it > x.txt\r\n'.repeat(size)),
+  },
+  "a batch line of N commands": {
+    base: 500,
+    run: (size) => withBatch(`npx openapi-typescript a${" && npx x %A% !".repeat(size)}\n`),
+  },
+  "a batch command of N joined lines": {
+    base: 500,
+    run: (size) => withBatch(`npx openapi-typescript a${' ^\r\n "b>%A%" 2>x'.repeat(size)}\r\n`),
   },
   "a PowerShell script of N commands in blocks": {
     base: 500,

@@ -66,9 +66,9 @@ export class PartList {
     }
   }
 
-  open(span: Span): void {
+  open(span: Span, isMany = false): void {
     this.close();
-    this.parts.push(openPart(span));
+    this.parts.push({ ...openPart(span), isMany });
   }
 
   /** The parts read. */

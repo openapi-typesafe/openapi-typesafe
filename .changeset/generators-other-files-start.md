@@ -12,3 +12,4 @@ The generator is renamed where another kind of file starts it, not only reported
   the file finds itself (`npx = shutil.which("npx") or "npx"`).
 - PowerShell: the commands of a script, also in blocks and brackets. A splat (`@flags`) gets a step.
   A condition that asks for the generator (`Get-Command`, `gcm`, `where.exe`) is renamed with the run.
+- Windows batch files: the commands of each line. A line of `if`, `for` or `set` still gets a step.

@@ -88,15 +88,6 @@ describe("migrateProject and executable scripts in round 22", () => {
     expect(steps.map(({ kind }) => kind)).toEqual([LEFT]);
   });
 
-  it.each([["news.cmd"], ["changes.bat"]])(
-    "migrateProject reads %s, whose name only starts like a prose file's",
-    async (file) => {
-      const { steps } = await migrated({ [file]: "npx openapi-typescript a.yaml\n" });
-
-      expect(steps).toEqual([{ kind: LEFT, location: `${file}:1` }]);
-    },
-  );
-
   it.each([["NEWS"], ["HISTORY.md"], ["LICENSE-MIT"]])("migrateProject skips %s", async (file) => {
     const { steps } = await migrated({ [file]: "npx openapi-typescript a.yaml\n" });
 

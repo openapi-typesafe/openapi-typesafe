@@ -78,7 +78,7 @@ const COMMAND_FORMS: readonly (readonly [string, string, string])[] = [
   ["a bin path and a bare word", "flake.nix", "node_modules/.bin/openapi-typescript schema"],
   ["a project bin path", "flake.nix", "./bin/openapi-typescript schema"],
   ["a package file run by node", "flake.nix", "node node_modules/openapi-typescript/x.js schema"],
-  ["a Windows bin path", "gen.bat", "node_modules\\.bin\\openapi-typescript schema"],
+  ["a Windows bin path", "gen.bat.tmpl", "node_modules\\.bin\\openapi-typescript schema"],
   ["a continued bare name", "flake.nix", "openapi-typescript \\"],
 ];
 
@@ -93,14 +93,18 @@ describe("migrateProject and the command forms of the prose rule", () => {
       "gen.bat",
       "if exist a.yaml openapi-typescript a.yaml -o x.ts",
     ],
-    ["a name after cmd /c", "gen.bat", "cmd /c openapi-typescript a.yaml -o x.ts"],
+    ["a name after cmd /c", "gen.bat.tmpl", "cmd /c openapi-typescript a.yaml -o x.ts"],
     ["a name after time", "gen.py", "os.system('time openapi-typescript a.yaml -o x.ts')"],
     [
       "a name after a computed program",
       "gen.ps1.tmpl",
       "& $npm.Source openapi-typescript $url -o $out",
     ],
-    ["a name with an option first", "gen.bat", "call x openapi-typescript --output=x.ts a.yaml"],
+    [
+      "a name with an option first",
+      "gen.bat.tmpl",
+      "call x openapi-typescript --output=x.ts a.yaml",
+    ],
   ])("migrateProject gives %s in the middle of a line a step", async (_, path, line) => {
     expect(await leftSteps(path, `x\n${line}\n`)).toEqual([`${path}:2`]);
   });

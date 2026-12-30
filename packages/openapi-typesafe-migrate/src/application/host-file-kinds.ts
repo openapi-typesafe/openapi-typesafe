@@ -1,3 +1,4 @@
+import { batchCommands } from "../domain/batch-commands.js";
 import type { HostCommand } from "../domain/host-scripts.js";
 import { powerShellCommands } from "../domain/powershell-commands.js";
 import { pythonCommands } from "../domain/python-commands.js";
@@ -20,6 +21,7 @@ const startedCommandsKind = (
 /** The files of other languages that start commands themselves (host-scripts.ts). */
 export const HOST_FILE_KINDS: readonly FileKind[] = [
   ...[".py"].map((extension) => startedCommandsKind(extension, pythonCommands)),
+  ...[".bat", ".cmd"].map((extension) => startedCommandsKind(extension, batchCommands)),
   ...[".ps1", ".psm1"].map((extension) => startedCommandsKind(extension, powerShellCommands)),
   {
     matches: (path) => extensionOf(path) === ".toml",

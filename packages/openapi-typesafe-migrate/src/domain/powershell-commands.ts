@@ -1,6 +1,7 @@
 import { anyWords, type HostCommand, type HostWord, PartList } from "./host-scripts.js";
 import { mayNameGenerator } from "./package-names.js";
-import { DROPPED_RE, programLookup, TESTED_RE } from "./powershell-lookups.js";
+import { DROPPED_RE, POWERSHELL_LOOKUPS, TESTED_RE } from "./powershell-lookups.js";
+import { programLookup } from "./program-lookups.js";
 
 /**
  * The commands that a PowerShell script starts itself. One pass knows the comments, the strings
@@ -169,7 +170,7 @@ class PowerShellReader {
 
   /** Adds a command; a lookup is one only where nothing but its success is used. */
   private addCommand(words: readonly HostWord[], isTest: boolean): void {
-    const lookup = isTest ? programLookup(words) : undefined;
+    const lookup = isTest ? programLookup(words, POWERSHELL_LOOKUPS) : undefined;
     const [[name] = []] = words;
     const isCmdlet = CMDLET_RE.test(name?.text ?? "") && !mayNameGenerator(name?.text ?? "");
     if (lookup !== undefined || !isCmdlet) {
