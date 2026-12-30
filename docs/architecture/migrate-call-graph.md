@@ -2,9 +2,9 @@
 
 Status: proposed on 2026-12-27; the one-graph option was accepted in review the same day,
 with seven points that this version answers ("Review of the first version", at the end).
-Stages 0 to 3 are built, but for one part of stage 3 ("Stage 3 as built"). Applies to
-`packages/openapi-typesafe-migrate`. It extends [migrate-reader.md](migrate-reader.md)
-(binding) and ADR-048 "Fail closed".
+Stages 0 to 3 are built, but for one part of stage 3, which is designed ("Generators started by
+programs, as designed"). Applies to `packages/openapi-typesafe-migrate`. It extends
+[migrate-reader.md](migrate-reader.md) (binding) and ADR-048 "Fail closed".
 
 ## The question
 
@@ -1089,8 +1089,8 @@ step.
 - Slots for workflow inputs and Taskfile variables ("Stage 3 as designed" gives the reason).
 - `make` in the texts of programs (`sh 'make gen F=-it'`). A program's `make` commands are dropped from
   the index until stage 4; the make half of the check gives the step.
-- The generator started directly by Python or JavaScript (the planned part 6). It is not
-  designed yet. Its name is kept with a step.
+- The generator started directly by Python or JavaScript (the planned part 6). Its name is kept
+  with a step; "Generators started by programs, as designed" is the plan.
 
 **Gate.** The acceptance table (`host-call-cases.ts`) runs each kind of calling file against each kind of
 callee: no cell is mixed without a step, and there is no list of exceptions. On the 696 real
@@ -1126,6 +1126,149 @@ These get a step although the tool could decide:
   so the tool still counts them as passed;
 - a recipe that sources a file and gives `{{args}}` to a function of it, also where every call of the
   recipe is seen: a caller found through a source reads the hole as an open word.
+
+### Generators started by programs, as designed
+
+This is the planned part 6 of stage 3: a generator that JavaScript, Python, a TOML task, PowerShell,
+a batch file or nix starts itself. Today its name is always kept with a step. Where the build
+differs from this plan, "as built" will say so and be the rule.
+
+**What real projects hold.** The steps of label `s3i` on the 696 repositories (the same places as
+`s3base`), 379 lines in 231 repositories. JavaScript, Python and TOML were classified by the reader
+of stage 3 and the shell policy, PowerShell, batch and nix by a rough prototype, and the rest by hand.
+Lines per language; the last column counts repositories.
+
+| Class | JS/TS | Python | TOML | PowerShell | batch | nix | all | repos |
+|---|---|---|---|---|---|---|---|---|
+| one exact command (a line or a list) | 11 | 3 | 33 | 17 | 8 | 7 | 79 | 69 |
+| a line with holes | 50 | 0 | 0 | 26 | 0 | 4 | 80 | 70 |
+| a list with holes | 6 | 14 | 0 | 0 | 0 | 0 | 20 | 20 |
+| a variable program (`[npx, …]`, `[*npm, …]`, `& $npm`) | 0 | 12 | 0 | 2 | 0 | 3 | 17 | 17 |
+| held in a variable first | 7 | 5 | 0 | 1 | 0 | 0 | 13 | 9 |
+| given to a function of the project (`run(…)`) | 6 | 6 | 0 | 4 | 0 | 0 | 16 | 14 |
+| no command (message, path, package list, fixture) | 54 | 66 | 11 | 11 | 1 | 11 | 154 | 68 |
+| **all** | 134 | 106 | 44 | 61 | 9 | 25 | 379 | 231 |
+
+What the policy of today answers for those texts, when it is asked:
+
+| Planned result | JS/TS | Python | TOML | PowerShell | batch | nix | all |
+|---|---|---|---|---|---|---|---|
+| renamed, lines / repositories | 60 / 49 | 24 / 22 | 28 / 25 | 31 / 28 | 8 / 8 | 11 / 10 | 162 / 141 |
+| step: a version pin | 6 | 3 | 1 | 8 | 0 | 0 | 18 |
+| step: another reason of the policy | 1 | 1 | 4 | 4 | 0 | 0 | 10 |
+| step as today | 67 | 78 | 11 | 18 | 1 | 14 | 189 |
+
+In 123 of the 141 repositories no step for the old name is left in these languages. The 24 Python
+lines include 11 with a known program (below). C# projects (`<Exec Command>`, 4 repositories, 3 of
+them pinned), Rust (4, forks of one file) and Go (1 command) do not earn a reader.
+
+**One decision.** A front-end finds *sure texts* and gives them as `EmbeddedRead[]` to
+`embeddedFindings`, as the pre-commit front-end does with `entry` and `args`. The policy, the
+callers, the version pins, `literalFinding` and the patches are those of a CI step. No module of a
+host language names a flag, a runner's option or the generator. A name or a flag that the file does
+not write in one piece (`"openapi-" + "typescript"`, an escape in it) is a step already.
+
+**Sure is less than run.** Stage 3 marks a text as *run* to be safe for callers: a wrong mark costs a
+step. For an edit a wrong mark changes a message. The reader of today takes these for run texts:
+`RE.exec("npx openapi-typescript a.yaml")` and the fixture `{ command: "pnpm openapi-typescript …" }`
+of a test. So `HostText.isShown` becomes `use: "shown" | "run" | "sure"`, and only a sure text is
+edited; the call graph reads run and sure texts alike. Sure is:
+
+- *JavaScript, Python*: the argument of a call whose function comes from a module that runs commands:
+  `child_process`, `execa`, `zx`, `bun`; `subprocess`, `os`, `asyncio`. The import, the receiver
+  (`subprocess.run`, not `job.run`) and the bracket (`run(`, not the body of `function run() {`) are
+  checked, and a function that the file declares itself is not one, but for `promisify(exec)`. No
+  key of an object is sure.
+- *TOML*: the key `run` of a task, and each entry of a table `[tasks]` or `[….tasks]`.
+- *PowerShell, batch*: a statement whose first word is written and is a runner or a path to the
+  generator. `Write-Warning "Install with: pnpm add …"` and `throw "…"` are none.
+- *nix*: a `''` string set to a key that nix or devenv runs (`buildPhase`, `preBuild`, `exec`, …).
+
+A sure text that the policy keeps gets the policy's step, which gives the reason, in place of the
+step of `commandStringSteps`. Every other string keeps the step it has today.
+
+**Holes.** A hole becomes a `Hole` of a new kind, `host-value`, so a step shows the file's own text
+(`${OPENAPI_FILE}`) and never a stand-in. In a list it is one field; in a line the shell may split
+it, as it splits `$SPEC` in a script, and the policy answers both as it does there: renamed at the
+place of the spec or of an option's value, kept with a step at a flag place.
+
+A *spread* (`*flags`, `...args`, `@args`, `+ flags`) is any number of words. The reader writes it as one
+field today. In `["npx", "openapi-typescript", *args]` the policy would take it for the spec, and an
+`-it` in it would be a silent mixed run. It becomes `"${HOST[@]}"`, which the policy keeps already.
+
+**A known program** (Python, 11 repositories). `npx` in `[npx, "openapi-typescript", …]` is read as
+the word `npx` where every assignment of that name in the file is built only from `"npx"`,
+`"npx.cmd"` and `shutil.which(…)` of these, joined by `or` or `if … else`; the same for the other
+runners. A parameter, a loop variable, an import or a second program (`exe = shutil.which("npm")`)
+leaves it open, and the step stays.
+
+**Each language decodes its own literals.** The decoder of stage 3 reads all languages alike, which
+was enough for open words. An edit and a flag need the exact text: TOML has no holes
+(`${usage_check:+--check}` belongs to the shell) and no escapes in `'''`, and JavaScript has holes only
+between backquotes. `codeLiteralAt` gets the rules of the language as a value (`LiteralRules`) and
+also gives the end of each character, which `placedScript` needs.
+
+**PowerShell, the simple form only.** One pass knows comments, both kinds of strings and
+here-strings, so the text of a here-string is never a statement. A statement starts at a line, after
+`;`, `{` or `=`, with an optional `&`. Its words are bare words, `'…'`, `"…"` (a `$` in it is a
+hole), `$name.member` and `( … )` as a hole. It goes on after a backtick at the end of a line and
+ends at a line break, `;`, `}`, `|`, or a redirection. A splat, an array, a script block among the
+words, `--%` or any other sign makes the statement unread, and its line keeps today's step.
+`@scope/name` is a word, not a splat; this rests on the documents, as no PowerShell is installed here.
+
+**Batch**: a line that starts with a runner, after `@` and `call`; `%X%` and `!X!` are holes and `^` at
+the end goes on. `if`, `for`, `echo`, `rem` and `::` lines are not read.
+
+**The policy itself** gets one rule for all formats: `npx --prefix DIR openapi-typescript` and
+`npm --prefix DIR exec -- openapi-typescript` name the program after the folder. `pnpm --dir` does
+so today; the npm forms are kept with a step, also in a shell script.
+
+**Ten real lines.**
+
+| Line | Result |
+|---|---|
+| ``execSync(`npx openapi-typescript ${OPENAPI_FILE} -o ${OUTPUT_DIR}/index.ts`, {`` | renamed |
+| ``await execAsync(`npx openapi-typescript ${escape([sourcePath])} --immutable-types > ${…}`)`` | the name and `--immutable-types` renamed |
+| `execFileSync("npx", ["openapi-typescript", specPath, "-o", outputPath], {` | renamed |
+| `[npx, "openapi-typescript", str(schema), "-o", str(output)],` with `npx = shutil.which("npx") or "npx"` | renamed |
+| `["npx", "--no-install", "openapi-typescript", str(document), "-o", str(target), *flags],` | kept, step: `*flags` may hold an old flag |
+| `[*npm, "exec", "--", "openapi-typescript", str(schema), "-o", str(output)], check=True` | kept, step: the program is a spread |
+| `try { & pnpm --dir packages/contracts exec openapi-typescript $freshOpenApi -o $freshTypes }` | renamed |
+| `Invoke-Frontend @("openapi-typescript", "../docs/openapi.json", "-o", "src/lib/api-types.gen.ts")` | step as today: a function of the project |
+| `run = 'mise run … \| npx openapi-typescript … --dedupe-enums{% if usage.check %} --check{% endif %}'` | kept, step: a template at a flag place |
+| `if (cmd.includes('openapi-typescript input.yaml -o output.ts')) return '';` | step as today: a test that holds the text |
+
+A test that holds the old command, as the last line does, fails after the rename of the script it
+tests. Its line has the step, as today.
+
+**Parts.** Each is one commit with its failing cases first and the corpus gate after it. Parts of stage 3
+took up to twice their estimate, so the second number is the limit at which a part stops and is
+looked at again.
+
+| Part | What | Lines in `src/`, limit | Repositories |
+|---|---|---|---|
+| 1 | sure texts through `embeddedFindings`, `host-value`, spreads, `LiteralRules`; TOML; the `--prefix` rule | +380 / -40, 600 | 25 |
+| 2 | JavaScript: imports, receivers, the join with `commandStringSteps` | +180 / -20, 300 | 49 |
+| 3 | Python, with the known program (about 80 of the lines) | +170, 280 | 22 |
+| 4 | PowerShell | +240, 350 | 28 |
+| 5 | batch | +80, 120 | 8 |
+| 6 | nix `''` strings | +110, 130 | 10, of which 4 are forks of one file |
+| | together | about **+1,160 / -60**, limit 1,780 | 141 |
+
+**Gate.** For each part: every changed line of the 696 repositories is read, no line outside a sure
+text changes, no rename of `s3i` is lost, and `--write` run twice changes nothing the second time. The
+acceptance table gets each language with each of: an exact command, a hole as the spec, a hole and
+a spread at a flag place, an old flag, a version pin, and the same text in a message, a fixture, a
+comment and a regular expression. The growth cases get one file with N commands and one with N names.
+
+**Not planned**, each keeps its step:
+
+- a command held in a variable (`cmd = […]`, then `run(cmd)`): about 5 repositories would gain, and the
+  proof that nobody appends to `cmd` costs about 100 lines;
+- a function of the project that runs its words (`run("npx", […])`, `Invoke-Step npx …`): 14
+  repositories, but it needs the calls of each language followed;
+- paths to `bin/cli.js` or `.bin/openapi-typescript` that a program builds from parts;
+- `"npm:openapi-typescript" = "7.13.0"` in the `[tools]` of mise: a package with a version.
 
 ## Open questions, decided
 
