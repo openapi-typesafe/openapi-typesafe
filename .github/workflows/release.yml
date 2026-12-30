@@ -120,7 +120,8 @@ jobs:
         (needs.version.outputs.has-unpublished == 'true' ||
           needs.version.outputs.has-untagged == 'true')))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The full tests take up to 15 minutes on a busy runner, and the build and packing come on top.
+    timeout-minutes: 30
     outputs:
       checksums-sha256: ${{ steps.pack.outputs.checksums-sha256 }}
     steps:
