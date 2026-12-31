@@ -2,11 +2,13 @@
 //
 // Usage: node scripts/check-changeset-texts.mjs   (root `lint:changesets`, run by `pnpm lint`).
 // ADR-040 rule 8; the references it looks for are in `changeset-texts.mjs`.
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { findInternalReferences } from "./changeset-texts.mjs";
 
-const CHANGESET_DIRECTORIES = [".changeset", join(".changeset", "pre")];
+const CHANGESET_DIRECTORY = ".changeset";
+/** Holds the changesets of the published release candidates; it exists only while there are some. */
+const PRERELEASE_DIRECTORY = join(CHANGESET_DIRECTORY, "pre");
 // The changesets README is not a changeset; Changesets itself skips it the same way.
 const NOT_A_CHANGESET = "README.md";
 
@@ -23,7 +25,10 @@ function findViolations(path) {
   );
 }
 
-const violations = CHANGESET_DIRECTORIES.flatMap(listChangesets).flatMap(findViolations);
+const directories = existsSync(PRERELEASE_DIRECTORY)
+  ? [CHANGESET_DIRECTORY, PRERELEASE_DIRECTORY]
+  : [CHANGESET_DIRECTORY];
+const violations = directories.flatMap(listChangesets).flatMap(findViolations);
 if (violations.length > 0) {
   const list = violations.join("\n");
   process.stderr.write(`check-changeset-texts: changesets name internal references:\n${list}\n`);
