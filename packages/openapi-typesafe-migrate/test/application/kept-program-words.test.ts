@@ -49,6 +49,43 @@ describe("the words after a program that the tool keeps", () => {
     expect(steps).toEqual([]);
   });
 
+  it.each(["npx -p", "pnpm dlx --package", "pnpm --package"])(
+    "%s of a variable with a pinned package keeps the program too",
+    async (launcher) => {
+      const [before, after] = launcher === "pnpm --package" ? [launcher, "dlx "] : [launcher, ""];
+      const command = `P=${NAME}@7\n${before} $P ${after}${NAME} a.yaml -it\n`;
+
+      const { text, steps } = await migratedProgram(PATH, command);
+
+      expect(text).toBe(command);
+      expect(steps).toMatchObject([
+        { kind: "versioned-command", location: "gen.sh:1" },
+        { kind: "pinned-package", location: "gen.sh:2", program: NAME, flags: ["-it"] },
+      ]);
+    },
+  );
+
+  it.each([
+    ["flags the tool cannot see", `npx -p ${NAME} ${NAME} a.yaml $FLAGS`],
+    ["a flag that quotes split", `npx -p ${NAME} ${NAME} a.yaml -"it"`],
+    ["a command line in quotes", `pnpm --package=${NAME} -c dlx '${NAME} a.yaml -it | cat'`],
+  ])(
+    "a launch whose program is kept for %s keeps its package, with a step at each",
+    async (_, command) => {
+      const { text, steps } = await migratedProgram(PATH, `${command}\n`);
+
+      expect(text).toBe(`${command}\n`);
+      expect(steps.map(({ kind }) => kind)).toEqual(["old-name-in-command", "old-name-in-command"]);
+    },
+  );
+
+  it("a launch of another program renames the package it installs", async () => {
+    const { text, steps } = await migratedProgram(PATH, `npx -p ${NAME} ./other.sh $FLAGS\n`);
+
+    expect(text).toBe("npx -p openapi-typesafe ./other.sh $FLAGS\n");
+    expect(steps).toEqual([]);
+  });
+
   it("a program at another path names the old flags after it", async () => {
     const steps = await stepsOf(`${OTHER_PATH} a.yaml -it --redoc r.yaml`);
 
