@@ -35,12 +35,6 @@ export interface ShellRunFiles {
   readonly isAnyFileRun: boolean;
 }
 
-export const NO_SHELL_RUN_FILES: ShellRunFiles = {
-  wholeRuns: new Set(),
-  partRuns: new Set(),
-  isAnyFileRun: false,
-};
-
 const LINE_KEY_SEPARATOR = ":";
 
 /** A command's use of files, by the line it is on. */
