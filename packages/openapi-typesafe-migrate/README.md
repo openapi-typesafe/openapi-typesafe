@@ -337,12 +337,14 @@ gets no step unless a script runs it.
   upstream change since your version, so update the original packages first. One step per file, and
   for a generator older than 6 it says that `-c` was the Prettier config then;
 - a word that openapi-typescript 7 took as the value of an option and openapi-typesafe reads as a
-  schema (`--prettier-config .prettierrc`, `--export-type type`), and a second schema: the new
-  generator stops at them;
+  schema (`--prettier-config .prettierrc`, `--export-type type`), a second schema, and a word that may
+  give several (`specs/*.yaml`, `$^` of a make rule): the new generator stops at them. A word that a
+  script passes on from its caller (`"$@"`) is not listed;
 - a pnpm `package.json5` that names an old package: the tool does not read JSON5, so rename the
   packages and the command there by hand, or write it as `package.json` and run the tool again;
 - `npx openapi-typescript@<version>`, and pinned old packages in install commands
-  (`npm i openapi-fetch@0.13`): change them by hand to the new name and version in the step;
+  (`npm i openapi-fetch@0.13`): change them by hand to the new name and version in the step, together
+  with the old flags it lists;
 - a command that runs a file inside the old package
   (`node node_modules/openapi-typescript/bin/cli.js`): run `openapi-typesafe` instead;
 - a generator that a source starts in a way the tool does not read (`execa`, `zx`, `Bun.spawn`), or

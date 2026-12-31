@@ -3619,6 +3619,40 @@ A step also covers less of a YAML file: a line of a literal block (`run: |`) is 
 a step there no longer covers the other commands of the block. In the rest of the file a step still covers
 the item around its line, since readers name a container or a CI step by one line of it.
 
+#### Words of a step in a host file (amendment, 2026-12-30)
+
+A reader of another language puts a stand-in where the language fills a word (host-words.ts). Steps
+that took their word from the text the policy reads showed it (`${__host_value}`). Every kind of
+step that names a word of a command now carries the word's span, and `step-words.ts` is the one place
+that puts the Source's text into it. `host-step-words.test.ts` runs all host languages against the
+commands that give a step and allows no stand-in in a step or its message.
+
+#### Programs that the tool keeps (amendment, 2026-12-30)
+
+A pinned version (`npx openapi-typescript@7`, `npx -p`), a file of the old package and the generator
+at another path are changed by hand. Their words were not read, so an old flag or a word that the new
+generator takes for a schema came to light only after that change. They are now read by the same rule as
+those of a renamed run (`keptRun`, proven-rename.ts): the step of the program lists the old flags, and
+a removed option or a schema too many has its own step.
+
+*Limit.* The words that a caller passes to a kept program (`"$@"`, `$1`) are not followed: the
+summaries of the call graph hold old flags of runs that the tool renames, and no other word. So a
+second schema or a value of an unknown option that a caller passes has no step at any run, and an
+old flag that a caller passes to a pinned run has none.
+
+#### How many schemas a word gives (amendment, 2026-12-30)
+
+- *An option openapi-typesafe does not know is left out* before the argv is read (its CLI,
+  `withoutUnknownFlags`), so the word after it goes to the option before it: `--enum --tsconfig false`
+  is `--enum false` and gets no step. A group of short options is one option per letter.
+- *A word with several known values* (the branches of a conditional in a Makefile) is read once for
+  each value, through a set of states, up to 64.
+- *A brace list* gives bash one word for each alternative (`{a,b}.yaml`).
+- *A list the tool cannot count* gets a step that says so where it most likely is more than one file: an
+  unquoted `*` or `{1..3}`, `$(wildcard …*…)`, and `$^` in a rule with two prerequisites or more. `$^`
+  with one prerequisite is one file, and so are `?` and `[…]`, which mostly are a query or a folder of
+  a router. Any other open word (`$SPEC`) is read as one word, without a step.
+
 #### Repeated steps and recorded output (amendment, 2026-12-30)
 
 *One line for one advice.* Steps of a file that differ in nothing but their line are one line of the

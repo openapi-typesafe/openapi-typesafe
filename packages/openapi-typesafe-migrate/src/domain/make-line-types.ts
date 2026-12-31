@@ -31,6 +31,8 @@ export interface MakeRule {
   readonly end: number;
   readonly targets: readonly string[];
   readonly prerequisites: readonly string[];
+  /** The prerequisites that `$^` gives: those before a `|`. */
+  readonly inputs: readonly string[];
   readonly recipes: readonly TextRange[];
   /** The character that starts each recipe line of the rule (`.RECIPEPREFIX`, a tab by default). */
   readonly recipePrefix: string;

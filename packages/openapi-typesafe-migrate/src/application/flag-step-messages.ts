@@ -167,6 +167,12 @@ function extraSchemaMessage({ location, word, reason }: ExtraSchemaStep): string
         `${location}: ${word} is a second schema, which openapi-typescript 7 ignored; ` +
         `openapi-typesafe takes one, so the command fails: remove ${word}, ${SCHEMA_LIST_NOTE}`
       );
+    case "list-of-schemas":
+      return (
+        `${location}: ${word} may give more than one schema; openapi-typescript 7 read the first ` +
+        `and ignored the others, openapi-typesafe takes one and fails: where it gives several, ` +
+        `name the one to use, ${SCHEMA_LIST_NOTE}`
+      );
     default:
       return assertNever(reason);
   }
@@ -200,6 +206,10 @@ export const isFlagStep = (step: ManualStep): step is FlagStep => FLAG_STEP_KIND
  * flag in version 7, so it gets what version 7 did with it and both ways, as at its own step.
  */
 export const flagRenames = (flags: readonly string[]): string => flags.map(flagRename).join(", ");
+
+/** The end of a step at a kept program: the old flags after it, which change with it. */
+export const keptFlagsNote = (flags: readonly string[] | undefined): string =>
+  flags === undefined || flags.length === 0 ? "" : `, and rename ${flagRenames(flags)}`;
 
 /** One old flag of `flagRenames` (above). */
 function flagRename(flag: string): string {

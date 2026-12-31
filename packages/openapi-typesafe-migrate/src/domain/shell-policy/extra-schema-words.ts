@@ -1,106 +1,85 @@
 import type { ExtraSchemaReason } from "../extra-schema-step.js";
-import { BOOLEAN_VALUES, REMOVED_OPTIONS, TYPESAFE_OPTIONS } from "../generator-options.js";
-import { FLAG_RENAMES } from "../package-names.js";
+import { BOOLEAN_VALUES } from "../generator-options.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { isSafeText } from "./argv-roles.js";
-import { isOpenWord, knownFields, openPrefix, type WordKnowledge } from "./word-knowledge.js";
+import { afterOption, isOption, OPTIONS_END, type OptionEffect } from "./option-effects.js";
+import {
+  isListOfWords,
+  isOpenWord,
+  type KnowledgeSources,
+  knownFields,
+  knownWord,
+  openPrefix,
+  type WordKnowledge,
+} from "./word-knowledge.js";
+import { braceFields } from "./word-lists.js";
 
 /**
  * The words of the generator's argv that openapi-typescript 7 left out and openapi-typesafe reads
  * as one schema too many, which stops it (`CLI_INPUT_EXTRA`). openapi-typescript 7 gave an option
  * it did not declare as a boolean the next word as its value, and read only the first schema.
- * openapi-typesafe gives an unknown option no value, so in
- * `openapi-typescript a.yaml --prettier-config .prettierrc` the last word becomes a schema.
+ * openapi-typesafe leaves an unknown option out, so in
+ * `openapi-typescript a.yaml --prettier-config .prettierrc` the last word becomes a schema, and in
+ * `--enum --prettier-config false` it becomes the value of `--enum`.
  *
  * Only words the tool sees count: a word that may be any number of words, options among them,
- * ends the reading of the option before it and is no schema. A `--` is an option too, as in
- * argv-roles.ts: `npm exec` and yarn 1 drop the one after the generator's name, so the words after
- * it are read as options and schemas like the others.
+ * ends the reading of the option before it and is no schema. A list of files (`specs/*.yaml`,
+ * `$^`) counts as one schema, with a step that says it may be more. A `--` is an option too, as
+ * in argv-roles.ts: `npm exec` and yarn 1 drop the one after the generator's name, so the words
+ * after it are read as options and schemas like the others.
+ *
+ * A word with several values (a make variable that the branches of a conditional set) is read
+ * once for each: the argv is read through the set of states that those make.
  */
 
-const LONG_PREFIX = "--";
-/** The end of a runner's options, or of the generator's (above). */
-const OPTIONS_END = "--";
-const NEGATION_PREFIX = "--no-";
 const SHORT_PREFIX = "-";
-const VALUE_SEPARATOR = "=";
-const DASH = "-";
-/** A group of short options (`-xo`); in another word (`-o./x.ts`) the value is a part of it. */
-const SHORT_GROUP_RE = /^-[A-Za-z]+$/;
-
-/** What an option does with the word after it. */
-interface NextWord {
-  /** The words openapi-typesafe takes as its value; it reads any other word as a schema. */
-  readonly takes: "any" | "true-or-false" | "none";
-  /** Why openapi-typescript 7 took the word all the same, where it did. */
-  readonly lost?: Exclude<ExtraSchemaReason["kind"], "second-schema">;
-}
-
-const TAKES_VALUE: NextWord = { takes: "any" };
-const TAKES_BOOLEAN: NextWord = { takes: "true-or-false" };
-const TAKES_NOTHING: NextWord = { takes: "none" };
+/** The most states of one argv that are read: more take a variable of many values per word. */
+const MAX_STATES = 64;
 
 /** A word that openapi-typesafe reads as a schema, and why openapi-typescript 7 did not. */
 export interface ExtraSchemaWord {
   readonly word: ShellWord;
-  /** The word after quote removal, or as written where a variable gives it. */
+  /** The text of the word as the command gets it, or as written where the tool does not know it. */
   readonly text: string;
+  /** Whether a variable the tool knows gives the text, so the command itself does not write it. */
+  readonly isValue: boolean;
   readonly reason: ExtraSchemaReason;
 }
 
-/** What a long option does with the next word. */
-function afterLongOption(option: string): NextWord {
-  if (option.startsWith(NEGATION_PREFIX)) {
-    return TAKES_NOTHING;
-  }
-  const arity = TYPESAFE_OPTIONS.get(option);
-  if (arity === undefined) {
-    return { takes: "none", lost: "value-of-unknown-option" };
-  }
-  if (arity === "value") {
-    return TAKES_VALUE;
-  }
-  // openapi-typescript 7 declared its booleans in camelCase, so yargs-parser gave the kebab-case
-  // spelling of a name of several words (`--export-type`) the next word.
-  return option.slice(LONG_PREFIX.length).includes(DASH)
-    ? { takes: "true-or-false", lost: "value-of-boolean-option" }
-    : TAKES_BOOLEAN;
+/** A word to read: with its text where the tool knows it. */
+type ReadWord = Omit<ExtraSchemaWord, "reason">;
+
+/** The words lost so far, the last one first: states share what they have in common. */
+interface LostWords {
+  readonly last: ExtraSchemaWord;
+  readonly before: LostWords | undefined;
 }
 
-/** What the last letter of a group of short options does with the next word. */
-function afterLetter(letter: string): NextWord {
-  if (REMOVED_OPTIONS.has(letter)) {
-    return TAKES_VALUE;
-  }
-  const arity = TYPESAFE_OPTIONS.get(letter);
-  if (arity === undefined) {
-    // openapi-typesafe reads a letter it does not know as a boolean.
-    return { takes: "true-or-false", lost: "value-of-unknown-option" };
-  }
-  return arity === "value" ? TAKES_VALUE : TAKES_BOOLEAN;
+/** Where the reading of an argv is. */
+interface SchemaState {
+  /** What openapi-typesafe does with the next word, for the last option it knows. */
+  readonly takes: OptionEffect["takes"];
+  /** The option right before, where openapi-typescript 7 took the next word as its value. */
+  readonly loses: ExtraSchemaReason | undefined;
+  /** The schemas so far, counted up to two. */
+  readonly schemas: number;
+  readonly lost: LostWords | undefined;
+  /** The first word after a schema that is a schema for sure, or a list that may be several. */
+  readonly second: ExtraSchemaWord | undefined;
+  readonly list: ExtraSchemaWord | undefined;
 }
 
-/** What an option, as written, does with the next word. */
-function afterOption(written: string): NextWord {
-  if (written.includes(VALUE_SEPARATOR)) {
-    return TAKES_NOTHING;
-  }
-  // An old flag stopped openapi-typescript 7, so only what its new name takes counts.
-  const renamed = FLAG_RENAMES.get(written);
-  if (renamed !== undefined) {
-    return TYPESAFE_OPTIONS.get(renamed) === "value" ? TAKES_VALUE : TAKES_BOOLEAN;
-  }
-  // A removed option has a step of its own, which speaks for its value (new-generator-steps.ts).
-  if (REMOVED_OPTIONS.has(written)) {
-    return TAKES_VALUE;
-  }
-  if (written.startsWith(LONG_PREFIX)) {
-    return afterLongOption(written);
-  }
-  return SHORT_GROUP_RE.test(written)
-    ? afterLetter(`${SHORT_PREFIX}${written.slice(-1)}`)
-    : TAKES_NOTHING;
-}
+const START: SchemaState = {
+  takes: "none",
+  loses: undefined,
+  schemas: 0,
+  lost: undefined,
+  second: undefined,
+  list: undefined,
+};
+const SECOND_SCHEMA: ExtraSchemaReason = { kind: "second-schema" };
+const LIST_OF_SCHEMAS: ExtraSchemaReason = { kind: "list-of-schemas" };
+const SEVERAL = 2;
 
 /**
  * Whether a second free word is plain text. Any other has a step that names it (argv-roles.ts:
@@ -108,97 +87,162 @@ function afterOption(written: string): NextWord {
  */
 const isPlainSchema = (text: string): boolean => isSafeText(text) && text !== SHORT_PREFIX;
 
-const isOption = (text: string): boolean => text.startsWith(SHORT_PREFIX) && text !== SHORT_PREFIX;
+/** The state in which no option waits for a word. */
+const settled = (state: SchemaState): SchemaState => ({
+  ...state,
+  takes: "none",
+  loses: undefined,
+});
 
-/** The reading of one argv, word by word. */
-class SchemaReader {
-  readonly schemas: ExtraSchemaWord[] = [];
-  private option: { readonly name: string; readonly next: NextWord } | undefined;
-
-  /** Reads a word the tool sees whole. */
-  read(word: ShellWord, text: string): void {
-    const before = this.option;
-    this.option = undefined;
-    if (text === OPTIONS_END) {
-      return;
-    }
-    if (isOption(text)) {
-      // An option never is the value of the one before it (`-o -t`).
-      this.option = { name: text, next: afterOption(text) };
-    } else if (before === undefined) {
-      this.schemas.push({ word, text, reason: { kind: "second-schema" } });
-    } else {
-      this.readAfter(before.name, before.next, word, text);
-    }
+/** The state after a word that openapi-typesafe reads as a schema. */
+function afterSchema(state: SchemaState, read: ReadWord): SchemaState {
+  const { loses, lost, schemas } = state;
+  const next = { ...settled(state), schemas: Math.min(SEVERAL, schemas + 1) };
+  if (loses !== undefined) {
+    return { ...next, lost: { last: { ...read, reason: loses }, before: lost } };
   }
-
-  /** Reads one word whose text the run gives. It may hold anything, so it is no sure schema. */
-  readOpen(word: ShellWord, prefix: string): void {
-    const before = this.option;
-    this.option = undefined;
-    if (before?.next.lost === "value-of-unknown-option" && !prefix.startsWith(SHORT_PREFIX)) {
-      this.readAfter(before.name, before.next, word, word.raw);
-    }
-  }
-
-  /** Reads words whose number is not known: the option before them may have got its value. */
-  skip(): void {
-    this.option = undefined;
-  }
-
-  private readAfter(option: string, next: NextWord, word: ShellWord, text: string): void {
-    const { takes, lost } = next;
-    if (takes === "any" || (takes === "true-or-false" && BOOLEAN_VALUES.has(text))) {
-      return;
-    }
-    const reason: ExtraSchemaReason =
-      lost === undefined ? { kind: "second-schema" } : { kind: lost, option };
-    this.schemas.push({ word, text, reason });
-  }
+  const isSecond = schemas > 0 && state.second === undefined && isPlainSchema(read.text);
+  return isSecond ? { ...next, second: { ...read, reason: SECOND_SCHEMA } } : next;
 }
 
-/** Gives the reader the fields of one word, where the tool knows them. */
-function readWord(reader: SchemaReader, knowledge: WordKnowledge): void {
-  const { word } = knowledge;
+/** The state after an option: an unknown one leaves the word after it to the option before. */
+function afterOptionWord(state: SchemaState, option: string): SchemaState {
+  const { takes, lost } = afterOption(option);
+  return {
+    ...state,
+    takes: takes === "unread" ? state.takes : takes,
+    loses: lost === undefined ? undefined : { kind: lost, option },
+  };
+}
+
+/** The state after a word whose text the tool knows. */
+function afterText(state: SchemaState, read: ReadWord): SchemaState {
+  const { text } = read;
+  if (text === OPTIONS_END) {
+    return settled(state);
+  }
+  if (isOption(text)) {
+    return afterOptionWord(state, text);
+  }
+  const isTaken =
+    state.takes === "any" || (state.takes === "true-or-false" && BOOLEAN_VALUES.has(text));
+  return isTaken ? settled(state) : afterSchema(state, read);
+}
+
+/** The state after one word whose text the run gives. It may hold anything: no sure schema. */
+function afterOpen(state: SchemaState, read: ReadWord, prefix: string): SchemaState {
+  const isLost = state.loses?.kind === "value-of-unknown-option" && state.takes !== "any";
+  return isLost && !prefix.startsWith(SHORT_PREFIX) ? afterSchema(state, read) : settled(state);
+}
+
+/** The state after a list of files, whose first word an option before it takes. */
+function afterList(state: SchemaState, read: ReadWord): SchemaState {
+  if (state.takes === "any") {
+    return settled(state);
+  }
+  const next = afterSchema(state, read);
+  const isFirst = state.loses === undefined && state.list === undefined;
+  return isFirst ? { ...next, list: { ...read, reason: LIST_OF_SCHEMAS } } : next;
+}
+
+/** The words that a word of the argv gives, for each combination of its values. */
+function fieldsOf(knowledge: WordKnowledge, isBraceShell: boolean) {
+  const braces = isBraceShell ? braceFields(knowledge.word.raw) : [];
+  if (braces.length > 0) {
+    return { fields: [braces], isValue: false };
+  }
+  const isValue = knowledge.pieces.some(({ kind }) => kind === "values");
+  return { fields: knownFields(knowledge), isValue };
+}
+
+/** The states after one word, from each state before it. */
+function statesAfter(
+  states: readonly SchemaState[],
+  word: ShellWord,
+  sources: KnowledgeSources,
+): readonly SchemaState[] {
+  const written: ReadWord = { word, text: word.raw, isValue: false };
+  if (isListOfWords(word, sources)) {
+    return states.map((state) => afterList(state, written));
+  }
+  const knowledge = knownWord(word, sources);
   if (knowledge.isCallerWords || knowledge.isManyWords) {
-    reader.skip();
-    return;
+    return states.map(settled);
   }
   if (isOpenWord(knowledge)) {
-    reader.readOpen(word, openPrefix(knowledge));
-    return;
+    return states.map((state) => afterOpen(state, written, openPrefix(knowledge)));
   }
-  const combinations = knownFields(knowledge);
-  const [fields] = combinations ?? [];
-  if (fields === undefined || combinations?.length !== 1) {
-    reader.skip();
-    return;
+  const { fields, isValue } = fieldsOf(knowledge, sources.isBraceShell);
+  if (fields === undefined) {
+    return states.map(settled);
   }
-  for (const field of fields) {
-    reader.read(word, field);
+  const after = states.flatMap((state) =>
+    fields.map((texts) =>
+      texts.reduce((now, text) => afterText(now, { word, text, isValue }), state),
+    ),
+  );
+  return fields.length === 1 ? after : distinctStates(after);
+}
+
+/** The states with each kept once, up to MAX_STATES. */
+function distinctStates(states: readonly SchemaState[]): SchemaState[] {
+  const kept: SchemaState[] = [];
+  for (const state of states) {
+    if (kept.length < MAX_STATES && !kept.some((one) => isSameState(one, state))) {
+      kept.push(state);
+    }
   }
+  return kept;
+}
+
+const STATE_KEYS = ["takes", "schemas", "lost", "second", "list"] as const;
+
+const isSameState = (one: SchemaState, other: SchemaState): boolean =>
+  STATE_KEYS.every((key) => one[key] === other[key]) &&
+  one.loses?.kind === other.loses?.kind &&
+  optionOf(one) === optionOf(other);
+
+const optionOf = ({ loses }: SchemaState): string | undefined =>
+  loses !== undefined && "option" in loses ? loses.option : undefined;
+
+/** The lost words of a state, in the order of the argv. */
+function lostWords({ lost }: SchemaState): ExtraSchemaWord[] {
+  const found: ExtraSchemaWord[] = [];
+  for (let at = lost; at !== undefined; at = at.before) {
+    found.push(at.last);
+  }
+  return found.reverse();
+}
+
+/**
+ * The words that stop openapi-typesafe at the end of one reading. The only schema of a command
+ * counts just after an option openapi-typesafe does not know: after a boolean
+ * (`--root-types api.yaml`) openapi-typescript 7 missed the schema, and openapi-typesafe reads it.
+ */
+function stoppingWords(state: SchemaState): ExtraSchemaWord[] {
+  const isOnly = state.schemas < SEVERAL;
+  const lost = lostWords(state).filter(
+    ({ reason }) => !isOnly || reason.kind === "value-of-unknown-option",
+  );
+  const others = (isOnly ? [] : [state.second]).concat(state.list);
+  return lost.length > 0 ? lost : others.flatMap((word) => word ?? []).slice(0, 1);
 }
 
 /**
  * The words of an argv that make openapi-typesafe stop where openapi-typescript 7 ran (above): the
- * values it gave to options where there are some, else the second schema. The only schema of a
- * command counts just after an option openapi-typesafe does not know: after a boolean
- * (`--root-types api.yaml`) openapi-typescript 7 missed the schema, and openapi-typesafe reads it.
+ * values it gave to options where there are some, else the second schema or a list of schemas.
  */
-export function extraSchemaWords(words: readonly WordKnowledge[]): ExtraSchemaWord[] {
-  const reader = new SchemaReader();
-  for (const knowledge of words) {
-    readWord(reader, knowledge);
+export function extraSchemaWords(
+  argv: readonly ShellWord[],
+  sources: KnowledgeSources,
+): ExtraSchemaWord[] {
+  let states: readonly SchemaState[] = [START];
+  for (const word of argv) {
+    states = statesAfter(states, word, sources);
   }
-  const { schemas } = reader;
-  const lost = schemas.filter(({ reason }) => reason.kind !== "second-schema");
-  if (schemas.length <= 1) {
-    return lost.filter(({ reason }) => reason.kind === "value-of-unknown-option");
+  const found = new Map<string, ExtraSchemaWord>();
+  for (const one of states.flatMap(stoppingWords)) {
+    found.set(`${one.word.start} ${one.text}`, one);
   }
-  return lost.length > 0
-    ? lost
-    : schemas
-        .slice(1)
-        .filter(({ text }) => isPlainSchema(text))
-        .slice(0, 1);
+  return [...found.values()].sort((left, right) => left.word.start - right.word.start);
 }

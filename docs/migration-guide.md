@@ -16,7 +16,7 @@ openapi-typesafe is a drop-in successor. A project on these packages moves by ch
 
 All openapi-typesafe packages have one version number. The generated types are the same (except for the [changes below](#what-is-different)), the CLI flags are the same, and `redocly.yaml` keeps its `x-openapi-ts` settings, which [now all apply](#settings-of-an-api-in-redocly-yaml).
 
-One thing on the command line is stricter: openapi-typesafe takes one schema and stops with an error at a second one, and an option it does not know takes no value. openapi-typescript 7 took the word after such an option as its value (`--prettier-config .prettierrc`), and also the word after a boolean option of several words (`--export-type type`), and it ignored a second schema. Remove these words. The migration tool lists the commands that have them.
+One thing on the command line is stricter: openapi-typesafe takes one schema and stops with an error at a second one, and an option it does not know takes no value. openapi-typescript 7 took the word after such an option as its value (`--prettier-config .prettierrc`), and also the word after a boolean option of several words (`--export-type type`), and it ignored a second schema. Remove these words. The migration tool lists the commands that have them. It does not see such a word where a script passes it on from its caller (`"$@"`, `$1`) or where a variable from outside the project holds it: there the command stops with an error that names the word.
 
 Coming from openapi-typescript **6.x**? Follow the [upstream guide to 7.x](https://openapi-ts.dev/migration-guide) first, then this one.
 

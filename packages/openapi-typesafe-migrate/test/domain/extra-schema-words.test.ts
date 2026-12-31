@@ -24,6 +24,7 @@ const boolean = (option: string): ExtraSchemaReason => ({
   option,
 });
 const SECOND: ExtraSchemaReason = { kind: "second-schema" };
+const LIST: ExtraSchemaReason = { kind: "list-of-schemas" };
 
 describe("migrateCommandLines and words read as one schema too many", () => {
   it.each<readonly [string, string, ExtraSchemaReason]>([
@@ -37,6 +38,15 @@ describe("migrateCommandLines and words read as one schema too many", () => {
     ["a.yaml -- b.yaml", "b.yaml", SECOND],
     ["a.yaml --exportType type", "type", SECOND],
     ["a.yaml --no-lint b.yaml", "b.yaml", SECOND],
+    ["a.yaml -p true", "true", unknown("-p")],
+    ["a.yaml --enum --tsconfig type", "type", unknown("--tsconfig")],
+    ["a.yaml --enum=true --tsconfig false", "false", unknown("--tsconfig")],
+    ["a.yaml -tz type", "type", unknown("-tz")],
+    ["{a,b}.yaml -o x.ts", "{a,b}.yaml", SECOND],
+    ["specs/*.yaml -o x.ts", "specs/*.yaml", LIST],
+    ["spec{1..3}.yaml -o x.ts", "spec{1..3}.yaml", LIST],
+    ["a.yaml specs/*.yaml", "specs/*.yaml", LIST],
+    ["a.yaml --prettier-config conf/*", "conf/*", unknown("--prettier-config")],
   ])("migrateCommandLines of %s gives a step at %s", (argv, word, reason) => {
     expect(extraSchemas(`${RUN} ${argv}`)).toEqual([{ word, reason }]);
   });
@@ -47,7 +57,19 @@ describe("migrateCommandLines and words read as one schema too many", () => {
     "a.yaml --output=x.ts --prettier-config=.prettierrc",
     "a.yaml --export-type true",
     "a.yaml -t false",
-    "a.yaml -p true",
+    "a.yaml --enum --tsconfig false",
+    "a.yaml --enum --tsconfig=x false",
+    "a.yaml --enum --no-tsconfig false",
+    "a.yaml -o --prettier-config x.ts",
+    'a.yaml -o --prettier-config "$OUT"',
+    "a.yaml -tz false",
+    "a.yaml -o specs/*",
+    "'specs/*.yaml'",
+    "specs/\\*.yaml",
+    "https://example.com/*/a.yaml",
+    "https://example.com/a?format=yaml",
+    "app/[locale]/a.yaml",
+    "'{a,b}.yaml'",
     "a.yaml --prettier-config",
     "a.yaml --prettier-config -o x.ts",
     "--root-types a.yaml",
@@ -99,6 +121,32 @@ describe("migrateMakefile and words read as one schema too many", () => {
     ).manualSteps.flatMap((step) => (step.kind === "extra-schema" ? [step.word] : []));
 
   const BRANCHES = ["ifeq ($(CI),1)", "SPEC := a.yaml", "else", "SPEC := b.yaml", "endif"];
+
+  it.each([
+    ["$^ of several prerequisites", "gen: a.yaml b.yaml", "$^ -o x.ts", ["$^"]],
+    ["$(^) of a pattern of files", "gen: $(wildcard *.yaml)", "$(^) -o x.ts", ["$(^)"]],
+    ["$^ of rules that make merges", "gen: b.yaml\ngen: a.yaml", "$^", ["$^"]],
+    ["$^ of a variable of files", "S := a.yaml b.yaml\ngen: $(S)", "$^", ["$^"]],
+    ["$^ of one prerequisite", "gen: a.yaml", "$^ -o x.ts", []],
+    ["$^ beside an order-only one", "gen: a.yaml | out", "$^ -o x.ts", []],
+    ["$^ of a value it does not know", "gen: $(SPEC)", "$^ -o x.ts", []],
+    ["$^ of a pattern rule", "%.ts: %.yaml", "$^ -o $@", []],
+    ["$< of several prerequisites", "gen: a.yaml b.yaml", "$< -o x.ts", []],
+    ["a pattern of files", "gen:", "$(wildcard s/*.yaml)", ["$(wildcard s/*.yaml)"]],
+    ["a variable of a pattern", "S = $(wildcard s/*.yaml)\ngen:", "$(S) -o x.ts", ["$(S)"]],
+    ["the test for one file", "gen:", "$(wildcard a.yaml)", []],
+  ])("migrateMakefile of %s names what may be several schemas", (_, header, argv, words) => {
+    const { manualSteps } = migrateMakefile(`${header}\n\t${RUN} ${argv}\n`, "Makefile");
+    const found = manualSteps.flatMap((step) => (step.kind === "extra-schema" ? [step.word] : []));
+
+    expect(found).toEqual(words);
+  });
+
+  it("migrateMakefile reports a second schema that one branch of a conditional gives", () => {
+    const more = ["ifdef ALL", "SPECS := a.yaml b.yaml", "else", "SPECS := a.yaml", "endif"];
+
+    expect(schemasIn(more, "$(SPECS) -o x.ts")).toEqual(["b.yaml"]);
+  });
 
   it.each([
     ["a value after other text", ["SPEC := api/a.yaml"], "../$(SPEC) -o x.ts"],

@@ -5,7 +5,9 @@ export type ExtraSchemaReason =
   /** It was the value of a boolean option, which takes only `true` or `false`. */
   | { readonly kind: "value-of-boolean-option"; readonly option: string }
   /** It stood after the first schema, the only one openapi-typescript 7 read. */
-  | { readonly kind: "second-schema" };
+  | { readonly kind: "second-schema" }
+  /** The shell or make may give several schemas for it: a pattern of files, `$^`. */
+  | { readonly kind: "list-of-schemas" };
 
 /**
  * The step at a word of a generator command that openapi-typescript 7 left out and at which
