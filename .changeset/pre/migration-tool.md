@@ -36,3 +36,12 @@ only reports until you add `--write`, and logs every finding to a private JSON L
   `child_process` in JavaScript and TypeScript, `subprocess` and `os.system` in Python, PowerShell
   and Windows batch files, Nix files, and the TOML tasks of mise, pixi and poe. Install commands and `.github/dependabot.yml` get the new
   package names; pinned versions and commands it cannot read safely are reported.
+- Manual steps for what works before the move and not after it: a command that openapi-typesafe stops
+  at (an option it does not know, a word after a boolean option, a second schema, which
+  openapi-typescript 7 ignored), the config of another tool that names an old package (`biome.json`,
+  `knip.json`, `renovate.json`, `eslintConfig`), and a dependency older than the version
+  openapi-typesafe continues, with the version to update to first.
+- With `--root` of one package of a workspace, the report names the `package.json` above it that
+  declares what the package uses. Files above the folder are read, never changed.
+- `--write` says first how many files have changes that no commit holds, and at the end how many files
+  it wrote. After a run that was stopped midway, run it again: it finishes the rest.
