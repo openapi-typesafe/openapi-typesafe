@@ -132,6 +132,11 @@ export interface FileVariables {
    * sets IFS): a whole variable there may hold the spec and flags, not one argument.
    */
   splitsAt?(word: ShellWord): boolean;
+  /**
+   * Whether the tool that fills a word gives several words for it, which the reader does not
+   * count: the prerequisites of a make rule, the files a pattern matches (recipe-lists.ts).
+   */
+  givesList?(word: ShellWord): boolean;
 }
 
 export const NO_VARIABLES: FileVariables = {

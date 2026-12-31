@@ -1,21 +1,12 @@
 import type { Dirent } from "node:fs";
-import {
-  chmod,
-  lstat,
-  readdir,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { join } from "node:path";
 import type {
   FileProblem,
   FileRead,
   FileWrite,
   Logger,
+  OuterFile,
   ProjectFileList,
   ProjectFiles,
   ProjectRootState,
@@ -24,8 +15,17 @@ import type {
 } from "../../application/ports.js";
 import type { FolderListing } from "../../domain/make-wildcards.js";
 import type { GitFileList } from "../git-file-list/git-file-list.js";
+import type { FileReplacer } from "./file-replacement.js";
 import { decodeUtf8, errorCode } from "./file-text.js";
-import { entryAt, type ListedEntry, realPathInRoot } from "./paths-in-root.js";
+import { readFilesAbove } from "./outer-files.js";
+import {
+  entryAt,
+  type ListedEntry,
+  pathInRoot,
+  placeOfFailure,
+  realPathInRoot,
+} from "./paths-in-root.js";
+import { isTemporaryName } from "./temporary-names.js";
 import { listFolderEntries, readUnlistedFile } from "./unlisted-files.js";
 
 /**
@@ -48,24 +48,21 @@ const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
 ]);
 
 const CURRENT_DIRECTORY = ".";
-/** The new text is written next to the file under this suffix, then renamed over it. */
-const TEMPORARY_SUFFIX = ".openapi-typesafe-migrate.tmp";
-const PERMISSION_BITS = 0o7777;
-/** Only the owner can read the new text until it has the mode of the file it replaces. */
-const TEMPORARY_MODE = 0o600;
 const OUTSIDE_ROOT: FileProblem = { kind: "outside-root" };
+const UNFINISHED_WRITE: FileProblem = { kind: "unfinished-write" };
 /** The error codes that say no file is at a path: none there, or a file where a folder is. */
 const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
 /** The problem of a failed file system call; an error without an error code is passed on. */
-function ioProblem(error: unknown): FileProblem {
+function ioProblem(error: unknown): Extract<FileProblem, { kind: "io-error" }> {
   return { kind: "io-error", code: errorCode(error) };
 }
 
-/** What the project files read besides the file system. */
+/** What the project files work with besides the file system they read. */
 export interface NodeProjectFilesOptions {
   readonly git: GitFileList;
   readonly logger: Logger;
+  readonly replacer: FileReplacer;
 }
 
 function isInSkippedDirectory(path: string): boolean {
@@ -135,6 +132,8 @@ function joinLists(lists: readonly ProjectFileList[]): ProjectFileList {
 class NodeProjectFiles implements ProjectFiles {
   readonly #root: string;
   readonly #options: NodeProjectFilesOptions;
+  /** The temporary files of finished runs that the last listing found. */
+  #leftovers: readonly string[] = [];
 
   constructor(root: string, options: NodeProjectFilesOptions) {
     this.#root = root;
@@ -143,7 +142,21 @@ class NodeProjectFiles implements ProjectFiles {
 
   /** Git's view of the project when it is in a git repository, so ignored files stay out. */
   async listFiles(): Promise<ProjectFileList> {
-    return this.#listDirectory(await realpath(this.#root), "");
+    const { files, skipped } = await this.#listDirectory(await realpath(this.#root), "");
+    const isTemporary = (path: string): boolean => isTemporaryName(baseName(path));
+    const isLeftover = (path: string): boolean =>
+      isTemporary(path) && this.#options.replacer.isFinished(baseName(path));
+    this.#leftovers = files.filter(isLeftover);
+    // The others may be in use.
+    const unfinished = files.filter((path) => isTemporary(path) && !isLeftover(path));
+    const left = unfinished.map((path): SkippedFile => ({ path, reason: UNFINISHED_WRITE }));
+    for (const file of left) {
+      this.#options.logger.warn("file_skipped", { ...file });
+    }
+    return {
+      files: files.filter((path) => !isTemporary(path)),
+      skipped: [...skipped, ...left],
+    };
   }
 
   /**
@@ -197,39 +210,39 @@ class NodeProjectFiles implements ProjectFiles {
     return listFolderEntries(this.#root, path);
   }
 
+  async readAbove(names: readonly string[]): Promise<readonly OuterFile[]> {
+    return readFilesAbove(this.#root, await this.#options.git.workTree(this.#root), names);
+  }
+
+  async removeLeftovers(): Promise<readonly string[]> {
+    const kept: string[] = [];
+    for (const path of this.#leftovers) {
+      if (!(await this.#options.replacer.removeFinished(join(this.#root, path)))) {
+        kept.push(path);
+      }
+    }
+    return kept;
+  }
+
   async write(path: string, text: string): Promise<FileWrite> {
     try {
       const target = await realPathInRoot(this.#root, path);
       if (target === undefined) {
         return { kind: "failed", reason: OUTSIDE_ROOT };
       }
-      await this.#replace(target, text, path);
-      return { kind: "written" };
+      const realRoot = await realpath(this.#root);
+      // A hard link to a file outside the root keeps its old text, and is reported in the log.
+      const { linkCount, unsureFiles } = await this.#options.replacer.replace(target, text);
+      if (linkCount > 1) {
+        this.#options.logger.warn("hard_link_separated", { path, linkCount });
+      }
+      const unfinished = unsureFiles.map((file) => pathInRoot(realRoot, file));
+      return unfinished.length === 0 ? { kind: "written" } : { kind: "written", unfinished };
     } catch (error) {
-      return { kind: "failed", reason: ioProblem(error) };
-    }
-  }
-
-  /**
-   * Writes a new file and renames it over the old one, so the write never goes through a link: a
-   * hard link to a file outside the root keeps its old text, and is reported in the log. The new
-   * file keeps the mode of the old one.
-   */
-  async #replace(target: string, text: string, path: string): Promise<void> {
-    const { mode, nlink } = await lstat(target);
-    // `wx`: a leftover of a failed run is not overwritten; the error names it.
-    const temporary = join(dirname(target), `.${basename(target)}${TEMPORARY_SUFFIX}`);
-    await writeFile(temporary, text, { encoding: "utf8", flag: "wx", mode: TEMPORARY_MODE });
-    try {
-      // The mode is set after the write, because `writeFile`'s mode is reduced by the umask.
-      await chmod(temporary, mode & PERMISSION_BITS);
-      await rename(temporary, target);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
-    }
-    if (nlink > 1) {
-      this.#options.logger.warn("hard_link_separated", { path, linkCount: nlink });
+      const place = await placeOfFailure(this.#root, error);
+      const problem = ioProblem(error);
+      const isTheFile = place !== undefined && "blockedBy" in place && place.blockedBy === path;
+      return { kind: "failed", reason: isTheFile ? problem : { ...problem, ...place } };
     }
   }
 }

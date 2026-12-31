@@ -208,6 +208,7 @@ export function withShellAssignments(
     referenceAt: (word) => (isSourcedSplit(word) ? undefined : own.referenceAt(word)),
     holeAt: (word) => file.holeAt?.(word),
     splitsAt,
+    givesList: (word) => file.givesList?.(word) === true,
     singleValueAt: (word) => own.singleValueAt?.(word),
   };
 }
@@ -291,6 +292,7 @@ export function withWordExpansions(variables: FileVariables, reader: CommandRead
     referenceAt: (word) => variables.referenceAt(word),
     holeAt: (word) => variables.holeAt?.(word),
     splitsAt: (word) => variables.splitsAt?.(word) === true,
+    givesList: (word) => variables.givesList?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }
@@ -320,6 +322,7 @@ export function withUnreadVariables(variables: FileVariables): FileVariables {
     referenceAt: (word) => variables.referenceAt(word),
     holeAt: (word) => variables.holeAt?.(word),
     splitsAt: (word) => variables.splitsAt?.(word) === true,
+    givesList: (word) => variables.givesList?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }

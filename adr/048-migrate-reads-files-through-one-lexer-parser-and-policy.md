@@ -1669,7 +1669,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `vendor/`, `node_modules/` and `.gitattributes` never run. A "generated" mark never hides an
   executable script (a shebang, no extension, `.ps1`, `.cmd`, `.bat`, a Procfile), and prose
   names match whole (`NEWS`, `HISTORY.md`; `news.cmd` and `history-gen.ps1` are scripts).
-  Guard: `review-round22-file-cases.test.ts` and a growth case of structured files.
+  Guard: `review-round22-file-cases.test.ts` and a growth case of structured files. A bare name in
+  the config of a tool gets a step again since 2026-12-30 ("Configs of tools" below).
 - **Files a shell runs (twenty-fourth review):** `bash ci/cmds.txt`, `sh ci/gen.md`, `cat f |
   bash` left the file unread. Rule: a shell or `source` given a file, or `cat` passing it to a
   shell on the same line, runs it whole, so it is read as a shell script whatever its name
@@ -2582,7 +2583,9 @@ steps where rc.16 gave 364. Each rule below is fixed by a fixture of its own
   stays read. A Nix attribute that defines a package of the name
   (`openapi-typescript = final.callPackage ./packages/openapi-typescript { };`) is a definition
   key; a relative path there names the project's folder (nix-bindings.ts). A value that names
-  the generator in any other way keeps the line read.
+  the generator in any other way keeps the line read. *Amended 2026-12-30:* the shell texts that
+  nix-commands.ts finds in a Nix file are accounted word by word, as those of a script
+  (`nixShellOutcomes`); the line rules read only the rest of the file.
 
 #### Control flow
 
@@ -3549,6 +3552,146 @@ Three rules decide where the edits stop, and each prefers a kept name with a ste
 
 `test/application/host-fuzz.test.ts` holds the first two against node, python and pwsh: with only the new
 generator installed, each block of a random program runs it with the same words, or has a step.
+
+#### Configs of tools (amendment, 2026-12-30)
+
+The twenty-fourth review made a bare package name in a data file safe, to end the noise of license
+lists, reports and lockfiles. That also hid the names a tool acts on. Biome's `noRestrictedImports`
+that bans `openapi-fetch` was an error before the migration and passes after it, and an
+`ignoreDependencies` entry of knip names a package that is gone. Nothing tells the user.
+
+So the config of a tool that names an old package gets one step (`config-names-package`,
+`tool-config-names.ts`) with its lines. The file is not edited: a ban may be meant for the old
+package for good, and only the project knows. The names of all four packages count here, not the
+generator's alone, since no command is meant.
+
+*Which files.* No list of tools: it would be out of date at once, and the tool would be silent about the
+rest. A structured data file is the config of a tool by what it says itself:
+
+- it names its schema (`$schema`, also in the comment of the YAML language server), and that is
+  not a draft of JSON Schema, which makes the file a schema itself;
+- or it has a config's name (`.<tool>rc`, `.<tool>rc.json`, `<tool>.config.toml`);
+- or it has the name of a package that a manifest at or above it declares (`biome.json` and
+  `@biomejs/biome`).
+
+In the 696 real repositories 57 of 71 `biome.json`, 20 of 21 `knip.json`, 38 of 41 `renovate.json` and
+70 of 74 `.oxlintrc.json` name their schema; no license list or dependency report does. In a manifest the
+rule is turned around: each field that no package manager, Node or TypeScript defines is a tool's
+(`manifest-tool-fields.ts`), so `knip` and `eslintConfig` count and `keywords` does not.
+
+*Which names.* A name that is a value, a key or a part of a pattern (`^openapi-fetch$`,
+`openapi-fetch/**`, `node_modules/openapi-fetch`). A name in a sentence, in a comment, in the name of
+another package or in a path of the project's own is none. A line that another step covers gets no
+second one, and files whose names the migration renames itself (manifests, catalogs, import maps,
+TypeScript, Jest and Dependabot configs) are left to their readers.
+
+*Known limits.* A config with none of the three marks (`renovate.json` without a schema, a tool run
+by `npx` alone) stays silent, as before. A config written in JavaScript is a source file: a string that
+equals the name has a step there already.
+
+#### Manifests above the project (amendment, 2026-12-30)
+
+*What broke.* With `--root` of one package of a workspace, the scripts and imports of the package
+got the new names while the manifest of the workspace root kept `openapi-typescript`. Nothing
+installed the new package, and the report was silent.
+
+*Decision.* When the changed files use an original package that no manifest of the project
+declares, the port `readAbove` gives the manifests and Deno configs in the folders above the
+project, up to the root of its git repository. The project gets one `outer-manifest-declares` step
+for each that declares the package (outer-declarations.ts). They are read like files outside the
+listing, and never written: a run changes only the folder it was given. Without a git repository
+nothing above is read, since no boundary says where the project ends.
+
+#### A step answers for the words it names (amendment, 2026-12-30)
+
+*What broke.* The accounting took a line with any step as answered. A new step about a word read as a
+schema (`extra-schema`) stood on the first line of a CI step, and hid the old flag two lines below it
+that had a step before. `removed-option` did the same on its own line.
+
+*Decision.* A step answers for the old names and the old flags that it names, and for nothing else on
+its lines (`step-answers.ts`). Every kind of step has its rule there, and the table is typed by the
+kinds, so a new kind does not compile without one. A step at a kept name answers for the flags it
+lists; one at a pinned `openapi-fetch` does not answer for `openapi-typescript`. Only the steps about
+a text or a value that the tool did not read (`script-not-shell`, `options-not-inspected`, a file it
+could not read) answer for any word there.
+
+A step also covers less of a YAML file: a line of a literal block (`run: |`) is a command of its own, so
+a step there no longer covers the other commands of the block. It still covers the rest of the item
+around the block, such as the name of the CI step, and elsewhere in the file a step covers the whole item
+around its line, since readers name a container or a CI step by one line of it.
+
+#### Credentials in what the tool prints (amendment, 2026-12-31)
+
+A step quotes the project, and a quoted URL may hold a login (`https://user:password@host/a.yaml`).
+Hiding it was left to each step that thought of it, and the word that blocks a rename (`blockedBy`)
+did not. The findings now quote the project as written, and the three ways out (the report, the log, the
+message of a run that failed) hide the part before the `@` in everything they write
+(url-credentials.ts), so a new kind of step cannot forget it.
+
+#### Words of a step in a host file (amendment, 2026-12-30)
+
+A reader of another language puts a stand-in where the language fills a word (host-words.ts). Steps
+that took their word from the text the policy reads showed it (`${__host_value}`). Every kind of
+step that names a word of a command now carries the word's span, and `step-words.ts` is the one place
+that puts the Source's text into it. `host-step-words.test.ts` runs all host languages against the
+commands that give a step and allows no stand-in in a step or its message.
+
+#### Programs that the tool keeps (amendment, 2026-12-30)
+
+A pinned version (`npx openapi-typescript@7`, `npx -p`), a file of the old package and the generator
+at another path are changed by hand. Their words were not read, so an old flag or a word that the new
+generator takes for a schema came to light only after that change. They are now read by the same rule as
+those of a renamed run (`keptRun`, proven-rename.ts): the step of the program lists the old flags, and
+a removed option or a schema too many has its own step.
+
+This needs the right program word. `pnpm --package=x@7 dlx y` names a package before its subcommand, and
+the reader of launchers took that package for the program; it now reads the options that stand before a
+subcommand, with the packages they name (`optionsBefore`, command-launchers.ts).
+
+A launch that installs the package of its program (`npx -p openapi-typescript openapi-typescript …`)
+changes both words or neither (pinned-launches.ts), each kept word with a step. So the package stays
+where the program is kept (`$FLAGS` after it, a quoted command line that `pnpm -c dlx` gives a
+shell), and the program stays where the package is pinned, also by a variable
+(`P=openapi-typescript@7; npx -p $P …`). *Limit:* the two may differ, with a step at the word that
+stays, where `npx -p <package> -c '<commands>'` runs the program inside a text of its own, and where a
+variable holds a package with no version and the program is kept.
+
+*Limit.* The words that a caller passes to a kept program (`"$@"`, `$1`) are not followed: the
+summaries of the call graph hold old flags of runs that the tool renames, and no other word. So a
+second schema or a value of an unknown option that a caller passes has no step at any run, and an
+old flag that a caller passes to a pinned run has none.
+
+#### How many schemas a word gives (amendment, 2026-12-30)
+
+- *An option openapi-typesafe does not know is left out* before the argv is read (its CLI,
+  `withoutUnknownFlags`), so the word after it goes to the option before it: `--enum --tsconfig false`
+  is `--enum false` and gets no step. A group of short options is one option per letter.
+- *A word with several known values* (the branches of a conditional in a Makefile) is read once for
+  each value, through a set of states, up to 64.
+- *A brace list* gives bash one word for each alternative (`{a,b}.yaml`), and the step names the one
+  that is too many, not the list: "remove {a,b}.yaml" would remove the only schema.
+- *A list the tool cannot count* gets a step that says so where it most likely is more than one file: an
+  unquoted `*` or `{1..3}`, `$(wildcard …*…)` as a word of its own (not `$(firstword …)` of it), and
+  `$^` in a rule with two prerequisites or more. `$^` with one prerequisite is one file (make runs each
+  `::` rule of a target apart, so their prerequisites do not add up), and so are `?` and `[…]`, which
+  mostly are a query or a folder of a router. Any other open word (`$SPEC`) is read as one word,
+  without a step.
+
+#### Repeated steps and recorded output (amendment, 2026-12-30)
+
+*One line for one advice.* Steps of a file that differ in nothing but their line are one line of the
+report, with all their lines (repeated-steps.ts); the real corpus had 116 such lines more than it
+needs, 12 of them for one Go test. The accounting and the log keep a step for each line.
+
+*Recorded output.* A `.log` file is a non-run file: it quotes commands that ran. It is read all the
+same where a shell of the project names it or it has a shebang, and it keeps its steps where a command
+of the project gives it to another program that runs its text: the file option of make, a container
+engine, Compose, just or task, and the input or the arguments of `xargs` and `parallel`
+(recorded-output-runs.ts). *Residual risk:* a `.log` file with no shebang gets no step when it is run
+by something outside the project, by a program that this list does not name, by its own path
+(`chmod +x x.log && ./x.log`), through a variable (`F=x.log; sh "$F"`, `make -f "$f"`), or by a loop that
+reads it (`while read … done < x.log`). A `.txt` file keeps its steps,
+since command lists have that name too.
 
 ### Build or reuse
 

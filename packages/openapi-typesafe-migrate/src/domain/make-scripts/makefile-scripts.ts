@@ -26,6 +26,7 @@ import { type MakeText, makeText } from "./make-text.js";
 import type { ValuePaster } from "./paste-choices.js";
 import { withoutPastedPrefixes } from "./pasted-prefixes.js";
 import { pastedScript } from "./pasted-values.js";
+import { recipeLists } from "./recipe-lists.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
 /**
@@ -95,6 +96,7 @@ export function placedVariables(
   words: MakeWordVariables,
   map: SourceMap,
   make: PlacedMakeText,
+  isList: (written: string, offset: number) => boolean = () => false,
 ): FileVariables {
   const written = (word: ShellWord): { text: string; offset: number } | undefined => {
     const span = sourceSpan(map, word);
@@ -118,6 +120,10 @@ export function placedVariables(
       const found = written(word);
       return found === undefined ? undefined : words.referenceOf(found.text, found.offset);
     },
+    givesList: (word) => {
+      const found = written(word);
+      return found !== undefined && isList(found.text, found.offset);
+    },
   };
 }
 
@@ -128,6 +134,7 @@ const recipeMode = (rules: readonly MakeRule[]): RecipeMode => ({
 
 /** The reads of the recipes of some rules of a make text, mapped by `map` to the Source. */
 function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadContext) {
+  const lists = recipeLists(rules, context.words);
   return rules
     .filter(({ recipes }) => recipes.length > 0)
     .map((rule): MakeScriptRead => {
@@ -137,7 +144,9 @@ function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadCon
       const first = recipes[0] as TextRange;
       const last = recipes.at(-1) as TextRange;
       const placed = { text: make.text, map: context.map, joined: context.paster.make.text };
-      const variablesIn = (runMap: SourceMap) => placedVariables(context.words, runMap, placed);
+      const isList = (written: string, offset: number) => lists(rule, written, offset);
+      const variablesIn = (runMap: SourceMap) =>
+        placedVariables(context.words, runMap, placed, isList);
       return {
         read: {
           script: withoutPastedPrefixes(pastedScript(context.paster, { ...script, map }, true)),

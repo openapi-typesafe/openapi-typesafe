@@ -57,6 +57,26 @@ describe("renderReport", () => {
     expect(report.split("\n").some((line) => line.startsWith("::error"))).toBe(false);
   });
 
+  it("renderReport hides the credentials of URLs in changes, steps and paths", () => {
+    const url = "https://user:SECRET@h.io/a.yaml";
+    const file: FileReport = {
+      path: url,
+      isChanged: true,
+      changes: [{ kind: "alias-renamed", field: "dependencies", name: "client", spec: url }],
+      manualSteps: [
+        { kind: "old-name-in-command", location: "ci.sh:1", word: url, blockedBy: url },
+        { kind: "import-map-not-editable", reference: url },
+      ],
+    };
+
+    const report = renderReport(
+      migration([file], [{ path: url, reason: { kind: "outside-root" } }]),
+    );
+
+    expect(report).not.toContain("SECRET");
+    expect(report.split("https://***@h.io/a.yaml").length).toBeGreaterThan(6);
+  });
+
   it("renderReport lists changes, manual steps and next steps of a dry run", () => {
     expect(renderReport(migration(REPORTS))).toMatchSnapshot();
   });
@@ -65,6 +85,25 @@ describe("renderReport", () => {
     const changesOnly = REPORTS.slice(0, 1).map((report) => ({ ...report, manualSteps: [] }));
 
     expect(renderReport(migration(changesOnly, [], WRITTEN))).toMatchSnapshot();
+  });
+
+  it.each([
+    [0, "Nothing was written: no file had to change."],
+    [1, "1 file was written."],
+    [2, "2 files were written."],
+  ])("renderReport of a run that wrote %i files ends with what it wrote", (count, note) => {
+    const paths = Array.from({ length: count }, (_, index) => `${index}.ts`);
+
+    const report = renderReport(migration(REPORTS, [], { kind: "written", paths }));
+
+    expect(report.endsWith(`\n${note}\n`)).toBe(true);
+  });
+
+  it("renderReport of a dry run with only manual steps does not ask for --write", () => {
+    const report = renderReport(migration(REPORTS.slice(1)));
+
+    expect(report).not.toContain("--write");
+    expect(report).toContain("Dry run: the tool has no change to write");
   });
 
   it("renderReport omits the changes section when there are only manual steps", () => {

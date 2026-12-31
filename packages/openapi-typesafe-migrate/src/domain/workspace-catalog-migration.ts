@@ -1,10 +1,15 @@
 import { catalogMaps } from "./catalogs.js";
 import { type DocumentRead, isMap, type TreeMap, unreadableConfig } from "./config-documents.js";
-import { type Findings, migrateSpecMap, newFindings, type RenameTarget } from "./dependency-map.js";
+import {
+  type Findings,
+  fileMigration,
+  migrateSpecMap,
+  newFindings,
+  type RenameTarget,
+} from "./dependency-map.js";
 import type { FileMigration } from "./migration-findings.js";
 import { CATALOG_FIELD, NAMED_CATALOGS_FIELD } from "./package-names.js";
 import { reportSettingSections, type SettingsFile } from "./settings-sections.js";
-import { applyTextEdits } from "./text-edits.js";
 import { specEntries } from "./tree-entries.js";
 
 /**
@@ -62,6 +67,5 @@ export function migrateWorkspaceCatalogs(
     migrateCatalogs(workspace, target, findings);
     reportSettingSections(workspace, file, findings);
   }
-  const { edits, changes, manualSteps } = findings;
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
+  return fileMigration(text, findings);
 }

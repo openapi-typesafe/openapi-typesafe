@@ -6,6 +6,7 @@ import type { Change, ManualStep } from "./migration-findings.js";
 import { packageReference } from "./old-package-words.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
+import { oneStepPerProgram } from "./program-steps.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
 import { writtenSpan } from "./word-places.js";
@@ -128,22 +129,6 @@ function oneStepPerWord(found: readonly Finding[]): Finding[] {
   );
 }
 
-/**
- * One old-name step per place: a make value that a recipe pastes (pasted-values.ts) is read
- * alone and in the recipe, which may name its word in two ways; the first step stays.
- */
-function oneOldNameStepPerPlace(found: readonly Finding[]): Finding[] {
-  const named = new Set<number>();
-  return found.filter(({ offset, manualStep }) => {
-    if (manualStep?.kind !== OLD_NAME_STEP) {
-      return true;
-    }
-    const isNew = !named.has(offset);
-    named.add(offset);
-    return isNew;
-  });
-}
-
 const OLD_NAME_STEP = "old-name-in-command";
 const VARIABLE_STEP = "variable-not-only-generator";
 
@@ -153,7 +138,7 @@ const VARIABLE_STEP = "variable-not-only-generator";
  */
 export function textFindings(found: readonly Finding[], source: string): ShellTextFindings {
   const literal = found.map((finding) => literalFinding(finding, source));
-  const findings = oneOldNameStepPerPlace(oneStepPerWord(uniqueFindings(literal))).sort(
+  const findings = oneStepPerProgram(oneStepPerWord(uniqueFindings(literal))).sort(
     (left, right) => left.offset - right.offset,
   );
   return {

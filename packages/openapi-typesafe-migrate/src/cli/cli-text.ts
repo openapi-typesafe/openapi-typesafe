@@ -28,6 +28,11 @@ export const usageError = (message: string): string =>
 
 export const logNote = (path: string): string => `Log: ${path}\n`;
 
+/** Before the first write in a git tree where `count` files have uncommitted changes. */
+export const uncommittedNotice = (count: number): string =>
+  `Note: ${count === 1 ? "1 file has" : `${count} files have`} uncommitted changes. The ` +
+  "migration writes its own next to them, so git diff will show both together.\n";
+
 const ROOT_PROBLEMS: Readonly<Record<Exclude<ProjectRootState, "directory">, string>> = {
   missing: "does not exist",
   "not-a-directory": "is not a folder; --root takes the project folder",

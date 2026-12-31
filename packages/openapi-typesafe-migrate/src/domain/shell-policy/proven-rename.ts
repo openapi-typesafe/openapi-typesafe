@@ -4,7 +4,6 @@ import {
   type ProgramPlace,
   programArgumentFindings,
 } from "../argument-findings.js";
-import { REMOVED_OPTIONS } from "../generator-options.js";
 import type { ManualStep } from "../migration-findings.js";
 import { type OpenReason, unseenValueOf } from "../open-reasons.js";
 import { MIGRATED_GENERATOR_COMMAND } from "../package-names.js";
@@ -13,6 +12,7 @@ import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { writtenSpanOf } from "../word-places.js";
 import { argvReading, type OpenWord } from "./argv-roles.js";
+import { newGeneratorSteps } from "./new-generator-steps.js";
 import type { RenameRefusal } from "./rename-refusals.js";
 import { spelledFlags } from "./spelled-flags.js";
 import {
@@ -63,7 +63,8 @@ function spelledStep(knowledge: WordKnowledge, flags: readonly string[], locate:
     variable: word.raw,
     flags,
   };
-  return { offset: word.start, manualStep, blockerSpan: writtenSpanOf(word) };
+  const wordSpan = writtenSpanOf(word);
+  return { offset: word.start, manualStep, wordSpan, blockerSpan: wordSpan };
 }
 
 /**
@@ -160,7 +161,7 @@ function namedBlocker(findings: readonly Finding[], refused: readonly OpenWord[]
 }
 
 /** The findings and refusals of the words after a program. */
-function readArgv(input: RenameInput, context: ArgvContext): ReadArgv {
+function readArgv(input: Pick<RenameInput, "argv" | "place">, context: ArgvContext): ReadArgv {
   const { argv, place } = input;
   const { locate, variables } = context;
   const words = argv.map((word) => knownWord(word, context));
@@ -188,7 +189,7 @@ function readArgv(input: RenameInput, context: ArgvContext): ReadArgv {
 }
 
 /** The old flags that renames of flags change, or that refusing steps keep. */
-const oldFlags = (findings: readonly Finding[]): string[] =>
+export const oldFlags = (findings: readonly Finding[]): string[] =>
   findings.flatMap(({ change, manualStep }) => {
     if (change?.kind === "flag-renamed") {
       return [change.from];
@@ -238,6 +239,33 @@ function keptNameStep(input: RenameInput, at: KeptName, argv: ReadArgv): Finding
   };
 }
 
+/** What the words after a kept program need where the program is changed by hand. */
+export interface KeptRun {
+  /** The old flags among them, which the step of the program names with it. */
+  readonly flags: readonly string[];
+  /** The steps of the other words: a flag's odd spelling, an option or a schema too many. */
+  readonly findings: readonly Finding[];
+}
+
+/**
+ * The words after a program that the tool keeps for a reason of its own (a pinned version, a
+ * path of the old package): they are read as those of a run it renames, so the steps name all
+ * that must change with the program.
+ */
+export function keptRun(
+  input: Omit<RenameInput, "rename" | "others">,
+  context: ArgvContext,
+): KeptRun {
+  const { findings } = readArgv(input, context);
+  return {
+    flags: [...new Set(oldFlags(findings))],
+    findings: [
+      ...findings.filter((finding) => !isFlagFinding(finding)),
+      ...newGeneratorSteps(input.argv, context),
+    ],
+  };
+}
+
 /** The rename of a command, with its proof: only here (above). */
 function provenRename(input: RenameInput, rename: Span, argv: ReadArgv, locate: Locate): Finding {
   const flagEdits = argv.findings.flatMap(({ edit, change }) =>
@@ -266,43 +294,20 @@ function provenRename(input: RenameInput, rename: Span, argv: ReadArgv, locate: 
   };
 }
 
-/** The option a word writes, without a value glued to it by `=`. */
-const optionOf = (word: ShellWord): string => word.value.split(OPTION_VALUE)[0] ?? "";
-
-const OPTION_VALUE = "=";
-
-/**
- * A step at each option of openapi-typescript 6 that openapi-typesafe removed with no new name
- * (generator-options.ts `REMOVED_OPTIONS`): the tool cannot rename it, and the new generator
- * does not read it (`-h` was a header, not help), so the step names it and what replaces it.
- */
-function removedOptionSteps(argv: readonly ShellWord[], locate: Locate): Finding[] {
-  return argv.flatMap((word): Finding[] => {
-    const option = optionOf(word);
-    const replacement = REMOVED_OPTIONS.get(option);
-    if (replacement === undefined) {
-      return [];
-    }
-    const location = locate(word.start);
-    return [
-      { offset: word.start, manualStep: { kind: "removed-option", location, option, replacement } },
-    ];
-  });
-}
-
 /**
  * The findings of a command whose program the policy renames or whose variable may run the
  * generator, and of its argv, atomic (above). With no rename at the word (the program is a
  * variable's), the refusing words stay as findings, so the readers of held values keep the
- * variable's rename (held-program-blocks.ts). A run of the generator by its name gets a step at
- * each removed option it passes, renamed or kept.
+ * variable's rename (held-program-blocks.ts). A run of the generator, by its name or by a
+ * variable that holds nothing else, gets a step at each word of its argv that the new generator
+ * ignores or stops at, renamed or kept.
  */
 export function provenFindings(input: RenameInput, context: ArgvContext): Finding[] {
-  const { rename } = input;
+  const { rename, argv, place } = input;
   const found = decidedFindings(input, context);
-  return rename === undefined
+  return rename === undefined && place.use?.program !== "generator"
     ? found
-    : [...found, ...removedOptionSteps(input.argv, context.locate)];
+    : [...found, ...newGeneratorSteps(argv, context)];
 }
 
 /** The findings of a command and of its argv, atomic (above). */

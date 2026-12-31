@@ -18,7 +18,6 @@ const kept = (name: string, body: string, call = "f -it"): CallGraphCase => ({
   files: { "package.json": manifest(), "gen.sh": `f() { ${body}; }\n${call}\n` },
   kept: ["gen.sh"],
   callers: ["gen.sh:2"],
-  fixedIn: 2,
 });
 
 const clean = (name: string, body: string, call: string): CallGraphCase => ({
@@ -56,6 +55,5 @@ export const SECOND_SHELL_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["ci.sh:1"],
-    fixedIn: 2,
   },
 ];

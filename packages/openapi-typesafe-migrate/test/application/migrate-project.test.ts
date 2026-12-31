@@ -85,7 +85,7 @@ describe("migrateProject", () => {
         path: "ci.yml",
         isChanged: false,
         changes: [],
-        manualSteps: [{ kind: "versioned-command", location: "ci.yml:1" }],
+        manualSteps: [{ kind: "versioned-command", location: "ci.yml:1", newVersion: "1.0.0" }],
       },
     ]);
     expect(dependencies.files.written).toEqual([]);
@@ -141,6 +141,37 @@ describe("migrateProject", () => {
       event: "file_skipped",
       fields: { path: "src/api.ts", reason: { kind: "not-utf-8" } },
     });
+  });
+
+  it("migrateProject names each temporary file of another run once, also one git ignores", async () => {
+    const reason = { kind: "unfinished-write" } as const;
+    const listed = { path: "src/.one.tmp", reason };
+    const problems = { unfinished: ["src/.one.tmp", "scripts/.two.tmp"] };
+    const dependencies = setUp({ "src/api.ts": PROJECT["src/api.ts"] }, [listed], problems);
+
+    const migration = await migrateProject(dependencies, { version: "1.0.0", isWrite: true });
+
+    expect(migration.skipped).toEqual([listed, { path: "scripts/.two.tmp", reason }]);
+    expect(dependencies.logger.events).toContainEqual({
+      level: "warn",
+      event: "file_skipped",
+      fields: { path: "scripts/.two.tmp", reason },
+    });
+  });
+
+  it("migrateProject removes the files of killed runs also when it writes none", async () => {
+    const problems = { leftovers: ["src/.one.tmp"] };
+    const written = setUp({ "src/a.ts": "" }, [], problems);
+    const dry = setUp({ "src/a.ts": "" }, [], problems);
+
+    const migration = await migrateProject(written, { version: "1.0.0", isWrite: true });
+    await migrateProject(dry, { version: "1.0.0", isWrite: false });
+
+    expect(written.files.hasRemovedLeftovers).toBe(true);
+    expect(dry.files.hasRemovedLeftovers).toBe(false);
+    expect(migration.skipped).toEqual([
+      { path: "src/.one.tmp", reason: { kind: "unfinished-write" } },
+    ]);
   });
 
   it("migrateProject skips a file that a bug would corrupt, reports the others and holds every write", async () => {
@@ -208,6 +239,8 @@ describe("migrateProject", () => {
       },
       readUnlisted: (path: string) => files.readUnlisted(path),
       listFolder: (path: string) => files.listFolder(path),
+      readAbove: (names: readonly string[]) => files.readAbove(names),
+      removeLeftovers: () => files.removeLeftovers(),
       write: (path: string, text: string) => {
         reads.push(`write ${path}`);
         return files.write(path, text);

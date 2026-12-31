@@ -4,9 +4,10 @@
  * `release_command`, a `devbox.json` script, a `.ps1` or an extension-less script), so an old
  * name in a command-like place of it gets a step (mention-accounting.ts). The list is a
  * deny-list of known kinds that only mention names: lockfiles, docs and prose, generated files,
- * issue and pull request templates and forms, spelling dictionaries, ignore files, TypeScript
- * configs, CODEOWNERS and test snapshots. Comment lines, and the word lists of a spelling config
- * inside another file (`"cSpell.words"` in a `devcontainer.json`), are no command places either.
+ * recorded output (`.log`), issue and pull request templates and forms, spelling dictionaries,
+ * ignore files, TypeScript configs, CODEOWNERS and test snapshots. Comment lines,
+ * and the word lists of a spelling config inside another file (`"cSpell.words"` in a
+ * `devcontainer.json`), are no command places either.
  */
 
 import { blockCommentLines } from "./comment-blocks.js";
@@ -31,6 +32,14 @@ const NON_RUN_EXTENSIONS: ReadonlySet<string> = new Set([
   ...[".md", ".mdx", ".markdown", ".rst", ".adoc", ".asciidoc", ".org", ".tex"],
   ...[".snap", ".dic", ".lock"],
 ]);
+
+/**
+ * The recorded output of a program. Its text quotes the commands that ran (`> openapi-typescript
+ * a.yaml`), but nothing reads it as commands: a shell or another program of the project that runs
+ * such a file names it (recorded-output-runs.ts), which the caller of `isNonRunFile` checks
+ * first, or it has a shebang.
+ */
+const OUTPUT_EXTENSION = ".log";
 
 /**
  * Non-run files by a name pattern: prose by its exact usual names (`NEWS`, `HISTORY.md`; a
@@ -90,12 +99,16 @@ const extensionOf = (name: string): string => {
   return dot > 0 ? name.slice(dot).toLowerCase() : "";
 };
 
+/** The name of a path, without its folders. */
+const nameOf = (path: string): string => path.split(PATH_SEPARATOR).at(-1) ?? "";
+
+/** Whether a word names a file as recorded output (above). */
+export const isRecordedOutputName = (word: string): boolean =>
+  extensionOf(nameOf(word)) === OUTPUT_EXTENSION;
+
 /** Whether a text says in its first lines that a tool generated it. */
 const isGenerated = (text: string): boolean =>
   GENERATED_RE.test(text.split(NEWLINE, HEAD_LINES).join(NEWLINE));
-
-/** The name of a path, without its folders. */
-const nameOf = (path: string): string => path.split(PATH_SEPARATOR).at(-1) ?? "";
 
 /** Whether a file is an executable script (above). */
 function isExecutableScript(path: string, text: string): boolean {
@@ -117,6 +130,7 @@ export function isNonRunFile(path: string, text: string): boolean {
     NON_RUN_NAMES.has(name) ||
     NON_RUN_EXTENSIONS.has(extensionOf(name)) ||
     NON_RUN_NAME_RES.some((pattern) => pattern.test(name)) ||
+    (isRecordedOutputName(name) && !text.startsWith(SHEBANG)) ||
     parts.slice(0, -1).some((folder) => NON_RUN_FOLDERS.has(folder)) ||
     (isGenerated(text) && !isExecutableScript(path, text))
   );

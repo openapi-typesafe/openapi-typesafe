@@ -27,7 +27,7 @@ describe("scripts in ANSI-C quotes", () => {
     ["sh -c", "sh -c $'npx openapi-typescript a.yaml -it\\n'\n"],
     ["eval", "eval $'npx openapi-typescript\\ta.yaml -it'\n"],
     ["a NUL that ends the text", "bash <<< $'npx openapi-typescript a.yaml -it\\0junk'\n"],
-    ["an escape bash keeps", "sh -c $'npx openapi-typescript a.yaml -it \\q.ts'\n"],
+    ["an escape bash keeps", "sh -c $'npx openapi-typescript a.yaml -it -o \\q.ts'\n"],
   ])("scriptFindings renames the command of %s", (_, text) => {
     expect(findingsOf(text)).toEqual(RENAMED);
   });

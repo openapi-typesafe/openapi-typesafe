@@ -20,12 +20,12 @@ describe("migrateWorkspaceCatalogs", () => {
       "packages:",
       "  - openapi-fetch",
       "catalog:",
-      "  openapi-fetch: ^0.13.1 # the client",
+      "  openapi-fetch: ^0.17.1 # the client",
       '  "openapi-typescript": "7.13.0"',
       "  react: ^19.0.0",
       "catalogs:",
       "  legacy:",
-      "    openapi-react-query: '~0.2.0'",
+      "    openapi-react-query: '~0.5.4'",
       "",
     ].join("\n");
 
@@ -139,7 +139,7 @@ describe("migrateWorkspaceCatalogs", () => {
     ]);
   });
 
-  it("migrateWorkspaceCatalogs hides URL credentials in the findings, not in the file", () => {
+  it("migrateWorkspaceCatalogs keeps the credentials of a URL in the file", () => {
     const text = "catalog:\n  openapi-fetch: https://u:SECRET@npm.acme/x.tgz\n";
 
     const migrated = migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE);
@@ -148,7 +148,11 @@ describe("migrateWorkspaceCatalogs", () => {
       "catalog:\n  openapi-typesafe-fetch: https://u:SECRET@npm.acme/x.tgz\n",
     );
     expect(migrated.manualSteps).toEqual([
-      { kind: "spec-kept", name: "openapi-typesafe-fetch", spec: "https://***@npm.acme/x.tgz" },
+      {
+        kind: "spec-kept",
+        name: "openapi-typesafe-fetch",
+        spec: "https://u:SECRET@npm.acme/x.tgz",
+      },
     ]);
   });
 
@@ -270,7 +274,7 @@ describe("migrateWorkspaceCatalogs", () => {
 
   it("migrateWorkspaceCatalogs edits a flow catalog and reports an anchored entry", () => {
     const text = [
-      "catalog: { openapi-fetch: ^0.13.0, 'a,b': x }",
+      "catalog: { openapi-fetch: ^0.17.0, 'a,b': x }",
       "catalogs:",
       "  old:",
       "    openapi-typescript: &v ^7.0.0",
@@ -283,7 +287,7 @@ describe("migrateWorkspaceCatalogs", () => {
     const migrated = pnpm(text);
 
     expect(migrated.text).toBe(
-      text.replace("{ openapi-fetch: ^0.13.0,", "{ openapi-typesafe-fetch: ^1.0.0,"),
+      text.replace("{ openapi-fetch: ^0.17.0,", "{ openapi-typesafe-fetch: ^1.0.0,"),
     );
     expect(migrated.manualSteps).toEqual([
       { kind: "entry-not-edited", field: "catalogs.old", name: "openapi-typescript" },
@@ -316,7 +320,7 @@ describe("migrateWorkspaceCatalogs", () => {
 
   it("migrateWorkspaceCatalogs migrates the catalogs of a Yarn .yarnrc.yml", () => {
     const text =
-      "nodeLinker: node-modules\ncatalog:\n  openapi-fetch: ^0.13.0\noverrides:\n  x: 1\n";
+      "nodeLinker: node-modules\ncatalog:\n  openapi-fetch: ^0.17.0\noverrides:\n  x: 1\n";
 
     const migrated = migrateWorkspaceCatalogs(text, reader.read(text), TARGET, YARNRC_FILE);
 

@@ -19,7 +19,7 @@ type Files = Readonly<Record<string, string>>;
 
 /** A case whose generator is renamed, with a step at each of `callers`. */
 const stepped = (name: string, files: Files, callers: readonly string[]): CallGraphCase => ({
-  ...{ name: `an unknown program: ${name}`, kept: [], callers, fixedIn: 3 },
+  ...{ name: `an unknown program: ${name}`, kept: [], callers },
   files: { "package.json": SCRIPT, ...files },
 });
 const script = (name: string, text: string, line: number): CallGraphCase =>
@@ -163,7 +163,7 @@ const COMPUTED_JUST: CallGraphCase = {
 };
 
 const clean = (name: string, text: string): CallGraphCase => ({
-  ...{ name: `an unknown program: ${name}`, kept: [], callers: [], fixedIn: 0 },
+  ...{ name: `an unknown program: ${name}`, kept: [], callers: [] },
   files: { "package.json": SCRIPT, "ci.sh": text },
 });
 

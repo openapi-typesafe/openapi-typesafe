@@ -25,7 +25,6 @@ const kept = (name: string, files: Readonly<Record<string, string>>): CallGraphC
   files,
   kept: ["gen.sh"],
   callers: [],
-  fixedIn: 1,
 });
 
 const ELEMENT_CASES: readonly CallGraphCase[] = [
@@ -119,28 +118,24 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     files: { "gen.sh": `shift() { :; }\n${SHIFTED}`, ...OLD_FLAG_MAIN },
     kept: ["gen.sh"],
     callers: ["main.sh:1"],
-    fixedIn: 1,
   },
   {
     name: "a shift that a function of the function keyword replaces",
     files: { "gen.sh": `function shift { :; }\n${SHIFTED}`, ...OLD_FLAG_MAIN },
     kept: ["gen.sh"],
     callers: ["main.sh:1"],
-    fixedIn: 1,
   },
   {
     name: "a shift that an eval of written text replaces",
     files: { "gen.sh": `eval 'shift() { :; }'\n${SHIFTED}`, ...OLD_FLAG_MAIN },
     kept: ["gen.sh"],
     callers: ["main.sh:1"],
-    fixedIn: 1,
   },
   {
     name: "a shift that enable -n turns off",
     files: { "gen.sh": `enable -n shift\nshift() { :; }\n${SHIFTED}`, ...OLD_FLAG_MAIN },
     kept: ["gen.sh"],
     callers: ["main.sh:1"],
-    fixedIn: 1,
   },
   {
     name: "a shift that a sourced file's function replaces",
@@ -148,7 +143,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     // The source may change the parameters itself, so it gets a step beside the caller's.
     callers: ["gen.sh:1", "main.sh:1"],
-    fixedIn: 1,
   },
   {
     name: "a set that a function replaces",
@@ -158,7 +152,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["main.sh:1"],
-    fixedIn: 1,
   },
   {
     name: "a shift in a function body after a source of a file the tool reads",
@@ -168,7 +161,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 2,
   },
   {
     name: "a shift in a function body after a source of a file with an alias of shift",
@@ -178,7 +170,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["gen.sh:2", "gen.sh:3"],
-    fixedIn: 1,
   },
   {
     name: "a shift in a function body after a source of a file that turns it off",
@@ -188,7 +179,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["gen.sh:2", "gen.sh:3"],
-    fixedIn: 1,
   },
   {
     name: "a shift in a function body after a source of a file with a shift function",
@@ -198,7 +188,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["gen.sh:3"],
-    fixedIn: 1,
   },
   {
     name: "a shift in a function body after a source of a file the project does not show",
@@ -208,7 +197,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["gen.sh:3", "gen.sh:4"],
-    fixedIn: 1,
   },
   {
     name: "a shift in a function body that a function of the text replaces (renames the call)",
@@ -216,7 +204,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
     unchanged: { "gen.sh": "g --immutable" },
-    fixedIn: 1,
   },
 ];
 
@@ -227,14 +214,12 @@ const CONTROL_CASES: readonly CallGraphCase[] = [
     files: { "gen.sh": `v=--enum\ntrap 'v=-it' EXIT\n${GEN} "$v"\n` },
     kept: [],
     callers: [],
-    fixedIn: 0,
   },
   {
     name: "a program a variable names with a known value beside a function (control)",
     files: { "gen.sh": `put() { v=-it; }\nf=echo\nv=--enum\n$f x\n${GEN} "$v"\n` },
     kept: [],
     callers: [],
-    fixedIn: 0,
   },
   {
     // The program the run names may call `die` only, which writes no variable.
@@ -245,14 +230,12 @@ const CONTROL_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 0,
   },
   {
     name: "a literal past a program the run names whose value is a builtin that writes",
     files: { "gen.sh": `f=read\nv=--enum\n$f v <<< -it\n${GEN} "$v"\n` },
     kept: ["gen.sh"],
     callers: [],
-    fixedIn: 1,
   },
 ];
 

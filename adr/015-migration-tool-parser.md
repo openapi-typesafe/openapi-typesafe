@@ -1407,6 +1407,22 @@ word the listed reader decides. So listed and ignored files follow one rule, and
 - A word with an unquoted brace list (`{openapi-typescript,x}`) is decided per alternative in
   every file kind, listed or ignored.
 
+## Amendment (2026-12-30): a notice before the first write
+
+The guide asks for a clean git tree, and the tool wrote into a dirty one without a word. Before the
+first write it now counts the files of the project with uncommitted changes, untracked files too,
+and says the number once on stderr. It asks nothing and changes no exit code: the run may be one of
+a script, and the user may want the changes together. A dry run, a run with nothing to write and a
+folder outside a git repository get no notice.
+
+`git status` takes more commands from a config than `ls-files` and `check-ignore`, so it gets three
+more guards (git-status.ts). The `clean` and `process` filters that any config names are listed with
+`git config` and switched off by name; `--no-optional-locks` keeps it from writing the index, so no
+hook runs; `--ignore-submodules=dirty` starts no git in a submodule. Tests plant a filter and a hook
+and check that neither ran. With the filters off, a file of a filter whose time changed can count as
+changed: a notice too many was preferred to a command from an untrusted config. When git gives no
+status, the log has the reason (`git_status_unavailable`) and the run goes on.
+
 ## Review trigger
 
 TypeScript 7 publishes a JavaScript API, or `@typescript/typescript6` stops being published.

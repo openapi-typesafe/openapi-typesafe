@@ -1,5 +1,6 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { GuardedRunStep } from "../domain/guarded-run-step.js";
+import { keptFlagsNote } from "./flag-step-messages.js";
 
 /** The text of a command kept with another command of its body (round 29). */
 
@@ -31,4 +32,5 @@ function reasonText(step: GuardedRunStep): string {
 
 /** The message of a guarded-run-kept step: why it was kept, and what was kept with it. */
 export const guardedRunMessage = (step: GuardedRunStep): string =>
-  `${step.location}: ${KEPT_NOTE} ${reasonText(step)} (${step.runs.join(", ")}): ${FIX_NOTE}`;
+  `${step.location}: ${KEPT_NOTE} ${reasonText(step)} (${step.runs.join(", ")}): ` +
+  `${FIX_NOTE}${keptFlagsNote(step.flags)}`;

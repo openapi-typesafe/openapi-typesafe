@@ -48,7 +48,8 @@ const BUILD_STARTS: readonly (readonly string[])[] = [
 const BUILDAH_STARTS: readonly (readonly string[])[] = [["bud"], [BUILD]];
 const ENTRYPOINT_OPTION = "--entrypoint";
 const TAG_OPTIONS: readonly string[] = ["-t", "--tag"];
-const FILE_OPTIONS: readonly string[] = ["-f", "--file"];
+/** The options of a container command that name the Dockerfile or the Compose file it reads. */
+export const CONTAINER_FILE_OPTIONS: readonly string[] = ["-f", "--file"];
 const TAG_JOINED_RE = /^(?:--tag=|-t)(.+)$/;
 const DEFAULT_DOCKERFILE = "Dockerfile";
 const PATH_SEPARATOR = "/";
@@ -189,7 +190,7 @@ export function imageBuild(values: readonly string[], folder: string): ImageBuil
     return { kind: "unknown", tags: unreadTags(words) };
   }
   const tags = TAG_OPTIONS.flatMap((option) => read.options.get(option) ?? []).map(imageName);
-  const file = FILE_OPTIONS.flatMap((option) => read.options.get(option) ?? []).at(-1);
+  const file = CONTAINER_FILE_OPTIONS.flatMap((option) => read.options.get(option) ?? []).at(-1);
   const context = read.rest[0] ?? ".";
   const written = file ?? `${context}${PATH_SEPARATOR}${DEFAULT_DOCKERFILE}`;
   const isComputed = COMPUTED_RE.test(written) || context === STDIN_CONTEXT;

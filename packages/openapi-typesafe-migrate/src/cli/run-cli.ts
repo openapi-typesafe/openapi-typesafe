@@ -6,10 +6,12 @@ import type {
   ProjectFiles,
   ProjectRootState,
   SourceStringScanner,
+  UncommittedFiles,
 } from "../application/ports.js";
 import { renderReport } from "../application/report.js";
 import { FileReadingBugError } from "../application/tool-bugs.js";
 import { terminalSafeText } from "../domain/terminal-text.js";
+import { hideUrlCredentials } from "../domain/url-credentials.js";
 import { type CliRequest, parseCliArguments } from "./cli-arguments.js";
 import {
   HELP_TEXT,
@@ -17,8 +19,15 @@ import {
   logNote,
   readingBugError,
   rootError,
+  uncommittedNotice,
   usageError,
 } from "./cli-text.js";
+
+/** The log of a run, and its path. */
+interface RunLog {
+  readonly logger: Logger;
+  readonly path: string;
+}
 
 /** Everything the command takes from the process, so tests run it with fakes. */
 export interface CliDependencies {
@@ -28,10 +37,9 @@ export interface CliDependencies {
   readonly writeStderr: (text: string) => void;
   readonly inspectRoot: (root: string) => Promise<ProjectRootState>;
   readonly createFiles: (root: string, logger: Logger) => ProjectFiles;
-  readonly createLogger: (path: string | undefined) => {
-    readonly logger: Logger;
-    readonly path: string;
-  };
+  /** The uncommitted files in the project folder, without the log of the run. */
+  readonly uncommittedFiles: (root: string, logPath: string) => Promise<UncommittedFiles>;
+  readonly createLogger: (path: string | undefined) => RunLog;
   readonly rewriter: CallbackRewriter;
   readonly scanner: SourceStringScanner;
   readonly readers: DocumentReaders;
@@ -71,10 +79,7 @@ const failureText = (error: unknown): string =>
  * The log is created before any file is read, so a log that cannot be written (a parent that is
  * a file, a read-only folder) stops the run before it changes anything.
  */
-function openLog(
-  request: MigrateRequest,
-  dependencies: CliDependencies,
-): ReturnType<CliDependencies["createLogger"]> | undefined {
+function openLog(request: MigrateRequest, dependencies: CliDependencies): RunLog | undefined {
   try {
     return dependencies.createLogger(request.logPath);
   } catch (error) {
@@ -83,13 +88,29 @@ function openLog(
   }
 }
 
+/** Tells the user, before the first write, that the project has changes no commit holds. */
+async function noteUncommitted(
+  root: string,
+  { logger, path }: RunLog,
+  dependencies: CliDependencies,
+): Promise<void> {
+  const found = await dependencies.uncommittedFiles(root, path);
+  if (found.kind === "unavailable") {
+    logger.warn("git_status_unavailable", { reason: found.reason });
+  } else if (found.count > 0) {
+    logger.info("uncommitted_files", { count: found.count });
+    dependencies.writeStderr(uncommittedNotice(found.count));
+  }
+}
+
 /** Migrate the project in `root`; resolves to the exit code. */
 async function migrateRoot(
   request: MigrateRequest,
   root: string,
-  logger: Logger,
+  log: RunLog,
   dependencies: CliDependencies,
 ): Promise<number> {
+  const { logger } = log;
   const rootState = await dependencies.inspectRoot(root);
   if (rootState !== "directory") {
     logger.warn("root_unusable", { root, rootState });
@@ -98,7 +119,11 @@ async function migrateRoot(
   }
   const files = dependencies.createFiles(root, logger);
   const { rewriter, scanner, readers } = dependencies;
-  const input = { version: dependencies.version, isWrite: request.isWrite };
+  const input = {
+    version: dependencies.version,
+    isWrite: request.isWrite,
+    beforeWrite: () => noteUncommitted(root, log, dependencies),
+  };
   const migration = await migrateProject({ files, rewriter, scanner, readers, logger }, input);
   dependencies.writeStdout(renderReport(migration));
   // A file that a bug of the tool left as it was is not migrated: the run did not finish its job.
@@ -117,12 +142,12 @@ async function runMigration(
   const { logger, path } = log;
   const root = dependencies.resolvePath(dependencies.cwd, request.root ?? ".");
   try {
-    return await migrateRoot(request, root, logger, dependencies);
+    return await migrateRoot(request, root, log, dependencies);
   } catch (error) {
     const message = errorMessage(error);
     logger.warn("migration_failed", { root, message });
     // The message of a failed read or parse quotes a file name or text of the project.
-    dependencies.writeStderr(`${terminalSafeText(failureText(error))}\n`);
+    dependencies.writeStderr(`${terminalSafeText(hideUrlCredentials(failureText(error)))}\n`);
     return EXIT_CODES.failure;
   } finally {
     dependencies.writeStdout(logNote(path));

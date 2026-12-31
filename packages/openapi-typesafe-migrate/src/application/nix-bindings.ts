@@ -14,9 +14,12 @@ const BINDING_RE = new RegExp(`^\\s*${GENERATOR_COMMAND}\\s*=(?!=)(.*)$`);
 /** A relative path word of Nix (`./packages/x`, `../x`), which names a folder of the project. */
 const RELATIVE_PATH_RE = /(?<![\w./-])\.\.?\/[\w./-]*/g;
 
+/** Whether a path is a Nix file. */
+export const isNixFile = (path: string): boolean => NIX_FILE_RE.test(path);
+
 /** Whether a line of a file is a Nix binding that defines a package of the old name (above). */
 export function isNixPackageBinding(path: string, line: string): boolean {
-  if (!NIX_FILE_RE.test(path)) {
+  if (!isNixFile(path)) {
     return false;
   }
   const value = BINDING_RE.exec(line)?.[1];

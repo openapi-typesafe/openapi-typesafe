@@ -127,6 +127,16 @@ describe("callFlagSteps through migrateProject", () => {
     expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["-it"] }]);
   });
 
+  it("callFlagSteps finds each old flag of a quoted value that a sub-make reads", async () => {
+    const steps = await callerSteps({
+      Makefile: "gen:\n\t$(MAKE) -C sub gen\n",
+      "sub/Makefile": "F = --enum\ngen:\n\tnpx openapi-typescript a.yaml $(F)\n",
+      Procfile: "gen: make F='--enum -it' O='-t' gen\n",
+    });
+
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["-it"] }]);
+  });
+
   it("callFlagSteps gives no step for a target whose renamed line reads no variable", async () => {
     const makefile = "gen:\n\tnpx openapi-typescript a.yaml --enum\n";
 

@@ -110,7 +110,7 @@ describe("migrateMakefile and continued directives", () => {
     ["define", lines(`define${CONTINUED}GEN`, "npx openapi-typescript", "endef")],
     ["name", `GEN${CONTINUED} := npx openapi-typescript`],
   ])("migrateMakefile renames the flags after a continued %s", (_, assignment) => {
-    const text = lines(assignment) + RECIPE;
+    const text = lines(assignment) + RECIPE.replace(" x", "");
 
     const result = migrated(text);
 

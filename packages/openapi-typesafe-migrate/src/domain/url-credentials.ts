@@ -1,14 +1,18 @@
 /**
- * Credentials in URLs (`https://user:password@host`, `git+https://token@host`) that the findings
- * would copy into the report and the log. The project files keep them; only the findings hide
- * them, because a CI log or a temporary log file is a new place for a secret.
+ * Credentials in URLs (`https://user:password@host`, `git+https://token@host`) that the report
+ * and the log would copy from the project. The files and the findings keep them; each way out (the
+ * report, the log, the message of a failure) hides them in all it writes, so no step can forget it:
+ * a CI log or a temporary log file is a new place for a secret.
  */
 
 const SCHEME_SEPARATOR = "://";
 const HIDDEN_USERINFO = "***";
 const USERINFO_END = "@";
-/** The authority of a URL ends at a path, a query, a fragment, a quote or white space. */
-const AUTHORITY_END_RE = /[/?#"'`\s]/;
+/**
+ * The authority of a URL ends at a path, a query, a fragment or white space. A quote does not end
+ * it: a word is shown as the file writes it, and a shell may quote only the password.
+ */
+const AUTHORITY_END_RE = /[/?#\s]/;
 
 /** The index where the authority that starts at `start` ends, and its last `@` (or -1). */
 function scanAuthority(text: string, start: number): { end: number; userinfoEnd: number } {

@@ -12,4 +12,6 @@ export interface GuardedRunStep {
   readonly test: string;
   readonly testWord: string;
   readonly runs: readonly string[];
+  /** The old flags of the command at `location`, kept with its name. */
+  readonly flags?: readonly string[];
 }

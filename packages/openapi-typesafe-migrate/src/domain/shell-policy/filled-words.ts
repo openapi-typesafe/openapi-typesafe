@@ -45,6 +45,7 @@ export function withFilledWords(
     referenceAt: (word) => of(word).referenceAt(word),
     holeAt: (word) => of(word).holeAt?.(word),
     splitsAt: (word) => of(word).splitsAt?.(word) === true,
+    givesList: (word) => of(word).givesList?.(word) === true,
     singleValueAt: (word) => of(word).singleValueAt?.(word),
   };
 }

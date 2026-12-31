@@ -10,8 +10,8 @@ const manifest = (scripts?: Readonly<Record<string, string>>): string =>
   `${JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts }, null, 2)}\n`;
 
 const SCRIPTS = manifest({ gen: "openapi-typescript a.yaml -o x.ts" });
-const CLEAN = { kept: [], callers: [], fixedIn: 2 } as const;
-const KEPT = { kept: ["package.json"], callers: ["ci.sh:1"], fixedIn: 2 } as const;
+const CLEAN = { kept: [], callers: [] } as const;
+const KEPT = { kept: ["package.json"], callers: ["ci.sh:1"] } as const;
 
 /** A function `g` with a body and calls of it, none of which gives the generator an old flag. */
 const clean = (name: string, body: string, calls: string): CallGraphCase => ({
@@ -47,7 +47,6 @@ export const WORD_FORM_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 2,
   },
   clean(
     "a quoted word of two flags after a shift that may not run",
@@ -73,7 +72,6 @@ export const WORD_FORM_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 2,
     unchanged: { "gen.sh": "g x --immutable" },
   },
   {
@@ -81,14 +79,12 @@ export const WORD_FORM_CASES: readonly CallGraphCase[] = [
     files: { "package.json": manifest(), "gen.sh": `g() { ${GEN} "\${@: -1}"; }\ng x -it\n` },
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
-    fixedIn: 2,
   },
   {
     name: "a second shell gets words its text does not read",
     files: { "package.json": SCRIPTS, "ci.sh": 'bash -c "npm run gen -- $1" _ -it\n' },
     kept: [],
     callers: ["ci.sh:1"],
-    fixedIn: 2,
   },
   {
     name: "node runs a script with an old flag",
@@ -140,6 +136,5 @@ export const WORD_FORM_CASES: readonly CallGraphCase[] = [
     },
     kept: ["justfile"],
     callers: ["ci.sh:1"],
-    fixedIn: 2,
   },
 ];

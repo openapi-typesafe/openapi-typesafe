@@ -8,7 +8,9 @@ npx openapi-typesafe-migrate          # report what would change
 npx openapi-typesafe-migrate --write  # change the files
 ```
 
-Run it in the project root, with a clean git tree, so you can review the diff.
+Run it in the project root, with a clean git tree, so you can review the diff. With `--write` in a git
+tree that has uncommitted changes, also in a submodule, it says so once on stderr before it writes, and
+goes on.
 
 Run it with `npx` (or `pnpm dlx`, `yarn dlx`, `bunx`), not as a dependency: it uses TypeScript 6
 (`@typescript/typescript6`), and an npm install of it links the project's `tsc` to TypeScript 6.
@@ -284,14 +286,24 @@ then: the renames of the other files go together with those the skipped file was
 dependency and the imports that use it, a script and its callers), so writing them alone would
 leave the project half renamed. A bug in a reader of the whole project stops the run before
 anything is written, and the message names the file it was reading. Please report such a bug.
-Every file is read and migrated before the first one is written. If a write fails, the writing stops, the command exits with `1`, and the report names
-the files written before it and the ones that were not.
-The report and the log show a spec with credentials (`git+https://<token>@…`) as
+Every file is read and migrated before the first one is written. If a write fails, the writing
+stops, the command exits with `1`, and the report names the files written before it, the ones that
+were not, and what stands in the way when it is another file or a folder that takes no new file. A
+run that was stopped midway (Ctrl+C, a killed CI job) leaves each file with its old text or its new
+one: run the command again to finish. It writes each new text under a temporary name next to the
+file, a name of its own for each run (`.<run>.openapi-typesafe-migrate.tmp`). The next run with
+`--write` removes such a file that a killed run left, when it is certain that the run is over (one
+that `.gitignore` ignores, only from a folder where it writes). It is not certain where the file
+comes from another machine, container or start of the system, or where its process id is in use
+again: then the file stays, blocks nothing, and the report names it under "Skipped".
+The report and the log show a URL with credentials (`git+https://<token>@…`) as
 `git+https://***@…`; the file keeps it as written.
 
 ## What it leaves to you
 
-The report lists each of these with the file and line:
+The report lists each of these with the file and line. A step that repeats in a file is one line with
+all its lines, and the log file has an entry for each. A `.log` file quotes commands that ran, so it
+gets no step unless a command of the project runs it (`sh run.log`, `make -f run.log`).
 
 - a version spec it cannot replace (`latest`, a URL, a file, an npm alias of another package;
   Yarn's `npm:^0.13.0` is a range and gets the new version), and `overrides` /
@@ -306,6 +318,10 @@ The report lists each of these with the file and line:
 - a `catalog:` dependency whose catalog entry is outside the folder it migrates (`--root` of one
   package of a workspace), or missing from the workspace: it keeps its old name, because the
   entry is not edited;
+- an old package that the migrated files use and only a `package.json` or Deno config above the folder
+  declares (`--root` of one package of a workspace): the tool reads such files up to the root of the
+  git repository and changes none of them, so nothing would install the new package. Run it on that
+  folder too, or on the workspace root alone;
 - a patch file of an old package (`patches/openapi-fetch+0.13.0.patch`): the new package has other
   code, so check whether the fix is still needed;
 - a word in a command that names an old package where the tool cannot tell what runs it (an
@@ -318,10 +334,19 @@ The report lists each of these with the file and line:
   code of other languages there, so migrate it by hand;
 - an import map that a Deno config names by a URL or a path outside the folder;
 - a renamed peer dependency: users of your package must switch too;
+- a dependency older than the versions openapi-typesafe continues (openapi-typescript 7, openapi-fetch
+  0.17, openapi-react-query 0.5.4, openapi-typescript-helpers 0.1): the rename also brings every
+  upstream change since your version, so update the original packages first. One step per file, and
+  for a generator older than 6 it says that `-c` was the Prettier config then;
+- a word that openapi-typescript 7 took as the value of an option and openapi-typesafe reads as a
+  schema (`--prettier-config .prettierrc`, `--export-type type`), a second schema, and a word that may
+  give several (`specs/*.yaml`, `$^` of a make rule): the new generator stops at them. A word that a
+  script passes on from its caller (`"$@"`) is not listed;
 - a pnpm `package.json5` that names an old package: the tool does not read JSON5, so rename the
   packages and the command there by hand, or write it as `package.json` and run the tool again;
 - `npx openapi-typescript@<version>`, and pinned old packages in install commands
-  (`npm i openapi-fetch@0.13`): change them by hand;
+  (`npm i openapi-fetch@0.13`): change them by hand to the new name and version in the step, together
+  with the old flags it lists;
 - a command that runs a file inside the old package
   (`node node_modules/openapi-typescript/bin/cli.js`): run `openapi-typesafe` instead;
 - a generator that a source starts in a way the tool does not read (`execa`, `zx`, `Bun.spawn`), or
@@ -346,6 +371,12 @@ The report lists each of these with the file and line:
 - strings that equal an old package name outside a module specifier (an object key, a label, a
   bundler option such as `external: ["openapi-fetch"]`): they are kept, because only you know
   whether they mean the package. Comments are not changed or reported;
+- the config of another tool that names an old package: a lint rule that bans an import, or an ignore
+  entry of a dependency check (`biome.json`, `.oxlintrc.json`, `knip.json`, `renovate.json`, the
+  `eslintConfig` or `knip` field of a `package.json`). Such a rule stops working without a word once the
+  package has its new name. One step per file, with the lines. The tool takes a data file for a
+  config when it has a `$schema`, a name like `.toolrc` or `tool.config.json`, or the name of a
+  package in your dependencies;
 - `swr-openapi` in your dependencies, until the alias is in place: it takes its client type from
   `openapi-fetch` (a peer dependency), so alias `openapi-fetch` to `openapi-typesafe-fetch` with
   `overrides` or `resolutions` (see

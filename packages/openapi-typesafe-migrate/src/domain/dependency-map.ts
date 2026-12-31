@@ -1,10 +1,10 @@
 import { assertNever } from "./assert-never.js";
 import { type CatalogPlan, catalogOfSpec } from "./catalog-plan.js";
-import type { Change, ManualStep } from "./migration-findings.js";
+import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
 import { migrateNpmSpec } from "./npm-alias.js";
+import { type OlderPackage, olderPackage, olderPackagesSteps } from "./older-packages.js";
 import { PACKAGE_RENAMES, renamedSpecifier } from "./package-names.js";
-import type { TextEdit } from "./text-edits.js";
-import { hideUrlCredentials } from "./url-credentials.js";
+import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { isLocalPackageSpec, migrateVersionSpec } from "./version-spec.js";
 
 /**
@@ -38,9 +38,31 @@ export interface Findings {
   readonly edits: TextEdit[];
   readonly changes: Change[];
   readonly manualSteps: ManualStep[];
+  /** The migrated dependencies that are too old to go over in one step (older-packages.ts). */
+  readonly olderPackages: OlderPackage[];
 }
 
-export const newFindings = (): Findings => ({ edits: [], changes: [], manualSteps: [] });
+export const newFindings = (): Findings => ({
+  edits: [],
+  changes: [],
+  manualSteps: [],
+  olderPackages: [],
+});
+
+/** The migration of a file whose findings are complete. */
+export const fileMigration = (text: string, findings: Findings): FileMigration => ({
+  text: applyTextEdits(text, findings.edits),
+  changes: findings.changes,
+  manualSteps: [...olderPackagesSteps(findings.olderPackages), ...findings.manualSteps],
+});
+
+/** Notes what an entry installed when it is older than its successor continues. */
+function noteOlderPackage(name: string, spec: string, findings: Findings): void {
+  const older = olderPackage(name, spec);
+  if (older !== undefined) {
+    findings.olderPackages.push(older);
+  }
+}
 
 /**
  * A dependency field (`dependencies`, …), a catalog (`catalog`, `catalogs.legacy`, …), or an
@@ -119,7 +141,8 @@ function migrateAlias(entry: SpecEntry, { map, version, findings }: MapContext):
     return;
   }
   findings.edits.push(entry.spec.replace(migrated.spec));
-  const spec = hideUrlCredentials(migrated.spec);
+  noteOlderPackage(entry.name, entry.spec.value, findings);
+  const { spec } = migrated;
   findings.changes.push({ kind: "alias-renamed", field: mapLabel(map), name: entry.name, spec });
   if (migrated.isReported) {
     findings.manualSteps.push({ kind: "spec-kept", name: entry.name, spec });
@@ -148,12 +171,13 @@ function migrateEntry(
   const old = spec.value;
   const migrated = migrateSpec(old, version);
   findings.edits.push(entry.renameKey(to));
+  noteOlderPackage(entry.name, old, findings);
   if (migrated.spec !== old) {
     findings.edits.push(spec.replace(migrated.spec));
   }
-  findings.changes.push(renamedChange(map, entry.name, to, hideUrlCredentials(migrated.spec)));
+  findings.changes.push(renamedChange(map, entry.name, to, migrated.spec));
   if (migrated.isReported) {
-    findings.manualSteps.push({ kind: "spec-kept", name: to, spec: hideUrlCredentials(old) });
+    findings.manualSteps.push({ kind: "spec-kept", name: to, spec: old });
   }
   if (map.kind === "dependencies" && map.field === PEER_FIELD) {
     findings.manualSteps.push({ kind: "peer-dependency-renamed", name: to });

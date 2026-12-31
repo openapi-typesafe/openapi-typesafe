@@ -1,6 +1,11 @@
+import type { CatalogStep } from "./catalog-step.js";
+import type { ConfigNameStep } from "./config-name-step.js";
+import type { ExtraSchemaStep } from "./extra-schema-step.js";
 import type { GuardedRunStep } from "./guarded-run-step.js";
-import type { KeptPackageStep } from "./kept-package-step.js";
+import type { KeptPackageStep, KeptProgramStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
+import type { OlderPackagesStep } from "./older-packages.js";
+import type { OuterDeclarationStep } from "./outer-declaration-step.js";
 import type { RemovedOptionStep } from "./removed-option-step.js";
 import type { ProvenRename } from "./rename-proof.js";
 import type { SourcePathStep } from "./source-path-steps.js";
@@ -9,8 +14,8 @@ import type { CallerFlags, VariableFlagStep } from "./variable-flag-steps.js";
 /**
  * What a migration found in one file: changes it made, and steps it leaves to the user. Both are
  * closed sets of facts, not text; the report turns them into messages (application/report.ts).
- * They go to the report and the log, so a version spec in them has its URL credentials hidden
- * (domain/url-credentials.ts).
+ * They quote the project as written; the report and the log hide the credentials of the URLs in
+ * them (domain/url-credentials.ts).
  */
 
 /** A place in a text, 1-based. */
@@ -89,7 +94,8 @@ export type Change =
  * with it; `searchPath`: a PATH change before it or before `pathUse`, where a variable that
  * holds it runs, search-path.ts), in an ignored file, or left after the run (old-name-left).
  */
-type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
+export type OldNameStepKind =
+  "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
 
 /**
  * Why a word after the generator may hold old flags that the tool cannot see: its value is not
@@ -108,22 +114,11 @@ export type ManualStep =
       readonly from: string;
       readonly to: string;
     }
-  | {
-      readonly kind: "catalog-reference-kept" | "catalog-entry-outside";
-      readonly field: string;
-      readonly name: string;
-      readonly catalog: string;
-    }
-  /** A dependency on a catalog entry that no catalog of the workspace has. */
-  | {
-      readonly kind: "catalog-entry-missing";
-      readonly field: string;
-      readonly name: string;
-      readonly catalog: string;
-    }
-  | { readonly kind: "catalog-entry-in-use"; readonly catalog: string; readonly name: string }
+  | CatalogStep
   | { readonly kind: "peer-dependency-renamed"; readonly name: string }
   | { readonly kind: "spec-kept"; readonly name: string; readonly spec: string }
+  | OlderPackagesStep
+  | OuterDeclarationStep
   /** A dependency under an original name whose spec points at a local package. */
   | {
       readonly kind: "local-package";
@@ -142,11 +137,11 @@ export type ManualStep =
     }
   /** A package manager setting (not an override) that names an old package. */
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
-  | { readonly kind: "versioned-command"; readonly location: string }
+  | ConfigNameStep
+  | KeptProgramStep
   | VariableFlagStep
   /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
   | KeptPackageStep
-  | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
   | GuardedRunStep
   | {
       readonly kind: OldNameStepKind;
@@ -183,6 +178,7 @@ export type ManualStep =
    */
   | { readonly kind: "old-flag-left"; readonly location: string; readonly flag: string }
   | RemovedOptionStep
+  | ExtraSchemaStep
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,
    * another a program of its own), with the renames the generator's reading would make.

@@ -90,6 +90,7 @@ describe("migrateProject and the forms of the real corpus that must get a step",
       kind: "pinned-package",
       location: "scripts.gen",
       name: "openapi-typescript",
+      newVersion: "1.0.0",
       program: "openapi-typescript",
     });
   });
@@ -180,7 +181,8 @@ describe("stepCoverage and steps that name a line by its number", () => {
 
     const covers = stepCoverage(files, READERS);
 
-    expect([covers("tools/gen.js", 3), covers("tools/gen.js", 2)]).toEqual([true, false]);
+    const name = { kind: "name", word: "openapi-typescript" } as const;
+    expect([3, 2].map((line) => covers("tools/gen.js", line, name))).toEqual([true, false]);
   });
 });
 
@@ -202,6 +204,7 @@ describe("migrateProject and one step for one command", () => {
         kind: "pinned-package",
         location: "gen.sh:2",
         name: "openapi-typescript",
+        newVersion: "1.0.0",
         program: "openapi-typescript",
         through: "gen.sh:3",
       },

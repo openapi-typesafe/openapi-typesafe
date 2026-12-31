@@ -66,7 +66,7 @@ describe("migrateCommand and Windows program suffixes", () => {
 
     expect(migrated.text).toBe(command);
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "scripts.gen", word },
+      expect.objectContaining({ kind: "old-name-in-command", location: "scripts.gen", word }),
     ]);
   });
 
@@ -117,7 +117,7 @@ describe("migrateCommand and Windows program suffixes", () => {
     const migrated = migrateCommand(command, "scripts.gen");
 
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "scripts.gen", word },
+      expect.objectContaining({ kind: "old-name-in-command", location: "scripts.gen", word }),
     ]);
   });
 
