@@ -10,11 +10,15 @@ function refusalNote(reason: FlagRefusal): string {
   switch (reason.kind) {
     case "boolean-value":
       return (
-        `a boolean flag takes no value, or =true or =false: write ${reason.option} to turn it ` +
-        `on, or ${reason.option}=false to turn it off`
+        "a boolean flag takes no value, or =true or =false, and openapi-typescript 7 read any " +
+        `other value as false: write ${reason.option}=false to keep the types, or ` +
+        `${reason.option} to turn it on`
       );
     case "negated-with-value":
-      return "a --no- form takes no value: remove the value";
+      return (
+        "a --no- form takes no value, and openapi-typescript 7 ignored one with a value: remove " +
+        `the flag to keep the types, or write ${reason.option}=false to turn it off`
+      );
     case "negated-value-flag":
       return `${reason.option} takes a value and has no --no- form: remove the flag`;
     case "letter-after-value-flag":

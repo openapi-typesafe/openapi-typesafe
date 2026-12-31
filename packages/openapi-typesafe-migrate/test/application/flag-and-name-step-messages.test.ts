@@ -91,13 +91,15 @@ const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
   [
     "a boolean flag with a value",
     refused("--enum=1", { kind: "boolean-value", option: "--enum" }),
-    `gen.sh:1: --enum=1: ${REFUSED}; a boolean flag takes no value, or =true or =false: write ` +
-      "--enum to turn it on, or --enum=false to turn it off",
+    `gen.sh:1: --enum=1: ${REFUSED}; a boolean flag takes no value, or =true or =false, and ` +
+      "openapi-typescript 7 read any other value as false: write --enum=false to keep the types, " +
+      "or --enum to turn it on",
   ],
   [
     "a negated flag with a value",
     refused("--no-enum=true", { kind: "negated-with-value", option: "--enum" }),
-    `gen.sh:1: --no-enum=true: ${REFUSED}; a --no- form takes no value: remove the value`,
+    `gen.sh:1: --no-enum=true: ${REFUSED}; a --no- form takes no value, and openapi-typescript 7 ` +
+      "ignored one with a value: remove the flag to keep the types, or write --enum=false to turn it off",
   ],
   [
     "a negated flag that takes a value",

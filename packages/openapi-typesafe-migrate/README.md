@@ -300,7 +300,8 @@ The report and the log hide what may be secret in a URL, and the file keeps it a
 `https://<user>:<password>@host/a.yaml?sig=<key>` is shown as `https://***@host/a.yaml?***`. They do
 not hide a password with an unescaped `/` after a part that reads as a port
 (`https://user:12/word@host`) or as a whole host (`https://to/ken@host`), because such a URL has no
-password for any program: write the `/` as `%2F`. A secret in the path or after `#`, or outside a
+password for any program: write the `/` as `%2F`. Nor do they hide the part of a password before an
+unescaped `?`, or any of one with an unescaped `#`: write `%3F` and `%23`. A secret in the path or after `#`, or outside a
 URL, is shown too.
 
 ## What it leaves to you
@@ -349,7 +350,9 @@ gets no step unless a command of the project runs it (`sh run.log`, `make -f run
 - a flag that openapi-typescript 7 took and openapi-typesafe refuses: a boolean flag with another value
   than `true` or `false` (`--enum=1`, `-t=yes`), `--no-output`, an empty `-o ''`, a letter right after
   `-o` or `-c` (`-ct redocly.yaml`), and `--check` of a schema with no `--output`. A flag at the end of
-  a command with its value missing is not listed, since a caller may add the value;
+  a command with its value missing is not listed, since a caller may add the value. Nor are an empty
+  schema (`''`), `--check` of a schema from the standard input, and such a flag that a caller passes
+  to a script (`npm run types -- --enum=1`): openapi-typesafe stops there with an error that names it;
 - the settings under `x-openapi-ts` of an API in `redocly.yaml` other than `output`:
   openapi-typescript 7 ignored them and openapi-typesafe applies them, so `enum: true` there changes
   the types. One step per file, with the lines, where the project moves its generator;

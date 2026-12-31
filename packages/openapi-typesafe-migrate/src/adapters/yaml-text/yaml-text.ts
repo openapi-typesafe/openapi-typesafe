@@ -194,9 +194,28 @@ function firstOffset(nodes: readonly unknown[]): number | undefined {
  */
 export const YAML_PARSE_OPTIONS = { keepSourceTokens: true, uniqueKeys: false } as const;
 
+/** The deepest nesting that is read: far above any real config, far below what fills a stack. */
+export const MAX_NESTING = 500;
+
+/** Whether the values under `nodes` nest at most MAX_NESTING levels; it does not recurse. */
+function isShallow(nodes: readonly unknown[]): boolean {
+  let level = nodes;
+  for (let depth = 0; depth <= MAX_NESTING && level.length > 0; depth += 1) {
+    level = level.flatMap((node) =>
+      isMap(node)
+        ? node.items.flatMap((pair) => [pair.key, pair.value])
+        : isSeq(node)
+          ? node.items
+          : [],
+    );
+  }
+  return level.length === 0;
+}
+
 /**
- * The `yaml` package stops at nesting deeper than the stack allows and reports it as an error, so
- * a tree it gives is shallow enough for the migrations to walk.
+ * The `yaml` package reports nesting that its own stack does not hold as an error, but it can
+ * give a tree too deep for the walks here and in the migrations: `isShallow` refuses that one,
+ * with no place, as the JSON reader does.
  */
 function read(text: string): DocumentRead {
   const documents = parseAllDocuments(text, YAML_PARSE_OPTIONS);
@@ -204,7 +223,11 @@ function read(text: string): DocumentRead {
   if (error !== undefined) {
     return { kind: "unreadable", offset: error.pos[0] };
   }
-  const duplicate = firstOffset(documents.map((document) => document.contents));
+  const contents = documents.map((document) => document.contents);
+  if (!isShallow(contents)) {
+    return { kind: "unreadable", offset: undefined };
+  }
+  const duplicate = firstOffset(contents);
   if (duplicate !== undefined) {
     return { kind: "unreadable", offset: duplicate };
   }
