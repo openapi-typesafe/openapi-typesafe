@@ -44,7 +44,7 @@ export interface RefusedFlag {
   readonly reason: FlagRefusal;
 }
 
-/** What a value may have beside safe text: a flag gives no word of its own that they could split. */
+/** What a value may have beside safe text; the words are split already. */
 const INSIDE_VALUE_RE = /[ =]/g;
 const SAFE_CHARACTER = ".";
 

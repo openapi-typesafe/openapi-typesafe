@@ -197,7 +197,7 @@ export const YAML_PARSE_OPTIONS = { keepSourceTokens: true, uniqueKeys: false } 
 /** The deepest nesting that is read: far above any real config, far below what fills a stack. */
 export const MAX_NESTING = 500;
 
-/** Whether the values under `nodes` nest at most MAX_NESTING levels. A walk by levels, no recursion. */
+/** Whether the values under `nodes` nest at most MAX_NESTING levels; it does not recurse. */
 function isShallow(nodes: readonly unknown[]): boolean {
   let level = nodes;
   for (let depth = 0; depth <= MAX_NESTING && level.length > 0; depth += 1) {
