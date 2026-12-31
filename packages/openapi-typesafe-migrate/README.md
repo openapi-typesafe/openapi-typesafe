@@ -296,7 +296,9 @@ The report and the log show a spec with credentials (`git+https://<token>@…`) 
 
 ## What it leaves to you
 
-The report lists each of these with the file and line:
+The report lists each of these with the file and line. A step that repeats in a file is one line with
+all its lines, and the log file has an entry for each. A `.log` file quotes commands that ran, so it
+gets no step unless a script runs it.
 
 - a version spec it cannot replace (`latest`, a URL, a file, an npm alias of another package;
   Yarn's `npm:^0.13.0` is a range and gets the new version), and `overrides` /
@@ -337,7 +339,7 @@ The report lists each of these with the file and line:
 - a pnpm `package.json5` that names an old package: the tool does not read JSON5, so rename the
   packages and the command there by hand, or write it as `package.json` and run the tool again;
 - `npx openapi-typescript@<version>`, and pinned old packages in install commands
-  (`npm i openapi-fetch@0.13`): change them by hand;
+  (`npm i openapi-fetch@0.13`): change them by hand to the new name and version in the step;
 - a command that runs a file inside the old package
   (`node node_modules/openapi-typescript/bin/cli.js`): run `openapi-typesafe` instead;
 - a generator that a source starts in a way the tool does not read (`execa`, `zx`, `Bun.spawn`), or
