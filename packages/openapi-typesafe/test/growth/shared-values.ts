@@ -14,6 +14,7 @@ export const REFERRING_KEYS = {
   "unknown keywords": ["left", "right"],
   "an extension and default": ["x-left", "default"],
   "an extension and const": ["x-left", "const"],
+  "an extension and description": ["x-left", "description"],
 } as const;
 export type ReferringKeys = keyof typeof REFERRING_KEYS;
 

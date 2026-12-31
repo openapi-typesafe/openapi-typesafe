@@ -129,6 +129,8 @@ An option of the wrong type in the Node API rejects with `OPTION_INVALID`; `enum
 
 Errors thrown by the Node API are `OpenAPITypesafeError`s with a stable `code` (see [errors](/node#errors)). The messages are unchanged. A file system error is kept as `cause`: check `error.cause.code` instead of `error.code === "ENOENT"`. With `silent: true`, the Node API no longer prints the problem lines of a document that fails (such as `Can't resolve $ref`); the error lists them in `details.problems`.
 
+A document that repeats a large `example`, `default`, `description`, `const` or `enum` value, or a schema's list of `examples`, through `$ref`s or YAML aliases fails with `SCHEMA_TOO_DEEP` when all copies together have more than 1,000,000 nodes (keys and values) and more than 100 times the nodes that the document stores. openapi-typescript wrote every copy into the comments: one `example` file of 187 kB in 150 operations gave 85 MB of types. Put such an example under `examples` of the media type, which the types leave out.
+
 ### Settings of an API in `redocly.yaml`
 
 openapi-typescript 7.13.0 read only `output` from the `x-openapi-ts` of an API and ignored every
