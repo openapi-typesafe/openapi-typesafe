@@ -100,6 +100,11 @@ export interface ProjectFiles {
    * only: the migration changes nothing outside the project folder.
    */
   readAbove(names: readonly string[]): Promise<readonly OuterFile[]>;
+  /**
+   * Removes the temporary files that finished runs of the tool left among the files that
+   * `listFiles` found, and gives the paths of those it may not remove.
+   */
+  removeLeftovers(): Promise<readonly string[]>;
   /** Fails for a path that resolves outside the project folder. */
   write(path: string, text: string): Promise<FileWrite>;
 }

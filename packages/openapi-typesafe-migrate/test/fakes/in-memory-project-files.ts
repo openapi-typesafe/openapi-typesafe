@@ -15,7 +15,8 @@ import { type FolderListing, folderEntriesOf } from "../../src/domain/make-wildc
  * Files the fake cannot read or write, each with the problem it gives; `special` paths are on
  * disk but are no regular file (a pipe, a link), so a read outside the listing is "unknown";
  * `tooLarge` paths are regular files past the size a read outside the listing takes; `unfinished`
- * are the temporary files of other runs that every write finds.
+ * are the temporary files of other runs that every write finds, `leftovers` those of finished runs
+ * that cannot be removed.
  */
 export interface FileProblems {
   readonly unreadable?: Readonly<Record<string, FileProblem>>;
@@ -23,6 +24,7 @@ export interface FileProblems {
   readonly special?: readonly string[];
   readonly tooLarge?: readonly string[];
   readonly unfinished?: readonly string[];
+  readonly leftovers?: readonly string[];
 }
 
 /** The folder part of a path that leads above the project: `../../` of `../../package.json`. */
@@ -54,6 +56,7 @@ function recordProject(
 export class InMemoryProjectFiles implements ProjectFiles {
   readonly files: Map<string, string>;
   readonly written: string[] = [];
+  hasRemovedLeftovers = false;
   readonly #skipped: readonly SkippedFile[];
   readonly #problems: FileProblems;
   readonly #unlisted: ReadonlyMap<string, string>;
@@ -114,6 +117,11 @@ export class InMemoryProjectFiles implements ProjectFiles {
         .filter(({ path }) => depth(path) > 0 && names.includes(path.slice(depth(path))))
         .sort((one, other) => depth(one.path) - depth(other.path)),
     );
+  }
+
+  removeLeftovers(): Promise<readonly string[]> {
+    this.hasRemovedLeftovers = true;
+    return Promise.resolve(this.#problems.leftovers ?? []);
   }
 
   write(path: string, text: string): Promise<FileWrite> {

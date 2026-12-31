@@ -61,6 +61,8 @@ async function outcomeOf(request: WriteRequest, unfinished: string[]): Promise<W
     logger.warn("writes_held", { notWritten });
     return { kind: "held", notWritten };
   }
+  // Also where no file is written: the run that was killed may have written the last one.
+  appendAll(unfinished, await files.removeLeftovers());
   if (changed.length > 0) {
     await request.beforeWrite?.();
   }

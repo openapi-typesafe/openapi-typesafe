@@ -221,21 +221,22 @@ describe("runCli", () => {
 
   it("runCli reports a failure, logs it and still names the log", async () => {
     const { dependencies, output, logger } = setUp(() => ({
-      listFiles: () => Promise.reject(new Error("ENOENT: no such directory")),
+      listFiles: () => Promise.reject(new Error("no such directory: https://me:SECRET@h/x")),
       read: () => Promise.reject(new Error("unused")),
       readUnlisted: () => Promise.reject(new Error("unused")),
       listFolder: () => Promise.reject(new Error("unused")),
       readAbove: () => Promise.reject(new Error("unused")),
+      removeLeftovers: () => Promise.reject(new Error("unused")),
       write: () => Promise.reject(new Error("unused")),
     }));
 
     expect(await runCli([], dependencies)).toBe(EXIT_CODES.failure);
-    expect(output.stderr).toBe("ENOENT: no such directory\n");
+    expect(output.stderr).toBe("no such directory: https://***@h/x\n");
     expect(output.stdout).toBe(`Log: ${LOG_PATH}\n`);
     expect(logger.events.at(-1)).toEqual({
       level: "warn",
       event: "migration_failed",
-      fields: { root: "/work", message: "ENOENT: no such directory" },
+      fields: { root: "/work", message: "no such directory: https://me:SECRET@h/x" },
     });
   });
 

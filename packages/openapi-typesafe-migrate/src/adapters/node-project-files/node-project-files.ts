@@ -132,6 +132,8 @@ function joinLists(lists: readonly ProjectFileList[]): ProjectFileList {
 class NodeProjectFiles implements ProjectFiles {
   readonly #root: string;
   readonly #options: NodeProjectFilesOptions;
+  /** The temporary files of finished runs that the last listing found. */
+  #leftovers: readonly string[] = [];
 
   constructor(root: string, options: NodeProjectFilesOptions) {
     this.#root = root;
@@ -142,10 +144,11 @@ class NodeProjectFiles implements ProjectFiles {
   async listFiles(): Promise<ProjectFileList> {
     const { files, skipped } = await this.#listDirectory(await realpath(this.#root), "");
     const isTemporary = (path: string): boolean => isTemporaryName(baseName(path));
-    // A write removes those of finished runs (file-replacement.ts); the others may be in use.
-    const unfinished = files.filter(
-      (path) => isTemporary(path) && !this.#options.replacer.isFinished(baseName(path)),
-    );
+    const isLeftover = (path: string): boolean =>
+      isTemporary(path) && this.#options.replacer.isFinished(baseName(path));
+    this.#leftovers = files.filter(isLeftover);
+    // The others may be in use.
+    const unfinished = files.filter((path) => isTemporary(path) && !isLeftover(path));
     const left = unfinished.map((path): SkippedFile => ({ path, reason: UNFINISHED_WRITE }));
     for (const file of left) {
       this.#options.logger.warn("file_skipped", { ...file });
@@ -209,6 +212,16 @@ class NodeProjectFiles implements ProjectFiles {
 
   async readAbove(names: readonly string[]): Promise<readonly OuterFile[]> {
     return readFilesAbove(this.#root, await this.#options.git.workTree(this.#root), names);
+  }
+
+  async removeLeftovers(): Promise<readonly string[]> {
+    const kept: string[] = [];
+    for (const path of this.#leftovers) {
+      if (!(await this.#options.replacer.removeFinished(join(this.#root, path)))) {
+        kept.push(path);
+      }
+    }
+    return kept;
   }
 
   async write(path: string, text: string): Promise<FileWrite> {

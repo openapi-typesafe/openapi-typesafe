@@ -292,10 +292,11 @@ were not, and what stands in the way when it is another file or a folder that ta
 run that was stopped midway (Ctrl+C, a killed CI job) leaves each file with its old text or its new
 one: run the command again to finish. It writes each new text under a temporary name next to the
 file, a name of its own for each run (`.<run>.openapi-typesafe-migrate.tmp`). The next run with
-`--write` removes such a file that a killed run left, when it is certain that the run is over. It is
-not where the file comes from another machine, container or start of the system, or where its process
-id is in use again: then the file stays, blocks nothing, and the report names it under "Skipped".
-The report and the log show a spec with credentials (`git+https://<token>@…`) as
+`--write` removes such a file that a killed run left, when it is certain that the run is over (one
+that `.gitignore` ignores, only from a folder where it writes). It is not certain where the file
+comes from another machine, container or start of the system, or where its process id is in use
+again: then the file stays, blocks nothing, and the report names it under "Skipped".
+The report and the log show a URL with credentials (`git+https://<token>@…`) as
 `git+https://***@…`; the file keeps it as written.
 
 ## What it leaves to you

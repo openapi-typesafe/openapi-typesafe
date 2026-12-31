@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitListing } from "../../src/adapters/git-file-list/git-file-list.js";
 import {
@@ -437,6 +437,37 @@ describe("NodeProjectFiles", () => {
       fields: skipped[0],
     });
   });
+
+  it("removeLeftovers removes the files of finished runs in every folder, and no other", async () => {
+    const theirs = `src/${temporaryNameOf(RUNNING_PID)}`;
+    await put("src/a.ts", "");
+    await put(theirs, "theirs");
+    await put(`src/${temporaryNameOf(GONE_PID)}`, "leftover");
+    await put(`docs/${temporaryNameOf(GONE_PID)}`, "leftover");
+    const { files } = filesWith(NOT_A_REPOSITORY);
+    await files.listFiles();
+
+    expect(await files.removeLeftovers()).toEqual([]);
+    expect(await readdir(join(root, "docs"))).toEqual([]);
+    expect((await readdir(join(root, "src"))).sort()).toEqual([basename(theirs), "a.ts"].sort());
+  });
+
+  // Root may write to any folder, and Windows has no such permission bits.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "removeLeftovers gives a file that its folder does not let it remove",
+    async () => {
+      const leftover = `src/${temporaryNameOf(GONE_PID)}`;
+      await put(leftover, "leftover");
+      await chmod(join(root, "src"), 0o500);
+      const { files } = filesWith(NOT_A_REPOSITORY);
+      await files.listFiles();
+
+      const kept = await files.removeLeftovers();
+      await chmod(join(root, "src"), 0o700);
+
+      expect(kept).toEqual([leftover]);
+    },
+  );
 
   // Root may write to any folder, and Windows has no such permission bits.
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0).each([

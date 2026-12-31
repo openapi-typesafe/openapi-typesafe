@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { type FileHandle, lstat, open, readdir, rename, unlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { StopSignals } from "../stop-signals/stop-signals.js";
 import { isTemporaryName, type TemporaryNames } from "./temporary-names.js";
 
@@ -125,7 +125,7 @@ export class FileReplacer {
     for (const entry of await this.#entriesOf(folder)) {
       const isOther = isTemporaryName(entry.name) && entry.name !== this.#names.own;
       const path = join(folder, entry.name);
-      if (isOther && !(entry.isFile() && (await this.#removeFinished(entry.name, path)))) {
+      if (isOther && !(entry.isFile() && (await this.removeFinished(path)))) {
         left.push(path);
       }
     }
@@ -145,8 +145,8 @@ export class FileReplacer {
   }
 
   /** Removes the temporary file of a finished run; gives whether it is gone. */
-  async #removeFinished(name: string, path: string): Promise<boolean> {
-    return this.isFinished(name) && (await this.#remove(path));
+  async removeFinished(path: string): Promise<boolean> {
+    return this.isFinished(basename(path)) && (await this.#remove(path));
   }
 
   /** Removes a temporary file; gives false where the folder does not allow it. */

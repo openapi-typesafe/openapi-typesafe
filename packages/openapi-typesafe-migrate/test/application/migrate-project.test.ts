@@ -159,6 +159,21 @@ describe("migrateProject", () => {
     });
   });
 
+  it("migrateProject removes the files of killed runs also when it writes none", async () => {
+    const problems = { leftovers: ["src/.one.tmp"] };
+    const written = setUp({ "src/a.ts": "" }, [], problems);
+    const dry = setUp({ "src/a.ts": "" }, [], problems);
+
+    const migration = await migrateProject(written, { version: "1.0.0", isWrite: true });
+    await migrateProject(dry, { version: "1.0.0", isWrite: false });
+
+    expect(written.files.hasRemovedLeftovers).toBe(true);
+    expect(dry.files.hasRemovedLeftovers).toBe(false);
+    expect(migration.skipped).toEqual([
+      { path: "src/.one.tmp", reason: { kind: "unfinished-write" } },
+    ]);
+  });
+
   it("migrateProject skips a file that a bug would corrupt, reports the others and holds every write", async () => {
     const dependencies = { ...setUp(), scanner: new CrossingStringScanner() };
 
@@ -225,6 +240,7 @@ describe("migrateProject", () => {
       readUnlisted: (path: string) => files.readUnlisted(path),
       listFolder: (path: string) => files.listFolder(path),
       readAbove: (names: readonly string[]) => files.readAbove(names),
+      removeLeftovers: () => files.removeLeftovers(),
       write: (path: string, text: string) => {
         reads.push(`write ${path}`);
         return files.write(path, text);
