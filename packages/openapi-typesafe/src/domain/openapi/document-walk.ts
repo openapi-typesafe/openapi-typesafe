@@ -39,6 +39,8 @@ class DocumentWalk {
   private readonly keys: string[] = [];
   private readonly path: PathReader = () => [...this.keys];
   private places = 0;
+  /** Whether the walk came to an object a second time. */
+  isShared = false;
   private readonly read: ObjectReader;
 
   constructor(read: ObjectReader) {
@@ -48,6 +50,7 @@ class DocumentWalk {
   /** Read a container and all below it, depth first; tells whether anything in it was noted. */
   visit(node: object): boolean {
     if (this.passed.has(node)) {
+      this.isShared = true;
       return false;
     }
     const isOwnNoted = !Array.isArray(node) && this.read(node as JsonObject, this.path);
@@ -74,6 +77,7 @@ class DocumentWalk {
   }
 
   private countPlace(node: object): void {
+    this.isShared ||= this.noted.has(node);
     this.noted.add(node);
     this.places += 1;
     if (isAliasExpansionExcessive({ stored: this.noted.size, expanded: this.places })) {
@@ -84,10 +88,14 @@ class DocumentWalk {
 
 /**
  * Call `read` for every object of the document, depth first. An object that contains itself runs
- * out of call stack, which the caller reports as it does for any nesting too deep for it.
+ * out of call stack, which the caller reports as it does for any nesting too deep for it. Returns
+ * whether an object is at two places.
  */
-export function walkDocumentObjects(document: unknown, read: ObjectReader): void {
-  if (typeof document === "object" && document !== null) {
-    new DocumentWalk(read).visit(document);
+export function walkDocumentObjects(document: unknown, read: ObjectReader): boolean {
+  if (typeof document !== "object" || document === null) {
+    return false;
   }
+  const walk = new DocumentWalk(read);
+  walk.visit(document);
+  return walk.isShared;
 }

@@ -15,6 +15,7 @@ import {
 import type { IrDeclaration, IrType } from "../domain/ir/nodes.js";
 import type { DocumentObject } from "../domain/openapi/document-object.js";
 import { walkDocumentObjects } from "../domain/openapi/document-walk.js";
+import { refuseRepeatedValues } from "../domain/openapi/written-values.js";
 import { defaultLogger } from "./default-ports.js";
 import type { TransformedDocument } from "./document-declarations.js";
 import { isIrDeclaration } from "./footer-entry.js";
@@ -46,12 +47,17 @@ function isPointerRef(ref: unknown): boolean {
   return pointer !== null && pointer.segments.length > leadingSegmentsOf(pointer);
 }
 
+/** Whether a `$ref` of the document needs the checks; refuses values the output cannot hold. */
 function hasPointerRefs(document: DocumentObject): boolean {
   let isFound = false;
-  walkDocumentObjects(document, (value) => {
+  const isShared = walkDocumentObjects(document, (value) => {
     isFound ||= isPointerRef(value[REF_KEY]);
     return false;
   });
+  // Only shared objects repeat in the output, and few documents have any.
+  if (isShared) {
+    refuseRepeatedValues(document);
+  }
   return isFound;
 }
 

@@ -37,6 +37,17 @@ describe("walkDocumentObjects", () => {
     ]);
   });
 
+  it.each([false, true])(
+    "walkDocumentObjects that notes objects (%s) tells whether one is at two places",
+    (isNoted) => {
+      const isShared = (document: object) => walkDocumentObjects(document, () => isNoted);
+      const shared = {};
+
+      expect(isShared({ a: shared, b: [shared] })).toBe(true);
+      expect(isShared({ a: {}, b: [{}] })).toBe(false);
+    },
+  );
+
   it("walkDocumentObjects of an object that holds itself runs out of call stack", () => {
     const self: Record<string, unknown> = {};
     self.next = self;

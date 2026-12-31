@@ -23,33 +23,8 @@ function writtenValuesOf(document: unknown): object[] {
   return values;
 }
 
-/** Whether the document holds one object at two places; most documents share none. */
-function hasSharedObjects(document: unknown): boolean {
-  const met = new Set<unknown>();
-  const pending: unknown[] = [document];
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (typeof node !== "object" || node === null) {
-      continue;
-    }
-    if (met.has(node)) {
-      return true;
-    }
-    met.add(node);
-    for (const child of Array.isArray(node) ? node : Object.values(node)) {
-      if (typeof child === "object") {
-        pending.push(child);
-      }
-    }
-  }
-  return false;
-}
-
 /** Refuse a document whose values, written in full, pass the limit for the aliases of YAML. */
 export function refuseRepeatedValues(document: unknown): void {
-  if (!hasSharedObjects(document)) {
-    return;
-  }
   if (isAliasExpansionExcessive(countNodes(writtenValuesOf(document)))) {
     throw repeatedTooOftenError();
   }
