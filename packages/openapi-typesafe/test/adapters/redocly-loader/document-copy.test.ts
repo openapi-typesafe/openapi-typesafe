@@ -21,7 +21,7 @@ function nodesOf(document: unknown): Set<unknown> {
 describe("copyOfDocument", () => {
   it("copyOfDocument gives an equal document that shares no node with the original", () => {
     fc.assert(
-      fc.property(fc.object({ withNullPrototype: true, withSparseArray: true }), (document) => {
+      fc.property(fc.object({ withNullPrototype: true }), (document) => {
         const copy = copyOfDocument(document);
 
         expect(copy).toStrictEqual(document);
@@ -89,6 +89,89 @@ describe("copyOfDocument", () => {
     expect(copy.model.kind).toBe("a object");
     expect(copy.model).not.toBe(document.model);
     expect(copy.foreign.a).not.toBe(document.foreign.a);
+  });
+
+  it("copyOfDocument reads a field that needs its own object from that object", () => {
+    class Model {
+      readonly #type: string;
+      readonly #inner = { inner: {} };
+      constructor(type: string) {
+        this.#type = type;
+      }
+      get type() {
+        return this.#type;
+      }
+      get properties() {
+        return this.#inner;
+      }
+      describe() {
+        return `a ${this.#type}`;
+      }
+    }
+    const model = new Model("object");
+
+    const copy = copyOfDocument({ model }).model as Model & { type: string };
+
+    expect([copy.type, copy.describe()]).toEqual(["object", "a object"]);
+    expect(copy.properties).toEqual({ inner: {} });
+    expect(copy.properties).toBe(copy.properties);
+    expect(copy.properties).not.toBe(model.properties);
+    expect(copy.properties.inner).not.toBe(model.properties.inner);
+    copy.type = "string";
+    expect([copy.type, model.type]).toEqual(["string", "object"]);
+  });
+
+  it("copyOfDocument keeps hidden and inherited fields, and copies what they hold", () => {
+    const hidden = { a: {} };
+    const inherited = { b: {} };
+    const node = Object.create({ inherited }, { hidden: { value: hidden, enumerable: false } });
+
+    const copy = copyOfDocument({ node }).node;
+
+    expect([copy.hidden, copy.inherited]).toEqual([hidden, inherited]);
+    expect([copy.hidden === hidden, copy.inherited === inherited]).toEqual([false, false]);
+    expect(Object.keys(copy)).toEqual([]);
+  });
+
+  it("copyOfDocument reads a hidden accessor only when it is asked for", () => {
+    const get = () => {
+      throw new Error("not ready");
+    };
+    const node = Object.defineProperty({}, "later", { get });
+
+    const copy = copyOfDocument({ node }).node as { later?: unknown };
+
+    expect(() => copy.later).toThrow("not ready");
+  });
+
+  it("copyOfDocument copies objects with a tag of their own, the document itself included", async () => {
+    class Tagged {
+      nested = {};
+      get [Symbol.toStringTag]() {
+        return "Tagged";
+      }
+    }
+    const module = await import("./fixtures/document-module.js");
+    const document = Object.assign(new Tagged(), { module, tagged: new Tagged() });
+
+    const copy = copyOfDocument(document);
+
+    expect(copy).not.toBe(document);
+    expect(copy.tagged.nested).not.toBe(document.tagged.nested);
+    expect(copy.module.components).toEqual(module.components);
+    expect(copy.module.components).not.toBe(module.components);
+    expect(copyOfDocument(module).components).not.toBe(module.components);
+  });
+
+  it("copyOfDocument fills the holes of a list, which the caller's list keeps", () => {
+    const list = ["a"];
+    list[2] = "c";
+
+    const copy = copyOfDocument({ list });
+
+    expect(Object.keys(copy.list)).toEqual(["0", "1", "2"]);
+    expect(copy.list[1]).toBeUndefined();
+    expect(Object.keys(list)).toEqual(["0", "2"]);
   });
 
   it("copyOfDocument copies a very deep document without a stack overflow", () => {

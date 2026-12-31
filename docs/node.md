@@ -43,7 +43,7 @@ A string that is only a location is loaded exactly like that `URL`, by the rule 
 
 It also accepts `Readable` streams and `Buffer` types that are resolved and treated as strings (validation, bundling, and type generation can’t really happen without the whole document), so a stream or buffer that holds only a location is loaded like that URL too, by the same rule.
 
-An object is only read: `openapiTS()` works on a copy of it, so you can pass one object to several calls, and callbacks get the nodes of that copy.
+An object is only read, never changed: `openapiTS()` works on a copy of it, so you can pass one object to several calls. Callbacks (`transform`, `postTransform`, `transformProperty`) receive nodes of that copy: a comparison with a schema of your own object by identity (`schemaObject === document.components.schemas.Pet`) is always false. Compare `options.path`, or a field of the schema, instead.
 
 The Node API returns a `Promise` with the generated declarations as plain IR objects (`IrDeclaration[]`). Each one is a small object with a `kind` (`interface`, `typeAlias`, `enum`, `constArray`, `rawDeclaration`).
 
