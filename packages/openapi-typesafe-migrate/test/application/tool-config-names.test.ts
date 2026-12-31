@@ -42,6 +42,11 @@ describe("migrateProject and old names in the configs of tools", () => {
     ["an rc file", ".oxlintrc.json", json(BAN)],
     ["an rc file with no extension", ".eslintrc", json(BAN)],
     ["a TOML config file", "tool.config.toml", 'ignore = ["openapi-typescript"]\n'],
+    [
+      "a config whose schema only has the host of the drafts in its path",
+      "lint.json",
+      json({ $schema: "https://example.com/json-schema.org/lint.json", ignore: ["openapi-fetch"] }),
+    ],
     ["a file with the name of a package the project has", "biome.json", json(BAN)],
     ["a file with the name of a package a manifest above has", "web/biome.jsonc", json(BAN)],
   ])("migrateProject gives %s one step", async (_, path, text) => {
@@ -55,6 +60,11 @@ describe("migrateProject and old names in the configs of tools", () => {
       "a JSON Schema",
       "a.json",
       json({ $schema: "https://json-schema.org/draft-07/schema#", enum: ["openapi-fetch"] }),
+    ],
+    [
+      "a JSON Schema whose draft has no scheme",
+      "a.json",
+      json({ $schema: "json-schema.org/draft-07/schema#", enum: ["openapi-fetch"] }),
     ],
     ["a spelling dictionary", "cspell.json", json({ $schema: SCHEMA, words: ["openapi-fetch"] })],
     [

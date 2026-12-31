@@ -55,6 +55,9 @@ const MIGRATED_FILES: ReadonlySet<string> = new Set([
 const SCHEMA_RE = /\$schema["']?\s*[:=]\s*["']?([^\s"']+)/;
 /** The host of the drafts: such a file is a JSON Schema itself. */
 const JSON_SCHEMA_HOST = "json-schema.org";
+/** What stands before the host of a URL, and what ends the host. */
+const URL_START_RE = /^(?:https?:)?\/\//;
+const HOST_END_RE = /[/#?:]/;
 const CONFIG_NAME_RE = /^\.\w[\w-]*rc(?:\.\w+)?$|\.config\.\w+$/;
 const PATH_SEPARATOR = "/";
 const NAME_SEPARATOR = ".";
@@ -74,6 +77,10 @@ function isNamedAfterPackage(path: string, manifests: readonly ManifestDeclarati
   );
 }
 
+/** Whether a `$schema` is a draft of JSON Schema, whose host may be written without a scheme. */
+const isSchemaDraft = (schema: string): boolean =>
+  schema.replace(URL_START_RE, "").split(HOST_END_RE)[0] === JSON_SCHEMA_HOST;
+
 /** Whether a file is the config of a tool (above). */
 function isToolConfig({ path, text }: ConfigText, manifests: readonly ManifestDeclarations[]) {
   const name = baseName(path);
@@ -87,7 +94,7 @@ function isToolConfig({ path, text }: ConfigText, manifests: readonly ManifestDe
   }
   const schema = SCHEMA_RE.exec(text)?.[1];
   return (
-    (schema !== undefined && !schema.includes(JSON_SCHEMA_HOST)) ||
+    (schema !== undefined && !isSchemaDraft(schema)) ||
     CONFIG_NAME_RE.test(name) ||
     isNamedAfterPackage(path, manifests)
   );
