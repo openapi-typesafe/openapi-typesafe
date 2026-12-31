@@ -300,7 +300,8 @@ The report and the log hide what may be secret in a URL, and the file keeps it a
 `https://<user>:<password>@host/a.yaml?sig=<key>` is shown as `https://***@host/a.yaml?***`. They do
 not hide a password with an unescaped `/` after a part that reads as a port
 (`https://user:12/word@host`) or as a whole host (`https://to/ken@host`), because such a URL has no
-password for any program: write the `/` as `%2F`. A secret outside a URL, or in a path, is shown too.
+password for any program: write the `/` as `%2F`. A secret in the path or after `#`, or outside a
+URL, is shown too.
 
 ## What it leaves to you
 
