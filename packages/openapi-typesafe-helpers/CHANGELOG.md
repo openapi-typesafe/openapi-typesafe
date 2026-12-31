@@ -2,6 +2,61 @@
 
 This package is a fork of `openapi-typescript-helpers`. The entries above `0.1.0` are releases of openapi-typesafe-helpers; `0.1.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-typescript-helpers` versions.
 
+## 1.0.0
+
+### Major Changes
+
+- [#18](https://github.com/openapi-typesafe/openapi-typesafe/pull/18) [`bfd3e60`](https://github.com/openapi-typesafe/openapi-typesafe/commit/bfd3e605bdbe240d7a8a327a59d8924781016fbd) Thanks [@fedorello](https://github.com/fedorello)! - First stable release of openapi-typesafe-helpers, the successor of openapi-typescript-helpers
+  0.1.0. From 1.0 the package follows semver.
+
+  Changes that can need work when you move from openapi-typescript-helpers 0.1.0:
+  - `engines.node` is `>=22`.
+  - `HttpMethod` includes `"query"`: a hand-written `Record<HttpMethod, …>` needs a `query` entry.
+  - `SuccessResponse`, `ErrorResponse`, `SuccessResponseJSON` and `ErrorResponseJSON` of an operation
+    that is a type parameter (`Op extends { responses: any }`) no longer fit any type: check the
+    value before you use it. Callers still get the types of their operations.
+  - `SuccessResponseJSON` and `ErrorResponseJSON` no longer give the whole `content` map of a response
+    whose media types do not end in `/json`: they give the schema of any JSON media type
+    (`application/problem+json`), `string` for an error that is not JSON, and nothing for a success
+    that is not JSON. Code that indexed the map (`error["text/html"]`) must use the value itself.
+  - `Readable` and `Writable` keep a tuple as a tuple; it became an array, so a plain array no longer
+    fits it.
+  - `openapi-typesafe-fetch` declares the helper types in its `helpers` entry, and this package
+    re-exports them, so it depends on the client. A library built with `declaration: true` under
+    Yarn PnP that depends only on this package, and exports an inferred type that prints a helper
+    type, gets `import("openapi-typesafe-fetch/helpers")` in its declarations: add
+    `openapi-typesafe-fetch` to its dependencies, or annotate the type.
+
+### Patch Changes
+
+- [#16](https://github.com/openapi-typesafe/openapi-typesafe/pull/16) [`cd79dbd`](https://github.com/openapi-typesafe/openapi-typesafe/commit/cd79dbd39d33dc913ec101a4c46560dff801da4e) Thanks [@fedorello](https://github.com/fedorello)! - The type declarations keep their JSDoc, so editors show descriptions and mark deprecated exports.
+
+- [#103](https://github.com/openapi-typesafe/openapi-typesafe/pull/103) [`091b864`](https://github.com/openapi-typesafe/openapi-typesafe/commit/091b864cdb6dd9e1ff5810d4d44cebee8a01a721) Thanks [@fedorello](https://github.com/fedorello)! - Response types (`data`, `error`, `SuccessResponse`, `ErrorResponse` and their `JSON` forms) follow
+  what the client returns:
+  - With no 2XX response, `data` is typed with the `default` response, not `undefined` (upstream
+    [#1862](https://github.com/openapi-ts/openapi-typescript/issues/1862)).
+  - A status is a success or an error by its first digit, as `response.ok` reads it: a declared 205,
+    208 or 226 types `data`, and a 419 or a 3XX types `error`; they were left out. New helper types
+    `SuccessStatusKey` and `ErrorStatusKey`.
+  - A union of paths or of operations gives the union of each one's types; `error` was `undefined`,
+    and a path without a response body lost the `data` of the others.
+  - A client made with ``createClient<paths, `${string}/json`>()`` and the JSON helpers take every
+    JSON media type (`application/problem+json`, `application/json; charset=utf-8`). A response that is
+    not JSON no longer adds its whole `content` map: an error is a `string`, a success is left out.
+  - Code generic in the path can assign the types to the response bodies; it failed with TS2322.
+  - Hand-written types with an optional status (`404?:`) or optional `responses` keep their bodies.
+
+- [#60](https://github.com/openapi-typesafe/openapi-typesafe/pull/60) [`fc5608a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fc5608afc7bb1ece3bb4201ff95e5ff3421a1dc1) Thanks [@fedorello](https://github.com/fedorello)! - `PathsWithMethod<Paths, HttpMethod>` is every path that has some method; it was `never` (upstream
+  [#2178](https://github.com/openapi-ts/openapi-typescript/issues/2178)).
+
+- [`d5dcbb3`](https://github.com/openapi-typesafe/openapi-typesafe/commit/d5dcbb3f38e4d583334977c50db92461085d4a11) Thanks [@fedorello](https://github.com/fedorello)! - `Readable` and `Writable` keep arrays, tuples, brands, `allOf` members, optional `null` and function
+  types such as `Blob` methods (upstream [#2615](https://github.com/openapi-ts/openapi-typescript/issues/2615), [#2620](https://github.com/openapi-ts/openapi-typescript/issues/2620), [#2632](https://github.com/openapi-ts/openapi-typescript/issues/2632), [#2717](https://github.com/openapi-ts/openapi-typescript/issues/2717), [#2765](https://github.com/openapi-ts/openapi-typescript/issues/2765)).
+
+  They also keep properties typed `any`, which hand-written types and transform hooks can have:
+  `Writable` typed them `undefined`, so a request body with such a property failed to compile.
+- Updated dependencies [[`bfd3e60`](https://github.com/openapi-typesafe/openapi-typesafe/commit/bfd3e605bdbe240d7a8a327a59d8924781016fbd), [`b775891`](https://github.com/openapi-typesafe/openapi-typesafe/commit/b775891e2ac748aeab4cb3106c1df44a0b7ddf30), [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01), [`5837bac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/5837baca3bbcd58bd132622d9a4723e97bc5a9bc), [`cff72cd`](https://github.com/openapi-typesafe/openapi-typesafe/commit/cff72cd19bf7a68429f302e0ece79304fcb6ba5c), [`091b864`](https://github.com/openapi-typesafe/openapi-typesafe/commit/091b864cdb6dd9e1ff5810d4d44cebee8a01a721), [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01), [`551c058`](https://github.com/openapi-typesafe/openapi-typesafe/commit/551c05889d32eaf1d328111e5c4d167e0337e5a4)]:
+  - openapi-typesafe-fetch@1.0.0
+
 ## 1.0.0-rc.19
 
 ### Patch Changes
