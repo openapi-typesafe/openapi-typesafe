@@ -203,6 +203,7 @@ first URL got them.
 Where openapi-typescript’s output did not compile, was unsafe or had wrong types, it changes:
 
 - `--enum` and `--enum-values` output that did not compile now does.
+- `--exclude-deprecated`: a schema that extends another by `allOf` and lists a deprecated property of it in `required` no longer requires that property, which the option leaves out. Most such output did not compile.
 - `--root-types` with `--enum`: a root type alias that had the same name as an enum gets a suffix (`ClusterState_2`).
 - `--root-types`: a root type alias that had the same name as a helper type of the file (a schema named `WithRequired` with `--root-types-no-schema-prefix`) gets the same suffix (`WithRequired_2`).
 - `--root-types`: an alias that had the name of `ApiPaths` (with `--make-paths-enum`), a root interface, a `--read-write-markers` type or a type declared in `inject` gets the same suffix (`ApiPaths_2`); that output did not compile (TS2567, TS2300).

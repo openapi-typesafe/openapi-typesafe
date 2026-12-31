@@ -189,13 +189,14 @@ describe("INTENTIONAL_DIFFERENCES", () => {
 describe("intentionalDifferences", () => {
   const LOCATION = 'ReadonlyArray<FlattenedDeepRequired<components>["schemas"]["Pair"]>';
 
-  it("intentionalDifferences adds the widened enum values rule after the pattern rules", () => {
+  it("intentionalDifferences adds the rules that read the whole text after the pattern rules", () => {
     const ids = intentionalDifferences(() => []).map((difference) => difference.id);
 
     expect(ids).toEqual([
       ...INTENTIONAL_DIFFERENCES.map((difference) => difference.id),
       "root-type-name-identifier-characters",
       "enum-values-widened-location",
+      "exclude-deprecated-required-keys",
     ]);
   });
 
