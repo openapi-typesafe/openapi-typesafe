@@ -6,6 +6,7 @@ import type { Logger } from "../application/ports/logger.js";
 import type { SchemaLoader } from "../application/ports/schema-loader.js";
 import { withStackOverflowReported } from "../application/stack-overflow.js";
 import { withPlacesNamed } from "../domain/openapi/named-places.js";
+import { refuseRepeatedValues } from "../domain/openapi/written-values.js";
 import {
   ineffectiveFixNotices,
   type OutputFix,
@@ -147,6 +148,7 @@ export async function createDocumentRun(
     shouldLint: options.lint ?? true,
     refAccess: refAccessOf(options, cwd, ports.files),
   });
+  withStackOverflowReported("transform", () => refuseRepeatedValues(schema));
   warnAboutDocument(schema, fix, logger);
   const ctx: RunContext = {
     ...contextFlags(options),

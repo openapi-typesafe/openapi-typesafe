@@ -1,6 +1,6 @@
-import { appendAll } from "../append-all.js";
 import { admittedPropertyValues, resolveLocalRef } from "./admitted-values.js";
 import { isUnionMember, mappingOf, unionAt } from "./discriminated-union.js";
+import { type PathReader, walkDocumentObjects } from "./document-walk.js";
 import {
   appendPointer,
   canonicalRef,
@@ -80,7 +80,7 @@ function valuesByTargetOf(mapping: JsonObject): Map<string, string[]> {
   return valuesByTarget;
 }
 
-function ownerAt(node: JsonObject, pointer: () => string): Owner | null {
+function ownerAt(node: JsonObject, path: PathReader): Owner | null {
   const discriminator = node.discriminator;
   if (!isObject(discriminator) || typeof discriminator.propertyName !== "string") {
     return null;
@@ -89,48 +89,20 @@ function ownerAt(node: JsonObject, pointer: () => string): Owner | null {
   // Each mapped target once, in mapping order: `membersOf` keeps only the first of equal refs.
   const memberRefs = [...refsOf(node.oneOf), ...refsOf(node.anyOf), ...valuesByTarget.keys()];
   const { propertyName } = discriminator;
-  return { pointer: pointer(), propertyName, valuesByTarget, memberRefs };
+  const pointer = appendPointer(ROOT_POINTER, path());
+  return { pointer, propertyName, valuesByTarget, memberRefs };
 }
 
-/** A node of the document walk; the pointer is built only for the nodes that need it. */
-interface Visit {
-  readonly node: unknown;
-  readonly key: string | null;
-  readonly parent: Visit | null;
-}
-
-function pointerOf(visit: Visit): string {
-  const segments: string[] = [];
-  for (let current: Visit | null = visit; current?.key != null; current = current.parent) {
-    segments.unshift(current.key);
-  }
-  return appendPointer(ROOT_POINTER, segments);
-}
-
-function childrenOf(visit: Visit): Visit[] {
-  const { node } = visit;
-  const entries: [string, unknown][] = Array.isArray(node)
-    ? node.map((item, index) => [String(index), item])
-    : isObject(node)
-      ? Object.entries(node)
-      : [];
-  return entries.map(([key, child]) => ({ node: child, key, parent: visit }));
-}
-
-/**
- * Every Discriminator Object of the document, depth first, with its pointer. The walk keeps its
- * own stack, so a document nested past the call stack fails in the transform, as it did before.
- */
+/** Every Discriminator Object of the document, depth first, with its pointer. */
 function ownersIn(document: unknown): Owner[] {
   const found: Owner[] = [];
-  const stack: Visit[] = [{ node: document, key: null, parent: null }];
-  for (let visit = stack.pop(); visit !== undefined; visit = stack.pop()) {
-    const owner = isObject(visit.node) ? ownerAt(visit.node, () => pointerOf(visit)) : null;
+  walkDocumentObjects(document, (node, path) => {
+    const owner = ownerAt(node, path);
     if (owner !== null) {
       found.push(owner);
     }
-    appendAll(stack, childrenOf(visit).reverse());
-  }
+    return owner !== null;
+  });
   return found;
 }
 

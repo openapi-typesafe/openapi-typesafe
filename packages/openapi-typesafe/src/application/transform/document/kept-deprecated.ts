@@ -50,6 +50,8 @@ interface Scan {
   readonly refs: RefResolver;
   /** The deprecated components to keep, as the document's own objects. */
   readonly kept: Set<object>;
+  /** The objects scanned: the bundler shares one that several `$ref`s in untyped values name. */
+  readonly scanned: Set<object>;
 }
 
 function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -96,6 +98,10 @@ function visit(node: unknown, scan: Scan): void {
 
 /** The `$ref` and the typed keys of an object. */
 function visitContents(node: Readonly<Record<string, unknown>>, scan: Scan): void {
+  if (scan.scanned.has(node)) {
+    return;
+  }
+  scan.scanned.add(node);
   const ref = refOf(node);
   if (ref !== undefined) {
     visitRef(ref, scan);
@@ -128,7 +134,7 @@ export function keptDeprecatedComponents(
   document: DocumentObject,
   refs: RefResolver,
 ): ReadonlySet<object> {
-  const scan: Scan = { refs, kept: new Set() };
+  const scan: Scan = { refs, kept: new Set(), scanned: new Set() };
   visit([document.paths, document.webhooks, document.$defs], scan);
   visit(keptComponentEntries(document.components), scan);
   return scan.kept;

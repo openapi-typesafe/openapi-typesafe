@@ -6,6 +6,7 @@ import {
   objectListAt,
   refOfReference,
 } from "../domain/openapi/document-reads.js";
+import { type PathReader, walkDocumentObjects } from "../domain/openapi/document-walk.js";
 import { appendPointer, canonicalRef, ROOT_POINTER } from "../domain/openapi/json-pointer.js";
 import { FIX } from "../domain/output-fixes.js";
 import type {
@@ -29,7 +30,7 @@ import {
   type ScanState,
   valuesMappedTo,
 } from "./discriminator-patch.js";
-import { resolveDocumentRef, walkDocumentObjects } from "./document-refs.js";
+import { resolveDocumentRef } from "./document-refs.js";
 
 /**
  * The inherited discriminator pre-pass. It finds every discriminator in the bundled document and
@@ -97,25 +98,26 @@ function patchMappedSchemas(
   }
 }
 
-/** Pass 1: collect every discriminator; patch the schemas of a discriminator + `oneOf`. */
+/** Pass 1: collect a discriminator; patch the schemas of a discriminator + `oneOf`. */
 function collectDiscriminator(
   state: ScanState,
   value: Record<string, unknown>,
-  path: () => (string | number)[],
-): void {
+  path: PathReader,
+): boolean {
   const discriminator = value.discriminator as DiscriminatorObject | undefined;
   if (!discriminator?.propertyName) {
-    return;
+    return false;
   }
   const discriminatorRef = appendPointer(ROOT_POINTER, path());
   state.objects[discriminatorRef] = discriminator;
   state.owners.add(discriminatorRef);
   if (!Array.isArray(value.oneOf)) {
-    return;
+    return true;
   }
   const mapping = inferredMapping(value);
   addDefinedMapping(mapping, mappingOf(discriminator) ?? {});
   patchMappedSchemas(state, mapping, { discriminator, discriminatorRef });
+  return true;
 }
 
 /**
@@ -181,10 +183,10 @@ function inheritFromRef(state: ScanState, parentRef: string, ref: string): boole
 function inheritDiscriminators(
   state: ScanState,
   value: Record<string, unknown>,
-  path: () => (string | number)[],
-): void {
+  path: PathReader,
+): boolean {
   if (!Array.isArray(value.allOf)) {
-    return;
+    return false;
   }
   const ref = appendPointer(ROOT_POINTER, path());
   for (const index of value.allOf.keys()) {
@@ -192,13 +194,14 @@ function inheritDiscriminators(
     const item = objectAt<SchemaObject | ReferenceObject>(value.allOf, index, EXPECTED.SCHEMA);
     if ("$ref" in item) {
       if (!inheritFromRef(state, canonicalRef(refOfReference(item)), ref)) {
-        return;
+        break;
       }
     } else if (item.discriminator?.propertyName) {
       // The inline item is typed at the schema's own location.
       recordInherited(state, ref, item.discriminator, ref);
     }
   }
+  return true;
 }
 
 /** The discriminators of a bundled document, after patching the mapped schemas in place. */

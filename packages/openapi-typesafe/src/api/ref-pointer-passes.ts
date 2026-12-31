@@ -14,6 +14,7 @@ import {
 } from "../application/transform/ref-pointer/pointer-walk.js";
 import type { IrDeclaration, IrType } from "../domain/ir/nodes.js";
 import type { DocumentObject } from "../domain/openapi/document-object.js";
+import { walkDocumentObjects } from "../domain/openapi/document-walk.js";
 import { defaultLogger } from "./default-ports.js";
 import type { TransformedDocument } from "./document-declarations.js";
 import { isIrDeclaration } from "./footer-entry.js";
@@ -39,17 +40,19 @@ export interface PointerPass {
 
 const REF_KEY = "$ref";
 
-/** Whether the document has a `$ref` into a schema, past a component or a path item's root. */
-function hasPointerRefs(node: unknown): boolean {
-  if (typeof node !== "object" || node === null) {
-    return false;
-  }
-  const ref = (node as Record<string, unknown>)[REF_KEY];
+/** Whether a `$ref` points into a schema, past a component or a path item's root. */
+function isPointerRef(ref: unknown): boolean {
   const pointer = typeof ref === "string" ? refPointerOf(ref) : null;
-  if (pointer !== null && pointer.segments.length > leadingSegmentsOf(pointer)) {
-    return true;
-  }
-  return Object.values(node).some(hasPointerRefs);
+  return pointer !== null && pointer.segments.length > leadingSegmentsOf(pointer);
+}
+
+function hasPointerRefs(document: DocumentObject): boolean {
+  let isFound = false;
+  walkDocumentObjects(document, (value) => {
+    isFound ||= isPointerRef(value[REF_KEY]);
+    return false;
+  });
+  return isFound;
 }
 
 /** Drops a message: a scratch pass must not repeat the run's warnings or debug lines. */

@@ -54,8 +54,8 @@ template literal or key it is written into, and the rest becomes code in the gen
 ### T2. Denial of service by a crafted document — Controlled
 
 Deep nesting, long `$ref` chains, cycles, unsupported keys, YAML aliases that expand a file a
-billion times, or a server that never answers (or sends its body one byte at a time) crash or hang
-the generator.
+billion times, a `$ref` in an extension or an example that contains itself, or a server that never
+answers (or sends its body one byte at a time) crash or hang the generator.
 
 - Controls: typed errors `SCHEMA_TOO_DEEP`, `SCHEMA_REF_INVALID`, `SCHEMA_KEY_UNSUPPORTED`; a
   60-second limit on every remote fetch, body included; the YAML parser stops at 100 levels; a
@@ -70,13 +70,24 @@ the generator.
   the memory, also through a `customFetch` of the Redocly config; the parser counts the nodes it
   builds, and remote documents of one schema that parse into more than 8,000,000 nodes together stop
   with `SCHEMA_REF_FORBIDDEN` (reason `remote-documents-too-many-nodes`), since a dense body takes
-  far more memory than its bytes; path keys are scanned in linear time.
+  far more memory than its bytes; path keys are scanned in linear time. In a value without a type
+  (an `x-` key, an example, a `default`) the schema loader puts the target of a `$ref` in its
+  place, so a small document can hold one object at a billion places, or an object that contains
+  itself. Every walk over the loaded document reads such an object once, unless it holds a
+  discriminator or an `allOf`; a cycle, and values that repeat at more than 1,000,000 places and
+  more than 100 times what the document stores, end with `SCHEMA_TOO_DEEP`. A union nested in
+  others does not keep the names of all levels above it, and a part of an `allOf` is read against
+  the parts that share a keyword with it, not against all of them.
 - Residual risk: the limits bound the memory of remote documents, they do not make it small.
   Documents just under them peak at about 1.2 to 2.3 GB of resident memory with the default heap
   of 4 GB, and finish within a heap of 2 GB (measured; the largest real document, Microsoft Graph
   beta, takes about 1.6 GB). Run untrusted documents in a process whose memory limit you choose.
-  Local files have no size limit.
-- Tests: `test/defensive/`. Limits are listed in docs/advanced.md, "Limits".
+  Local files have no size limit. With `--enum`, an `allOf` whose parts give one place thousands of
+  different enums compares each with the others: 3,000 of them (190 kB) take about 4 seconds, and
+  twice as many about four times as long. A discriminator that repeats up to the limit above takes
+  about 2 seconds and 1.4 GB before the error.
+- Tests: `test/defensive/`, and `test/growth/`, which counts the work for documents that grow.
+  Limits are listed in docs/advanced.md, "Limits".
 
 ### T3. Local file read through `$ref` — Controlled by an option (R1)
 
