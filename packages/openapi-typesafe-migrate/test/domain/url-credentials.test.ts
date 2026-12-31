@@ -21,6 +21,11 @@ describe("hideUrlCredentials", () => {
     expect(hideUrlCredentials("https://u@x:p@ss@host.io/@path")).toBe("https://***@host.io/@path");
   });
 
+  it("hideUrlCredentials hides a password that quotes part from the rest of the URL", () => {
+    expect(hideUrlCredentials(`https://user:'pa"ss'@host.io/x`)).toBe("https://***@host.io/x");
+    expect(hideUrlCredentials('"https://user:"$PASS"@host.io/x"')).toBe('"https://***@host.io/x"');
+  });
+
   it("hideUrlCredentials keeps text without credentials", () => {
     for (const text of [
       "^0.13.1",

@@ -18,7 +18,6 @@ const kept = (name: string, body: string, call: string): CallGraphCase => ({
   files: { "package.json": SCRIPTS, "ci.sh": `${body}\n${call}\n` },
   kept: ["package.json"],
   callers: ["ci.sh:2"],
-  fixedIn: 2,
 });
 
 /** The same where nothing runs the words. */
@@ -63,7 +62,6 @@ const KEPT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["ci.sh:1"],
-    fixedIn: 2,
   },
   {
     name: "a workflow step that runs a file with a command",
@@ -73,7 +71,6 @@ const KEPT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: [".github/workflows/a.yml:5"],
-    fixedIn: 2,
   },
   {
     name: "a function that runs another function of its words",
@@ -83,7 +80,6 @@ const KEPT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["ci.sh"],
     callers: ["ci.sh:3"],
-    fixedIn: 2,
   },
 ];
 
@@ -97,7 +93,6 @@ const SOURCED_CASES: readonly CallGraphCase[] = [
     },
     kept: ["ci.sh"],
     callers: ["ci.sh:3"],
-    fixedIn: 2,
   },
 ];
 
@@ -114,7 +109,6 @@ const CLEAN_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 2,
   },
   {
     name: "a script named as a function of the file",
@@ -124,7 +118,6 @@ const CLEAN_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 2,
   },
 ];
 

@@ -17,18 +17,6 @@ import type { Span } from "./source/span.js";
 
 const BLANKS_RE = /\s+/;
 
-/** A step that names a flag with a value of the language names it as the file writes it. */
-function writtenFlag(finding: Finding, source: string): Finding {
-  const { manualStep, wordSpan } = finding;
-  const isNamed = manualStep?.kind === "old-flag-left" && manualStep.flag.includes(HOST_VALUE);
-  return isNamed && wordSpan !== undefined
-    ? {
-        ...finding,
-        manualStep: { ...manualStep, flag: source.slice(wordSpan.start, wordSpan.end) },
-      }
-    : finding;
-}
-
 /**
  * Whether an option of a text holds a value in single quotes (`-it'${x}'`), where the shell reads
  * the stand-in as text: the word may be an old flag that no reader sees, so nothing is changed.
@@ -48,7 +36,7 @@ export const hostFindings = (
     source,
     reads.filter((read) => !hidesValue(read)),
     locate,
-  ).map((finding) => writtenFlag(finding, source));
+  );
 
 /** The script of a placed text in which the language fills the spans of `holes`, in order. */
 export function filledScript(

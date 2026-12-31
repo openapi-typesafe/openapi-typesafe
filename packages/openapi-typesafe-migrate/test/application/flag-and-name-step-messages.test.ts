@@ -43,15 +43,52 @@ const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
       option: "--auth",
       replacement: "redocly-headers",
     },
-    "gen.sh:1: --auth is an option of openapi-typescript 6 that openapi-typesafe does not have, " +
-      "so the new generator does not read it: set the request headers of a remote schema in " +
+    "gen.sh:1: --auth is an option of openapi-typescript 6 that openapi-typesafe does not have; " +
+      "the new generator ignores it, reads a word after it as a schema, and stops at a second " +
+      "schema: set the request headers of a remote schema in " +
       "redocly.yaml (resolve.http.headers) and remove the option",
   ],
   [
     "a removed option that nothing replaces",
     { kind: "removed-option", location: "gen.sh:2", option: "--http-method", replacement: "none" },
     "gen.sh:2: --http-method is an option of openapi-typescript 6 that openapi-typesafe does " +
-      "not have, so the new generator does not read it: nothing replaces it; remove the option",
+      "not have; the new generator ignores it, reads a word after it as a schema, and stops at a " +
+      "second schema: nothing replaces it; remove the option",
+  ],
+  [
+    "the value of an option the new generator does not know",
+    {
+      kind: "extra-schema",
+      location: "gen.sh:1",
+      word: ".prettierrc",
+      reason: { kind: "value-of-unknown-option", option: "--prettier-config" },
+    },
+    "gen.sh:1: .prettierrc was the value of --prettier-config, an option that openapi-typesafe " +
+      "does not have; openapi-typesafe reads it as a schema, so the command fails: remove " +
+      "--prettier-config and .prettierrc",
+  ],
+  [
+    "the value openapi-typescript 7 gave a boolean option",
+    {
+      kind: "extra-schema",
+      location: "gen.sh:1",
+      word: "type",
+      reason: { kind: "value-of-boolean-option", option: "--export-type" },
+    },
+    "gen.sh:1: openapi-typescript 7 took type as the value of --export-type, which needs none; " +
+      "openapi-typesafe reads it as a schema, so the command fails: remove type",
+  ],
+  [
+    "a second schema",
+    {
+      kind: "extra-schema",
+      location: "gen.sh:1",
+      word: "b.yaml",
+      reason: { kind: "second-schema" },
+    },
+    "gen.sh:1: b.yaml is a second schema, which openapi-typescript 7 ignored; openapi-typesafe " +
+      "takes one, so the command fails: remove b.yaml, or list the schemas under apis in " +
+      "redocly.yaml",
   ],
   [
     "an exact old flag left in a text",

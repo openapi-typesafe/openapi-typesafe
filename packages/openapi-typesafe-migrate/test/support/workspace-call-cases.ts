@@ -24,7 +24,6 @@ const selects = (name: string, call: string, kept: readonly string[]): CallGraph
   files: { ...FILES, "ci.sh": `${call}\n` },
   kept,
   callers: kept.length === 0 ? [] : ["ci.sh:1"],
-  fixedIn: 2,
 });
 
 export const WORKSPACE_CALL_CASES: readonly CallGraphCase[] = [

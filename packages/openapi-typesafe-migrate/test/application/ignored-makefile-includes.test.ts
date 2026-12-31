@@ -55,7 +55,8 @@ describe("migrateProject and an included file on disk that the project does not 
     const result = await migrated({ Makefile: text }, {}, unlisted);
 
     expect(result.files.get("Makefile")).toBe(renamed.replace("-it", "--immutable"));
-    expect(result.stepsOf("Makefile")).toEqual([]);
+    // The recipe passes the generator `exec` and `app`: one schema too many.
+    expect(result.stepsOf("Makefile")).toEqual(["extra-schema"]);
   });
 
   it("migrateProject keeps the flags after a pattern that a pipe on disk matches", async () => {

@@ -1,4 +1,5 @@
 import type { Finding } from "../argument-findings.js";
+import { HOST_VALUE } from "../host-words.js";
 import type { ManualStep } from "../migration-findings.js";
 import type { Span } from "../source/span.js";
 import type { WordSpan } from "../word-places.js";
@@ -72,7 +73,7 @@ export function wholeWordSpan(text: string, span: Span): Span {
   return { start, end: endBeforeLineBreaks(text, start, wholeEnd(text, span.end)) };
 }
 
-/** A step with the word it names as `text`. Only these kinds name a word of a command. */
+/** A step with the word it names as `text`. Every kind that names a word of a command is here. */
 function namingStep(step: ManualStep, text: string): ManualStep {
   switch (step.kind) {
     case "old-name-in-command":
@@ -81,6 +82,17 @@ function namingStep(step: ManualStep, text: string): ManualStep {
       return { ...step, variable: text };
     case "old-package-file":
       return { ...step, path: text };
+    case "extra-schema":
+      return { ...step, word: text };
+    case "flags-in-variable":
+      return { ...step, variable: text };
+    case "guarded-run-kept":
+      return { ...step, testWord: text };
+    case "pinned-package":
+      return { ...step, program: text };
+    case "old-flag-left":
+      // A flag is named by the text the program gets, unless a language fills a part of it.
+      return step.flag.includes(HOST_VALUE) ? { ...step, flag: text } : step;
     default:
       return step;
   }
@@ -97,7 +109,9 @@ function writtenFinding(finding: Finding, written: string): Finding {
     return finding;
   }
   const named =
-    wordSpan === undefined ? manualStep : namingStep(manualStep, textAt(wordSpan, written));
+    wordSpan === undefined
+      ? manualStep
+      : namingStep(manualStep, textAt(closedSpan(written, wordSpan), written));
   // Only a kept name's step names the word that blocked it.
   const isBlocked = named.kind === "old-name-in-command" && named.blockedBy !== undefined;
   if (named.kind !== "old-name-in-command" || !isBlocked || blockerSpan === undefined) {
@@ -110,8 +124,9 @@ function writtenFinding(finding: Finding, written: string): Finding {
 const QUOTE_CHARACTERS = ["'", '"'];
 
 /**
- * A blocking word's span moved on over the quotes that close the ones it opens: a flag that an
- * outer layer's quotes split (`sh -c "… -"'it'`) is named with its closing quote (`-"'it'`).
+ * A word's span moved on over the quotes that close the ones it opens: a flag that an outer
+ * layer's quotes split (`sh -c "… -"'it'`) is named with its closing quote (`-"'it'`), and so is
+ * a quoted word of another language (`"$PSScriptRoot/x"`).
  */
 function closedSpan(text: string, span: WordSpan): WordSpan {
   if (span.written !== undefined || span.pieces !== undefined) {

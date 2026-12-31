@@ -46,6 +46,22 @@ describe("HardenedGitFileList invocations", () => {
     });
   });
 
+  it("workTree gives the root of the repository around a folder, or undefined", async () => {
+    const git = new RecordingGitProcess("");
+    const options = {
+      environment,
+      platform: "linux",
+      projectRoot: "/r",
+      process: git.run,
+    } as const;
+    const list = createGitFileList({ ...options, fileSystem });
+    const withoutGit = createGitFileList({ ...options, fileSystem: new InMemoryGitFileSystem([]) });
+
+    expect(await list.workTree("/r/apps/web")).toBe("/r");
+    expect(await list.workTree("/other")).toBeUndefined();
+    expect(await withoutGit.workTree("/r")).toBeUndefined();
+  });
+
   it("list passes over a .git that git takes as no repository", async () => {
     const git = new RecordingGitProcess("", new Set(["/r"]));
     const withEmptyGit = new InMemoryGitFileSystem(["/usr/bin/git"], ["/r/.git", "/r/apps/.git"]);

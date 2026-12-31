@@ -56,6 +56,29 @@ describe("migrateYamlCommands and list items that hold a command line", () => {
     ]);
   });
 
+  it.each([
+    ["a YAML list", (line: string) => migrate(container(`      command: ["watch", "${line}"]`))],
+    ["a Dockerfile", (line: string) => migrateDocker(dockerfile(`CMD ["watch", "${line}"]`))],
+  ])("the item of %s has a step at each word that the new generator does not read", (_, run) => {
+    const { manualSteps } = run("npx openapi-typescript a.yaml --http-method GET b.yaml");
+
+    expect(manualSteps).toMatchObject([
+      { kind: "command-line-in-item", renames: [NAME] },
+      { kind: "removed-option", option: "--http-method" },
+      { kind: "extra-schema", word: "b.yaml", reason: { kind: "second-schema" } },
+    ]);
+  });
+
+  it("migrateYamlCommands names the words of an unknown container that the new generator does not read", () => {
+    const words = '["npx", "openapi-typescript", "a.yaml", "--http-method", "GET", "b.yaml"]';
+
+    expect(migrate(container(`      args: ${words}`)).manualSteps).toMatchObject([
+      { kind: "container-not-known", renames: [NAME] },
+      { kind: "removed-option", option: "--http-method" },
+      { kind: "extra-schema", word: "b.yaml" },
+    ]);
+  });
+
   it("migrateYamlCommands edits an item that a shell of the container runs", () => {
     const text = container('      command: ["sh", "-c"]', `      args: ["${LINE}"]`);
 

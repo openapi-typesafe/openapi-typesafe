@@ -21,6 +21,7 @@ exports[`skippedMessage > skippedMessage describes every reason a file was not r
   "it leads outside the project folder (a link, or a path in the git index)",
   "it is not UTF-8 text, so it was not changed; check it by hand",
   "it could not be read (EACCES)",
+  "it is a temporary file of another run of this tool, which may still be going on (also on another machine or in a container), so it was left: delete it when no other run is going on",
 ]
 `;
 
@@ -29,5 +30,6 @@ exports[`writeFailedMessage > writeFailedMessage describes every reason a file w
   "Writing stopped: a.ts could not be written (it leads outside the project folder).",
   "Writing stopped: a.ts could not be written (its text is not UTF-8).",
   "Writing stopped: a.ts could not be written (EACCES).",
+  "Writing stopped: a.ts could not be written (it is a temporary file of another run of this tool, which may still be going on (also on another machine or in a container), so it was left: delete it when no other run is going on).",
 ]
 `;

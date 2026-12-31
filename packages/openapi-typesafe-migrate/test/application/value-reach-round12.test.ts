@@ -154,8 +154,8 @@ const MATRIX_CASES: readonly Case[] = [
     "one key read twice, which has one value",
     {
       [WORKFLOW]: matrixWorkflow(
-        ["matrix:", "  a: [-i, t]"],
-        // A plain path after the spec, which the argv rule allows: `-i-i.ts` or `tt.ts`.
+        ["matrix:", "  a: [-i, -t]"],
+        // An option neither generator knows, which the argv rule allows: `-i-i.ts` or `-t-t.ts`.
         `${OPEN} matrix.a }}${OPEN} matrix.a }}.ts`,
       ),
     },

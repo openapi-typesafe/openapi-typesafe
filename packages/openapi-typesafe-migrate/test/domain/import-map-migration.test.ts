@@ -17,9 +17,9 @@ describe("migrateImportMap", () => {
       "{",
       "  // Deno reads JSONC",
       '  "imports": {',
-      '    "openapi-fetch": "npm:openapi-fetch@^0.13.0",',
-      '    "openapi-fetch/": "npm:/openapi-fetch@0.13.1/",',
-      '    "fetch": "npm:openapi-fetch@0.13",',
+      '    "openapi-fetch": "npm:openapi-fetch@^0.17.0",',
+      '    "openapi-fetch/": "npm:/openapi-fetch@0.17.1/",',
+      '    "fetch": "npm:openapi-fetch@0.17",',
       '    "std/": "jsr:@std/",',
       "  },",
       '  "tasks": { "gen": "deno run -A npm:openapi-typescript api.yaml" }',
@@ -31,15 +31,15 @@ describe("migrateImportMap", () => {
     expect(migrated.text).toBe(
       text
         .replace(
-          '"openapi-fetch": "npm:openapi-fetch@^0.13.0"',
+          '"openapi-fetch": "npm:openapi-fetch@^0.17.0"',
           '"openapi-typesafe-fetch": "npm:openapi-typesafe-fetch@^1.0.0"',
         )
         .replace(
-          '"openapi-fetch/": "npm:/openapi-fetch@0.13.1/"',
+          '"openapi-fetch/": "npm:/openapi-fetch@0.17.1/"',
           '"openapi-typesafe-fetch/": "npm:/openapi-typesafe-fetch@1.0.0/"',
         )
         .replace(
-          '"fetch": "npm:openapi-fetch@0.13"',
+          '"fetch": "npm:openapi-fetch@0.17"',
           '"fetch": "npm:openapi-typesafe-fetch@~1.0.0"',
         ),
     );

@@ -1,6 +1,7 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, mkdtempSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Logger } from "../../application/ports.js";
+import { hideUrlCredentials } from "../../domain/url-credentials.js";
 
 /** The log file, the clock of the timestamps, and whether the file must be new. */
 export interface JsonLinesLoggerOptions {
@@ -62,6 +63,10 @@ function openLogFile(path: string, isExclusive: boolean): void {
 const isDirectoryError = (error: unknown): boolean =>
   error instanceof Error && "code" in error && error.code === IS_A_DIRECTORY_CODE;
 
+/** A value of a log line as written: a field quotes text of the project at any depth. */
+const loggedValue = (_key: string, value: unknown): unknown =>
+  typeof value === "string" ? hideUrlCredentials(value) : value;
+
 /**
  * The Logger port as a JSON Lines file: one object per event with a UTC timestamp, the level and
  * the event's fields. Lines are appended synchronously, so the log is complete when the command
@@ -88,7 +93,7 @@ class JsonLinesLogger implements Logger {
 
   #append(level: Level, event: string, fields: Readonly<Record<string, unknown>>): void {
     const time = this.#options.now().toISOString();
-    const line = `${JSON.stringify({ time, level, event, ...fields })}\n`;
+    const line = `${JSON.stringify({ time, level, event, ...fields }, loggedValue)}\n`;
     appendFileSync(this.#options.path, line, { mode: LOG_FILE_MODE });
   }
 }

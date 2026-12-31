@@ -144,7 +144,8 @@ function argumentFindings(word: ShellWord, locate: Locate, variables: FileVariab
     variable: reference.written,
     flags,
   };
-  return [{ offset: word.start, manualStep, blockerSpan: writtenSpanOf(word) }];
+  const wordSpan = writtenSpanOf(word);
+  return [{ offset: word.start, manualStep, wordSpan, blockerSpan: wordSpan }];
 }
 
 /** The old flags that findings rename, or report in a variable's value. */

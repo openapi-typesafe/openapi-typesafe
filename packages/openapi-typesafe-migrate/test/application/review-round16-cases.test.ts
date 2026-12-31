@@ -252,6 +252,6 @@ describe("migrateProject and make values in round 16", () => {
     const { files, steps } = await migrated({ Makefile: makefile });
 
     expect(files.Makefile).toContain("npx openapi-typesafe a.yaml --immutable $(F)");
-    expect(steps).toEqual([]);
+    expect(steps).toEqual([{ kind: "extra-schema", location: "Makefile:3" }]);
   });
 });

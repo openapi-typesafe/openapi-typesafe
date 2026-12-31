@@ -2,8 +2,9 @@ import { type HostCommand, PartList } from "./host-words.js";
 
 /**
  * The shell texts of a nix file: a `''` string set to a key that nix or devenv runs (`preBuild`,
- * `buildPhase`, `exec`). An interpolation in it is a value. Every other string is no command here,
- * and a file with a string or a bracket that nothing closes is not read at all.
+ * `buildPhase`, `exec`) or given to a function that writes a script of it
+ * (`writeShellScriptBin "name" ''…''`). An interpolation in it is a value. Every other string is
+ * no command here, and a file with a string or a bracket that nothing closes is not read at all.
  */
 
 /** The text is not read exactly, so nothing of it is. */
@@ -11,6 +12,8 @@ class UnreadText extends Error {}
 
 const RUN_KEY_RE =
   /(?:^|[\s{;.])(?:(?:pre|post)[A-Z]\w*|\w+Phase|exec|command|script|shellHook)\s*=\s*$/;
+/** The functions of nixpkgs that make a script of the string after its name. */
+const SCRIPT_WRITER_RE = /\bwriteShellScript(?:Bin)?\s+"[^"\n]*"\s*$/;
 /** How far before a string its key is looked for. */
 const KEY_WINDOW = 80;
 const SKIPPED_RE = /\s+|#[^\n]*|\/\*[\s\S]*?\*\/|[A-Za-z_][\w'-]*/y;
@@ -120,7 +123,7 @@ class NixReader {
         parts.add(this.text[start] as string, start, this.at);
       }
     }
-    if (RUN_KEY_RE.test(before)) {
+    if (RUN_KEY_RE.test(before) || SCRIPT_WRITER_RE.test(before)) {
       this.found.push({ form: "line", words: [parts.end()] });
     }
   }

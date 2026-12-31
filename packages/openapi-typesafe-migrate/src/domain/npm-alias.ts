@@ -57,6 +57,10 @@ export interface MigratedNpmSpec {
   readonly isDeep: boolean;
 }
 
+/** The package and range that an `npm:` spec names, or undefined for another spec. */
+export const npmSpecPackage = (spec: string): Pick<NpmSpec, "name" | "range"> | undefined =>
+  parseNpmSpec(spec);
+
 /** Whether `spec` is an `npm:` specifier of an original package (`npm:openapi-fetch@^0.13`). */
 export function isOldPackageNpmSpec(spec: string): boolean {
   const parsed = parseNpmSpec(spec);

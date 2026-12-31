@@ -46,6 +46,19 @@ describe("JsonLinesLogger", () => {
     ]);
   });
 
+  it("info hides the credentials of URLs at any depth of the fields", async () => {
+    const path = join(directory, "run.jsonl");
+    const logger = createJsonLinesLogger({ path, now: () => TIME, isExclusive: false });
+
+    logger.info("file_migrated", {
+      manualSteps: [{ blockedBy: "https://user:SECRET@h.io/a.yaml", keptFlags: ["a://t@b"] }],
+    });
+
+    expect(await readLines(path)).toMatchObject([
+      { manualSteps: [{ blockedBy: "https://***@h.io/a.yaml", keptFlags: ["a://***@b"] }] },
+    ]);
+  });
+
   it.skipIf(!HAS_POSIX_MODES)(
     "a logger that is not exclusive creates its file for the owner only",
     async () => {

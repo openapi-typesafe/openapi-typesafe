@@ -15,18 +15,37 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitListing } from "../../src/adapters/git-file-list/git-file-list.js";
+import {
+  FileReplacer,
+  NODE_REPLACEMENT_FILE_SYSTEM,
+} from "../../src/adapters/node-project-files/file-replacement.js";
 import {
   createNodeProjectFiles,
   inspectProjectRoot,
 } from "../../src/adapters/node-project-files/node-project-files.js";
+import { TemporaryNames } from "../../src/adapters/node-project-files/temporary-names.js";
 import { FixedGitFileList } from "../fakes/fixed-git-file-list.js";
+import {
+  fixedRunIdentity,
+  GONE_PID,
+  RUNNING_PID,
+  temporaryNameOf,
+} from "../fakes/fixed-run-identity.js";
+import { ManualStopSignals } from "../fakes/manual-stop-signals.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { createRealGitFileList } from "./real-git.js";
 
 const NOT_A_REPOSITORY: GitListing = { kind: "unavailable", reason: "not a git repository" };
+
+const newReplacer = () =>
+  new FileReplacer(
+    NODE_REPLACEMENT_FILE_SYSTEM,
+    new ManualStopSignals(),
+    new TemporaryNames(fixedRunIdentity()),
+  );
 
 /** How long a read of a named pipe may take before the test takes it as waiting for a writer. */
 const PIPE_WAIT_MS = 2000;
@@ -70,8 +89,40 @@ describe("NodeProjectFiles", () => {
   function filesWith(listing: GitListing, nested: ReadonlyMap<string, GitListing> = new Map()) {
     const git = new FixedGitFileList(listing, nested);
     const logger = new RecordingLogger();
-    return { files: createNodeProjectFiles(root, { git, logger }), git, logger };
+    const replacer = newReplacer();
+    return { files: createNodeProjectFiles(root, { git, logger, replacer }), git, logger };
   }
+
+  /** The files of `packages/a` in a repository whose root is `workTree`. */
+  async function filesOfPackage(workTree: string | undefined) {
+    await put("package.json", "root");
+    await put("packages/package.json", "middle");
+    await put("packages/a/package.json", "own");
+    const git = new FixedGitFileList(NOT_A_REPOSITORY, new Map(), workTree);
+    const options = { git, logger: new RecordingLogger(), replacer: newReplacer() };
+    return createNodeProjectFiles(join(root, "packages/a"), options);
+  }
+
+  it("readAbove reads the named files above the project up to the root of the repository", async () => {
+    const files = await filesOfPackage(root);
+
+    expect(await files.readAbove(["package.json", "deno.json"])).toEqual([
+      { path: "../package.json", text: "middle" },
+      { path: "../../package.json", text: "root" },
+    ]);
+  });
+
+  it("readAbove reads nothing above the repository, or without one", async () => {
+    const inNested = await filesOfPackage(join(root, "packages"));
+    const inOwn = await filesOfPackage(join(root, "packages/a"));
+    const inNone = await filesOfPackage(undefined);
+
+    expect(await inNested.readAbove(["package.json"])).toEqual([
+      { path: "../package.json", text: "middle" },
+    ]);
+    expect(await inOwn.readAbove(["package.json"])).toEqual([]);
+    expect(await inNone.readAbove(["package.json"])).toEqual([]);
+  });
 
   it("listFiles lists what git lists, without skipped folders, links and deleted files", async () => {
     await put("package.json", "{}");
@@ -239,7 +290,8 @@ describe("NodeProjectFiles", () => {
   function filesWithGit(directory: string) {
     const logger = new RecordingLogger();
     const git = createRealGitFileList(root);
-    return { files: createNodeProjectFiles(join(root, directory), { git, logger }), logger };
+    const options = { git, logger, replacer: newReplacer() };
+    return { files: createNodeProjectFiles(join(root, directory), options), logger };
   }
 
   it("listFiles with git walks a project that the repository around it ignores", async () => {
@@ -351,23 +403,99 @@ describe("NodeProjectFiles", () => {
     expect((await stat(join(root, "scripts/gen.sh"))).mode & 0o777).toBe(0o750);
   });
 
-  it("write does not overwrite a leftover temporary file", async () => {
+  it("write goes on past a leftover temporary file of a killed run", async () => {
     await put("src/a.ts", "old");
-    await put("src/.a.ts.openapi-typesafe-migrate.tmp", "leftover");
+    await put(`src/${temporaryNameOf(GONE_PID)}`, "leftover");
     const { files } = filesWith(NOT_A_REPOSITORY);
 
-    expect(await files.write("src/a.ts", "new")).toEqual({
-      kind: "failed",
-      reason: { kind: "io-error", code: "EEXIST" },
+    expect(await files.write("src/a.ts", "new")).toEqual({ kind: "written" });
+    expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("new");
+    expect(await readdir(join(root, "src"))).toEqual(["a.ts"]);
+  });
+
+  it("write names the temporary files that another run may still use", async () => {
+    const theirs = `src/${temporaryNameOf(RUNNING_PID)}`;
+    await put("src/a.ts", "old");
+    await put(theirs, "theirs");
+    const { files } = filesWith(NOT_A_REPOSITORY);
+
+    expect(await files.write("src/a.ts", "new")).toEqual({ kind: "written", unfinished: [theirs] });
+  });
+
+  it("listFiles leaves temporary files out and names those that may be in use", async () => {
+    const theirs = `src/${temporaryNameOf(RUNNING_PID)}`;
+    await put("src/a.ts", "");
+    await put(theirs, "theirs");
+    await put(`src/${temporaryNameOf(GONE_PID)}`, "leftover");
+    const { files, logger } = filesWith(NOT_A_REPOSITORY);
+    const skipped = [{ path: theirs, reason: { kind: "unfinished-write" } }];
+
+    expect(await files.listFiles()).toEqual({ files: ["src/a.ts"], skipped });
+    expect(logger.events).toContainEqual({
+      level: "warn",
+      event: "file_skipped",
+      fields: skipped[0],
     });
-    expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("old");
+  });
+
+  it("removeLeftovers removes the files of finished runs in every folder, and no other", async () => {
+    const theirs = `src/${temporaryNameOf(RUNNING_PID)}`;
+    await put("src/a.ts", "");
+    await put(theirs, "theirs");
+    await put(`src/${temporaryNameOf(GONE_PID)}`, "leftover");
+    await put(`docs/${temporaryNameOf(GONE_PID)}`, "leftover");
+    const { files } = filesWith(NOT_A_REPOSITORY);
+    await files.listFiles();
+
+    expect(await files.removeLeftovers()).toEqual([]);
+    expect(await readdir(join(root, "docs"))).toEqual([]);
+    expect((await readdir(join(root, "src"))).sort()).toEqual([basename(theirs), "a.ts"].sort());
+  });
+
+  // Root may write to any folder, and Windows has no such permission bits.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "removeLeftovers gives a file that its folder does not let it remove",
+    async () => {
+      const leftover = `src/${temporaryNameOf(GONE_PID)}`;
+      await put(leftover, "leftover");
+      await chmod(join(root, "src"), 0o500);
+      const { files } = filesWith(NOT_A_REPOSITORY);
+      await files.listFiles();
+
+      const kept = await files.removeLeftovers();
+      await chmod(join(root, "src"), 0o700);
+
+      expect(kept).toEqual([leftover]);
+    },
+  );
+
+  // Root may write to any folder, and Windows has no such permission bits.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0).each([
+    ["src/a.ts", "src"],
+    ["a.ts", "."],
+  ])("write to %s names the folder that takes no new file", async (path, folder) => {
+    await put(path, "old");
+    await chmod(join(root, folder), 0o500);
+    const { files } = filesWith(NOT_A_REPOSITORY);
+
+    const failed = await files.write(path, "new");
+    await chmod(join(root, folder), 0o700);
+
+    expect(failed).toEqual({
+      kind: "failed",
+      reason: { kind: "io-error", code: "EACCES", folder },
+    });
+    expect(await readFile(join(root, path), "utf8")).toBe("old");
   });
 
   it("write removes the temporary file when the rename fails", async () => {
     await put("src/a/b.ts", "");
     const { files } = filesWith(NOT_A_REPOSITORY);
 
-    expect(await files.write("src/a", "new")).toMatchObject({ kind: "failed" });
+    const failed = await files.write("src/a", "new");
+
+    expect(failed).toMatchObject({ kind: "failed", reason: { kind: "io-error" } });
+    expect(failed).not.toHaveProperty("reason.blockedBy");
     expect(await readdir(join(root, "src"))).toEqual(["a"]);
   });
 

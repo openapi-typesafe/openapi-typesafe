@@ -50,6 +50,7 @@ const PROBLEMS: readonly FileProblem[] = [
   { kind: "outside-root" },
   { kind: "not-utf-8" },
   { kind: "io-error", code: "EACCES" },
+  { kind: "unfinished-write" },
 ];
 
 describe("skippedMessage", () => {
@@ -61,5 +62,24 @@ describe("skippedMessage", () => {
 describe("writeFailedMessage", () => {
   it("writeFailedMessage describes every reason a file was not written", () => {
     expect(PROBLEMS.map((problem) => writeFailedMessage("a.ts", problem))).toMatchSnapshot();
+  });
+
+  it("writeFailedMessage names the other file that stands in the way", () => {
+    const problem = { kind: "io-error", code: "EPERM", blockedBy: "src/b.ts" } as const;
+
+    expect(writeFailedMessage("src/a.ts", problem)).toBe(
+      "Writing stopped: src/a.ts could not be written (EPERM at src/b.ts).",
+    );
+  });
+
+  it.each([
+    ["src", "the folder src"],
+    [".", "the project folder"],
+  ])("writeFailedMessage names the folder %s that takes no new file", (folder, name) => {
+    const problem = { kind: "io-error", code: "EACCES", folder } as const;
+
+    expect(writeFailedMessage("src/a.ts", problem)).toBe(
+      `Writing stopped: src/a.ts could not be written (EACCES: ${name} takes no new file).`,
+    );
   });
 });

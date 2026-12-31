@@ -1,4 +1,4 @@
-import type { TreeNode } from "../domain/config-tree.js";
+import type { TreeNode, TreeScalar } from "../domain/config-tree.js";
 import { appendAll } from "../domain/list-append.js";
 
 /**
@@ -10,15 +10,25 @@ const NEWLINE = "\n";
 /** What starts a YAML line before its content: the indent and list dashes. */
 const LINE_PREFIX_CHARACTERS: ReadonlySet<string> = new Set([" ", "\t", "-"]);
 
-/** The maps below the roots of documents, in document order (outer before inner). */
-function itemMaps(documents: readonly TreeNode[]): TreeNode[] {
+/** The maps below the roots of documents, in document order (outer before inner), and the texts. */
+interface ItemNodes {
+  readonly maps: readonly TreeNode[];
+  /** The literal block scalars (`run: |`), whose lines are commands of their own. */
+  readonly literals: readonly TreeScalar[];
+}
+
+function itemNodes(documents: readonly TreeNode[]): ItemNodes {
   const found: TreeNode[] = [];
+  const literals: TreeScalar[] = [];
   const pending: [TreeNode, boolean][] = documents.map((root) => [root, true]);
   pending.reverse();
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [node, isRoot] = next;
     if (node.kind === "map" && !isRoot) {
       found.push(node);
+    }
+    if (node.kind === "scalar" && !node.isFolded) {
+      literals.push(node);
     }
     const children = node.kind === "map" ? node.entries.map(({ value }) => value) : [];
     const inner = node.kind === "list" ? [...node.items] : children;
@@ -27,21 +37,26 @@ function itemMaps(documents: readonly TreeNode[]): TreeNode[] {
       inner.reverse().map((child): [TreeNode, boolean] => [child, false]),
     );
   }
-  return found.sort((one, other) => one.start - other.start);
+  return { maps: found.sort((one, other) => one.start - other.start), literals };
 }
+
+/** Lines of a text, from the first to the last. */
+export type LineRange = readonly [number, number];
 
 /**
  * The lines of the innermost item around each line of a YAML text: the innermost map below a
  * root that holds the line's content (after its indent and dashes). One sweep over the lines
  * with a stack of the maps open at each offset; the maps nest, so the top is the innermost.
+ * For a line of a literal block they are the lines around the block (the name of a CI step, its
+ * other keys): a step there is about its own command, and the block may run others.
  */
 export function itemLines(
   text: string,
   documents: readonly TreeNode[],
   lineAt: (at: number) => number,
-): Map<number, readonly [number, number]> {
-  const maps = itemMaps(documents);
-  const items = new Map<number, readonly [number, number]>();
+): Map<number, readonly LineRange[]> {
+  const { maps, literals } = itemNodes(documents);
+  const items = new Map<number, readonly LineRange[]>();
   const open: TreeNode[] = [];
   let next = 0;
   let start = 0;
@@ -58,10 +73,23 @@ export function itemLines(
     }
     const item = open.at(-1);
     if (item !== undefined) {
-      items.set(line, [lineAt(item.start), lineAt(item.end)]);
+      items.set(line, [[lineAt(item.start), lineAt(item.end)]]);
     }
     const end = text.indexOf(NEWLINE, start);
     start = end === -1 ? text.length + 1 : end + 1;
   }
+  for (const { content } of literals) {
+    const block: LineRange = [lineAt(content.start), lineAt(content.end - 1)];
+    for (let line = block[0]; line <= block[1]; line += 1) {
+      items.set(
+        line,
+        (items.get(line) ?? []).flatMap((item) => around(item, block)),
+      );
+    }
+  }
   return items;
 }
+
+/** The lines of an item before and after a block in it. */
+const around = ([first, last]: LineRange, [start, end]: LineRange): LineRange[] =>
+  [[first, start - 1] as const, [end + 1, last] as const].filter(([from, to]) => from <= to);

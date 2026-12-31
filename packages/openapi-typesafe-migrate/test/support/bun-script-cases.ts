@@ -22,7 +22,6 @@ const project = (
   kept: callers.length === 0 ? [] : ["package.json"],
   callers,
   ...(unchanged === undefined ? {} : { unchanged }),
-  fixedIn: 2,
 });
 
 export const BUN_SCRIPT_CASES: readonly CallGraphCase[] = [

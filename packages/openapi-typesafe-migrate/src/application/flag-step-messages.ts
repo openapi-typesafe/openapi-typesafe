@@ -1,4 +1,6 @@
+import { assertNever } from "../domain/assert-never.js";
 import type { OpenEdge } from "../domain/closed-set.js";
+import type { ExtraSchemaStep } from "../domain/extra-schema-step.js";
 import type { RemovedOptionReplacement } from "../domain/generator-options.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../domain/package-names.js";
@@ -133,8 +135,8 @@ function oldFlagLeftMessage(location: string, flag: string): string {
 
 /** An option of openapi-typescript 6 that openapi-typesafe removed (generator-options.ts). */
 const REMOVED_OPTION_NOTE =
-  "is an option of openapi-typescript 6 that openapi-typesafe does not have, so the new " +
-  "generator does not read it:";
+  "is an option of openapi-typescript 6 that openapi-typesafe does not have; the new generator " +
+  "ignores it, reads a word after it as a schema, and stops at a second schema:";
 /** What replaces each removed option, in the words of a step. */
 const REPLACEMENT_NOTES: Readonly<Record<RemovedOptionReplacement, string>> = {
   "redocly-headers":
@@ -143,12 +145,49 @@ const REPLACEMENT_NOTES: Readonly<Record<RemovedOptionReplacement, string>> = {
   none: "nothing replaces it; remove the option",
 };
 
+/** What openapi-typesafe does with a word that openapi-typescript 7 did not read as a schema. */
+const EXTRA_SCHEMA_NOTE = "openapi-typesafe reads it as a schema, so the command fails:";
+const SCHEMA_LIST_NOTE = "or list the schemas under apis in redocly.yaml";
+
+/** The step at a word that openapi-typesafe reads as one schema too many. */
+function extraSchemaMessage({ location, word, reason }: ExtraSchemaStep): string {
+  switch (reason.kind) {
+    case "value-of-unknown-option":
+      return (
+        `${location}: ${word} was the value of ${reason.option}, an option that openapi-typesafe ` +
+        `does not have; ${EXTRA_SCHEMA_NOTE} remove ${reason.option} and ${word}`
+      );
+    case "value-of-boolean-option":
+      return (
+        `${location}: openapi-typescript 7 took ${word} as the value of ${reason.option}, which ` +
+        `needs none; ${EXTRA_SCHEMA_NOTE} remove ${word}`
+      );
+    case "second-schema":
+      return (
+        `${location}: ${word} is a second schema, which openapi-typescript 7 ignored; ` +
+        `openapi-typesafe takes one, so the command fails: remove ${word}, ${SCHEMA_LIST_NOTE}`
+      );
+    case "list-of-schemas":
+      return (
+        `${location}: ${word} may give more than one schema; openapi-typescript 7 read the first ` +
+        `and ignored the others, openapi-typesafe takes one and fails: where it gives several, ` +
+        `name the one to use, ${SCHEMA_LIST_NOTE}`
+      );
+    default:
+      return assertNever(reason);
+  }
+}
+
 type FlagStep =
   | VariableFlagStep
-  | Extract<ManualStep, { kind: "split-flag" | "old-flag-left" | "removed-option" }>;
+  | Extract<
+      ManualStep,
+      { kind: "split-flag" | "old-flag-left" | "removed-option" | "extra-schema" }
+    >;
 
 const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "removed-option",
+  "extra-schema",
   "flags-in-variable",
   "variable-not-only-generator",
   "value-reader",
@@ -167,6 +206,10 @@ export const isFlagStep = (step: ManualStep): step is FlagStep => FLAG_STEP_KIND
  * flag in version 7, so it gets what version 7 did with it and both ways, as at its own step.
  */
 export const flagRenames = (flags: readonly string[]): string => flags.map(flagRename).join(", ");
+
+/** The end of a step at a kept program: the old flags after it, which change with it. */
+export const keptFlagsNote = (flags: readonly string[] | undefined): string =>
+  flags === undefined || flags.length === 0 ? "" : `, and rename ${flagRenames(flags)}`;
 
 /** One old flag of `flagRenames` (above). */
 function flagRename(flag: string): string {
@@ -232,6 +275,9 @@ export function flagStepMessage(step: FlagStep): string {
   if (step.kind === "removed-option") {
     const replacement = REPLACEMENT_NOTES[step.replacement];
     return `${step.location}: ${step.option} ${REMOVED_OPTION_NOTE} ${replacement}`;
+  }
+  if (step.kind === "extra-schema") {
+    return extraSchemaMessage(step);
   }
   if (step.kind === "old-flag-left") {
     return oldFlagLeftMessage(step.location, step.flag);

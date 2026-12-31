@@ -108,9 +108,19 @@ async function readForPlan(
   if (!isNeeded) {
     return { namesOriginal, roots: [] };
   }
-  const parsed = readingFile(path, () => source.read?.(read.text, dependencies.readers));
-  const roots = parsed?.kind === "read" ? parsed.documents.filter(isMap) : undefined;
+  const { readers } = dependencies;
+  const roots = readingFile(path, () => documentRoots(read.text, source, readers));
   return { namesOriginal, roots };
+}
+
+/** The parsed roots of a manifest or an import map, or undefined when it cannot be parsed. */
+export function documentRoots(
+  text: string,
+  source: PlanSource,
+  readers: DocumentReaders,
+): readonly TreeMap[] | undefined {
+  const parsed = source.read?.(text, readers);
+  return parsed?.kind === "read" ? parsed.documents.filter(isMap) : undefined;
 }
 
 /** The files at a workspace root where pnpm and yarn keep the workspace's catalogs. */
@@ -134,7 +144,7 @@ const DECLARED_NAMES: Readonly<
 > = { manifest: declaredNames, "import-map": importMapNames, catalogs: undefined };
 
 /** What a manifest or an import map declares; nothing for a file of another role. */
-function declarationsOf(
+export function declarationsOf(
   path: string,
   role: PlanSource["role"],
   roots: readonly TreeMap[] | undefined,
