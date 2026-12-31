@@ -50,6 +50,7 @@ exports[`stepAnswers > the samples hold every kind of step 1`] = `
   "peer-dependency-renamed",
   "pinned-package",
   "reference-not-read",
+  "refused-flag",
   "removed-option",
   "removed-package-kept",
   "script-not-shell",

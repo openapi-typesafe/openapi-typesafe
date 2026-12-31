@@ -150,6 +150,12 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
     option: "--http-method",
     replacement: "none",
   },
+  "refused-flag": {
+    kind: "refused-flag",
+    location: "gen.sh:2",
+    flag: "--enum=1",
+    reason: { kind: "boolean-value", option: "--enum" },
+  },
   "extra-schema": {
     kind: "extra-schema",
     location: "gen.sh:2",

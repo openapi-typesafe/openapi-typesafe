@@ -91,6 +91,14 @@ const letterSpellings = (letter: string): string[] => [
   `${LONG_PREFIX}${letter}`,
 ];
 
+/** The options that name a file, as written, each with its long name. */
+export const LOCATION_OPTIONS: ReadonlyMap<string, "output" | "redocly"> = new Map([
+  ...[...longSpellings("output"), ...letterSpellings("o")].map((name) => [name, "output"] as const),
+  ...[...longSpellings("redocly"), ...letterSpellings("c")].map(
+    (name) => [name, "redocly"] as const,
+  ),
+]);
+
 const withArity = (names: readonly string[], arity: OptionArity) =>
   names.map((name) => [name, arity] as const);
 

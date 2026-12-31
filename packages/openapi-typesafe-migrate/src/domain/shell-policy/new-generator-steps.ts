@@ -3,12 +3,13 @@ import { REMOVED_OPTIONS } from "../generator-options.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenSpanOf } from "../word-places.js";
 import { extraSchemaWords } from "./extra-schema-words.js";
+import { refusedFlags } from "./refused-flags.js";
 import type { KnowledgeSources } from "./word-knowledge.js";
 
 /**
  * The steps at the words of a run of the generator that no rename makes right for openapi-typesafe:
- * the options it does not have and the words it reads as one schema too many. They are given
- * whether the run is renamed or keeps its name.
+ * the options it does not have, the flags it refuses and the words it reads as one schema too
+ * many. They are given whether the run is renamed or keeps its name.
  */
 
 const OPTION_VALUE = "=";
@@ -53,8 +54,16 @@ function extraSchemaSteps(argv: readonly ShellWord[], context: StepContext): Fin
   });
 }
 
+/** A step at each flag that openapi-typesafe refuses. */
+const refusedFlagSteps = (argv: readonly ShellWord[], context: StepContext): Finding[] =>
+  refusedFlags(argv, context).map(({ word, flag, reason }) => {
+    const location = context.locate(word.start);
+    return { offset: word.start, manualStep: { kind: "refused-flag", location, flag, reason } };
+  });
+
 /** The steps of one argv (above). */
 export const newGeneratorSteps = (argv: readonly ShellWord[], context: StepContext): Finding[] => [
   ...removedOptionSteps(argv, context.locate),
+  ...refusedFlagSteps(argv, context),
   ...extraSchemaSteps(argv, context),
 ];

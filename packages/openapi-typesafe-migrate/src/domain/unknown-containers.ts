@@ -11,8 +11,8 @@ import type { ShellWord } from "./shell-word-parts.js";
  * `args` alone, and another Compose file may set the entrypoint or command of a service. Its
  * renames, as the tool reads the container as written, become one manual step. Where another
  * file may give the entrypoint, the old flags of the generator in the container are named too:
- * that entrypoint may be the generator. A word that the new generator does not read, or takes for
- * a schema too many, needs no rename: it keeps its own step.
+ * that entrypoint may be the generator. A word that the new generator does not
+ * read, refuses or takes for a schema too many, needs no rename: it keeps its own step.
  */
 
 /** What an unknown container was read as, with the program it names. */
@@ -39,6 +39,7 @@ const flagRenames = (words: readonly ShellWord[]): WordRename[] =>
 /** The steps about words that the new generator reads in another way (new-generator-steps.ts). */
 const NEW_GENERATOR_KINDS: ReadonlySet<ManualStep["kind"] | undefined> = new Set([
   "removed-option",
+  "refused-flag",
   "extra-schema",
 ] as const);
 

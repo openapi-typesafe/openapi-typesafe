@@ -6,6 +6,7 @@ import type { KeptPackageStep, KeptProgramStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { OlderPackagesStep } from "./older-packages.js";
 import type { OuterDeclarationStep } from "./outer-declaration-step.js";
+import type { RefusedFlagStep } from "./refused-flag-step.js";
 import type { RemovedOptionStep } from "./removed-option-step.js";
 import type { ProvenRename } from "./rename-proof.js";
 import type { SourcePathStep } from "./source-path-steps.js";
@@ -178,6 +179,7 @@ export type ManualStep =
    */
   | { readonly kind: "old-flag-left"; readonly location: string; readonly flag: string }
   | RemovedOptionStep
+  | RefusedFlagStep
   | ExtraSchemaStep
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,

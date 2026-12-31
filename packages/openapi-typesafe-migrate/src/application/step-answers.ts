@@ -107,6 +107,7 @@ const ANSWER_RULES: AnswerRules = {
   "split-flag": ({ flag }) => flags([flag]),
   "old-flag-left": ({ flag }) => flags([flag]),
   "removed-option": nothing,
+  "refused-flag": nothing,
   "extra-schema": nothing,
   "shared-container-text": renamed,
   "included-text-differs": renamed,

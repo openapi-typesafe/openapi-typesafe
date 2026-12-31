@@ -5,6 +5,7 @@ import type { RemovedOptionReplacement } from "../domain/generator-options.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../domain/package-names.js";
 import type { VariableFlagStep } from "../domain/variable-flag-steps.js";
+import { refusedFlagMessage } from "./refused-flag-message.js";
 import { splitFlagNote } from "./written-pieces-text.js";
 
 /** The messages of the steps about old flags that the tool kept where they are written. */
@@ -188,11 +189,12 @@ type FlagStep =
   | VariableFlagStep
   | Extract<
       ManualStep,
-      { kind: "split-flag" | "old-flag-left" | "removed-option" | "extra-schema" }
+      { kind: "split-flag" | "old-flag-left" | "removed-option" | "refused-flag" | "extra-schema" }
     >;
 
 const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "removed-option",
+  "refused-flag",
   "extra-schema",
   "flags-in-variable",
   "variable-not-only-generator",
@@ -281,6 +283,9 @@ export function flagStepMessage(step: FlagStep): string {
   if (step.kind === "removed-option") {
     const replacement = REPLACEMENT_NOTES[step.replacement];
     return `${step.location}: ${step.option} ${REMOVED_OPTION_NOTE} ${replacement}`;
+  }
+  if (step.kind === "refused-flag") {
+    return refusedFlagMessage(step);
   }
   if (step.kind === "extra-schema") {
     return extraSchemaMessage(step);
