@@ -2,7 +2,7 @@ import type { CatalogStep } from "./catalog-step.js";
 import type { ConfigNameStep } from "./config-name-step.js";
 import type { ExtraSchemaStep } from "./extra-schema-step.js";
 import type { GuardedRunStep } from "./guarded-run-step.js";
-import type { KeptPackageStep } from "./kept-package-step.js";
+import type { KeptPackageStep, KeptProgramStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { OlderPackagesStep } from "./older-packages.js";
 import type { OuterDeclarationStep } from "./outer-declaration-step.js";
@@ -94,7 +94,8 @@ export type Change =
  * with it; `searchPath`: a PATH change before it or before `pathUse`, where a variable that
  * holds it runs, search-path.ts), in an ignored file, or left after the run (old-name-left).
  */
-type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
+export type OldNameStepKind =
+  "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
 
 /**
  * Why a word after the generator may hold old flags that the tool cannot see: its value is not
@@ -137,16 +138,10 @@ export type ManualStep =
   /** A package manager setting (not an override) that names an old package. */
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
   | ConfigNameStep
-  /** `npx openapi-typescript@7`; `newVersion` as in kept-package-step.ts. */
-  | {
-      readonly kind: "versioned-command";
-      readonly location: string;
-      readonly newVersion?: string;
-    }
+  | KeptProgramStep
   | VariableFlagStep
   /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
   | KeptPackageStep
-  | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
   | GuardedRunStep
   | {
       readonly kind: OldNameStepKind;

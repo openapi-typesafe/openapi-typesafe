@@ -1,6 +1,8 @@
 import type { Finding } from "../argument-findings.js";
+import { HOST_VALUE } from "../host-words.js";
 import type { ManualStep } from "../migration-findings.js";
 import type { Span } from "../source/span.js";
+import { hideUrlCredentials } from "../url-credentials.js";
 import type { WordSpan } from "../word-places.js";
 
 /**
@@ -72,7 +74,7 @@ export function wholeWordSpan(text: string, span: Span): Span {
   return { start, end: endBeforeLineBreaks(text, start, wholeEnd(text, span.end)) };
 }
 
-/** A step with the word it names as `text`. Only these kinds name a word of a command. */
+/** A step with the word it names as `text`. Every kind that names a word of a command is here. */
 function namingStep(step: ManualStep, text: string): ManualStep {
   switch (step.kind) {
     case "old-name-in-command":
@@ -81,6 +83,17 @@ function namingStep(step: ManualStep, text: string): ManualStep {
       return { ...step, variable: text };
     case "old-package-file":
       return { ...step, path: text };
+    case "extra-schema":
+      return { ...step, word: hideUrlCredentials(text) };
+    case "flags-in-variable":
+      return { ...step, variable: text };
+    case "guarded-run-kept":
+      return { ...step, testWord: text };
+    case "pinned-package":
+      return { ...step, program: text };
+    case "old-flag-left":
+      // A flag is named by the text the program gets, unless a language fills a part of it.
+      return step.flag.includes(HOST_VALUE) ? { ...step, flag: text } : step;
     default:
       return step;
   }

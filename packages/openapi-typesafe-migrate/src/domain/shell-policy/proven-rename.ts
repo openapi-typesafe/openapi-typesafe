@@ -63,7 +63,8 @@ function spelledStep(knowledge: WordKnowledge, flags: readonly string[], locate:
     variable: word.raw,
     flags,
   };
-  return { offset: word.start, manualStep, blockerSpan: writtenSpanOf(word) };
+  const wordSpan = writtenSpanOf(word);
+  return { offset: word.start, manualStep, wordSpan, blockerSpan: wordSpan };
 }
 
 /**
@@ -160,7 +161,7 @@ function namedBlocker(findings: readonly Finding[], refused: readonly OpenWord[]
 }
 
 /** The findings and refusals of the words after a program. */
-function readArgv(input: RenameInput, context: ArgvContext): ReadArgv {
+function readArgv(input: Pick<RenameInput, "argv" | "place">, context: ArgvContext): ReadArgv {
   const { argv, place } = input;
   const { locate, variables } = context;
   const words = argv.map((word) => knownWord(word, context));
@@ -235,6 +236,33 @@ function keptNameStep(input: RenameInput, at: KeptName, argv: ReadArgv): Finding
     manualStep,
     wordSpan: { start: rename.start, end: rename.end },
     ...(blockerSpan === undefined ? {} : { blockerSpan }),
+  };
+}
+
+/** What the words after a kept program need where the program is changed by hand. */
+export interface KeptRun {
+  /** The old flags among them, which the step of the program names with it. */
+  readonly flags: readonly string[];
+  /** The steps of the other words: a flag's odd spelling, an option or a schema too many. */
+  readonly findings: readonly Finding[];
+}
+
+/**
+ * The words after a program that the tool keeps for a reason of its own (a pinned version, a
+ * path of the old package): they are read as those of a run it renames, so the steps name all
+ * that must change with the program.
+ */
+export function keptRun(
+  input: Omit<RenameInput, "rename" | "others">,
+  context: ArgvContext,
+): KeptRun {
+  const { findings } = readArgv(input, context);
+  return {
+    flags: [...new Set(oldFlags(findings))],
+    findings: [
+      ...findings.filter((finding) => !isFlagFinding(finding)),
+      ...newGeneratorSteps(input.argv, context),
+    ],
   };
 }
 

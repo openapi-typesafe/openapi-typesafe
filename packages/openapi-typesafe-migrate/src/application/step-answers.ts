@@ -85,10 +85,13 @@ const ANSWER_RULES: AnswerRules = {
   "old-peer-needed": field,
   "pattern-names-package": ({ name }) => names(name),
   "config-names-package": (step) => names(...step.names),
-  "versioned-command": () => names(GENERATOR_COMMAND),
-  "pinned-package": ({ name, program }) => names(name, ...(program === undefined ? [] : [program])),
+  "versioned-command": (step) => keptGenerator(step.flags ?? []),
+  "pinned-package": (step) => ({
+    names: [step.name, ...(step.program === undefined ? [] : [step.program])],
+    flags: bareFlags(step.flags ?? []),
+  }),
   "removed-package-kept": ({ name }) => names(name),
-  "old-package-file": anyName,
+  "old-package-file": (step) => ({ names: "any", flags: bareFlags(step.flags ?? []) }),
   "flags-in-variable": (step) => flags(step.flags),
   "variable-not-only-generator": (step) =>
     step.keptAt === undefined ? flags(step.flags) : keptGenerator(step.flags),

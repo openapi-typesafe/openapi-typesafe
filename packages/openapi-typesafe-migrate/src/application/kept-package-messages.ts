@@ -1,5 +1,6 @@
 import type { ManualStep } from "../domain/migration-findings.js";
 import { MIGRATED_GENERATOR_COMMAND, PACKAGE_RENAMES } from "../domain/package-names.js";
+import { keptFlagsNote } from "./flag-step-messages.js";
 
 /** The text of a step on a package command that the tool kept (CODING_PRINCIPLES 7.8). */
 
@@ -30,5 +31,6 @@ export function keptPackageMessage(
   return step.program === undefined
     ? `${pinned}: change it to ${successor}`
     : `${pinned} and runs its program ${step.program}: ${PINNED_PROGRAM_NOTE} ` +
-        `${successor} and the program to ${MIGRATED_GENERATOR_COMMAND}`;
+        `${successor} and the program to ${MIGRATED_GENERATOR_COMMAND}` +
+        keptFlagsNote(step.flags);
 }

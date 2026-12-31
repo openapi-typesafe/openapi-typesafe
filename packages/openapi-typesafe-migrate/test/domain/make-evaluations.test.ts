@@ -141,7 +141,7 @@ describe("eval calls in eval text", () => {
 
     const word = glued.endsWith("V") ? `openapi-typescript${glued}` : `${glued}openapi-typescript`;
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "Makefile:1", word },
+      expect.objectContaining({ kind: "old-name-in-command", location: "Makefile:1", word }),
     ]);
   });
 });

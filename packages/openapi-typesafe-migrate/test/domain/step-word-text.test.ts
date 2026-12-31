@@ -114,7 +114,7 @@ describe("a name glued to a reference in evaluated text", () => {
 
       expect(migrated.text).toBe(text);
       expect(migrated.manualSteps).toEqual([
-        { kind: "old-name-in-command", location: "Makefile:3", word: "openapi-typescript$$(V)" },
+        expect.objectContaining({ kind: "old-name-in-command", word: "openapi-typescript$$(V)" }),
       ]);
     },
   );

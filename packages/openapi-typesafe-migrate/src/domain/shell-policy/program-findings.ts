@@ -3,13 +3,14 @@ import { inlineCodeFindings } from "../command-migration.js";
 import { commandRoles } from "../command-roles.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
 import { inlineCode } from "../inline-code.js";
+import { namesGeneratorProgram } from "../program-paths.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Decision } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { expandedName, programPathFindings, variableUseFindings } from "./held-path-uses.js";
 import { composedDecision, policyWord } from "./program-decisions.js";
-import { type IsWrittenAsIs, provenFindings } from "./proven-rename.js";
+import { type IsWrittenAsIs, type KeptRun, keptRun, provenFindings } from "./proven-rename.js";
 import type { PathContext } from "./search-path.js";
 
 /**
@@ -49,24 +50,81 @@ interface ReadProgram {
   readonly variable: VariableProgramUse | undefined;
 }
 
+/** The program at `index` with the words after it, and what they are read with. */
+function programArgv(
+  invocation: Invocation,
+  read: Omit<ReadProgram, "decision">,
+  context: CommandContext,
+) {
+  const { words } = invocation;
+  const { index, variable } = read;
+  const program = words[index] as ShellWord;
+  const places = new Map(words.map((word, at) => [word, at]));
+  const readsCopiedSlot = (word: ShellWord) =>
+    context.readsCopiedSlot?.(invocation, places.get(word) ?? -1) === true;
+  const { placeholderArgs } = invocation.script;
+  return {
+    input: { program, argv: words.slice(index + 1), place: programPlace(program, variable) },
+    context: { ...context, placeholderArgs, readsCopiedSlot },
+  };
+}
+
+/** What a kept command that runs the old generator needs besides its name, or undefined. */
+export function keptGeneratorRun(
+  invocation: Invocation,
+  context: CommandContext,
+): KeptRun | undefined {
+  const index = commandRoles(invocation.words).program;
+  const program = invocation.words[index ?? -1];
+  if (index === undefined || program === undefined || !namesGeneratorProgram(program)) {
+    return undefined;
+  }
+  const argv = programArgv(invocation, { index, variable: undefined }, context);
+  return keptRun(argv.input, argv.context);
+}
+
+/** The finding of a kept program, its step with the old flags kept with it. */
+function withKeptFlags(finding: Finding, flags: readonly string[]): Finding {
+  const step = finding.manualStep;
+  if (step === undefined || flags.length === 0) {
+    return finding;
+  }
+  switch (step.kind) {
+    case "versioned-command":
+    case "old-package-file":
+      return { ...finding, manualStep: { ...step, flags } };
+    case "old-name-in-command":
+      return { ...finding, manualStep: { ...step, keptFlags: flags } };
+    default:
+      return finding;
+  }
+}
+
+/** The findings of a program that the policy keeps, and of the words after the generator. */
+function keptProgramFindings(
+  invocation: Invocation,
+  read: Pick<ReadProgram, "index" | "decision">,
+  context: CommandContext,
+): Finding[] {
+  const program = invocation.words[read.index] as ShellWord;
+  const found = decisionFinding(read.decision, program, context.locate);
+  const run = found.length === 0 ? undefined : keptGeneratorRun(invocation, context);
+  return run === undefined
+    ? found
+    : [...found.map((finding) => withKeptFlags(finding, run.flags)), ...run.findings];
+}
+
 /** The findings of the program word and of its argv, with the rename proven or refused. */
 function argvFindings(invocation: Invocation, read: ReadProgram, context: CommandContext) {
-  const { words } = invocation;
-  const { index, decision, variable } = read;
-  const program = words[index] as ShellWord;
+  const { decision, variable } = read;
+  const argv = programArgv(invocation, read, context);
+  const { program } = argv.input;
   const rename = decision.kind === "rename" ? decision.span : undefined;
   const found = rename === undefined ? decisionFinding(decision, program, context.locate) : [];
   // Never a rename across a hole: a step, unless the policy gave one (`pkg@${{ matrix.v }}`).
   const isHoleStep = variable?.isHoleValue === true && found.length === 0 && rename === undefined;
   const others = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, context.locate) : found;
-  const places = new Map(words.map((word, at) => [word, at]));
-  const readsCopiedSlot = (word: ShellWord) =>
-    context.readsCopiedSlot?.(invocation, places.get(word) ?? -1) === true;
-  const { placeholderArgs } = invocation.script;
-  const argvContext = { ...context, placeholderArgs, readsCopiedSlot };
-  const place = programPlace(program, variable);
-  const input = { program, rename, others, argv: words.slice(index + 1), place };
-  return provenFindings(input, argvContext);
+  return provenFindings({ ...argv.input, rename, others }, argv.context);
 }
 
 /** Whether a finding is a program word's own: its rename, or the step that keeps its name. */
@@ -104,7 +162,7 @@ export function programFindings(invocation: Invocation, context: CommandContext)
     return pathStep;
   }
   if (decision.kind !== "rename" && (variable === undefined || variable.program === "other")) {
-    return decisionFinding(decision, program, locate);
+    return keptProgramFindings(invocation, read, context);
   }
   const found = argvFindings(invocation, read, context);
   return variable === undefined

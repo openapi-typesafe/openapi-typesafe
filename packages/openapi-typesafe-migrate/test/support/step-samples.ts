@@ -69,12 +69,13 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
     location: "biome.json:3",
     names: ["openapi-fetch"],
   },
-  "versioned-command": { kind: "versioned-command", location: "ci.yml:3" },
+  "versioned-command": { kind: "versioned-command", location: "ci.yml:3", flags: ["-it"] },
   "pinned-package": {
     kind: "pinned-package",
     location: "ci.yml:3",
     name: "openapi-fetch",
     program: "openapi-typescript",
+    flags: ["-it"],
   },
   "removed-package-kept": {
     kind: "removed-package-kept",
@@ -85,6 +86,7 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
     kind: "old-package-file",
     location: "ci.yml:3",
     path: "node_modules/openapi-typescript/bin/cli.js",
+    flags: ["-it"],
   },
   "flags-in-variable": {
     kind: "flags-in-variable",

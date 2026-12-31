@@ -6,6 +6,7 @@ import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import { WRITERS } from "../shell-invocations/producer-texts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { lastAtMost } from "../source/span-cover.js";
+import { writtenSpanOf } from "../word-places.js";
 import { decide } from "./decide.js";
 import { fileTestOperands } from "./file-tests.js";
 import { policyWord } from "./program-decisions.js";
@@ -139,7 +140,10 @@ function keepGroup(keeper: Keeper, found: TextFindings) {
   );
   const kept: KeptWith = { keptBy, test: locate(word.start), testWord: word.raw, runs: places };
   for (const member of members) {
-    const step = (offset: number) => keptStep(offset, kept, locate);
+    const step = (offset: number): Finding => ({
+      ...keptStep(offset, kept, locate),
+      wordSpan: writtenSpanOf(word),
+    });
     found.set(member, keptRunFindings(found.get(member) ?? [], step));
   }
 }

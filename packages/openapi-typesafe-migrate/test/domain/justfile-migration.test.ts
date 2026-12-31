@@ -460,7 +460,7 @@ describe("migrateJustfile and holes in nested text", () => {
     const text = lines('JV := "x"', "gen:", "    #!/usr/bin/env bash", `    ${line}`);
 
     expect(migrateJustfile(text, "justfile").manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "justfile:4", word },
+      expect.objectContaining({ kind: "old-name-in-command", location: "justfile:4", word }),
     ]);
   });
 });

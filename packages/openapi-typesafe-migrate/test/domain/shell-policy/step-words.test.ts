@@ -57,7 +57,7 @@ describe("the steps of a shell script", () => {
     const text = 'echo `x\nX=$(pnpm exec openapi-typescript"\\$(V)" a.yaml -it)\necho `x\n';
 
     expect(scriptFindings(text, String).manualSteps).toEqual([
-      { kind: OLD_NAME, location: "22", word: 'openapi-typescript"\\$(V)"' },
+      { kind: OLD_NAME, location: "22", word: 'openapi-typescript"\\$(V)"', keptFlags: ["-it"] },
     ]);
   });
 

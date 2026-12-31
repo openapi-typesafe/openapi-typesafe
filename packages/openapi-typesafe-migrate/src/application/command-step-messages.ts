@@ -2,7 +2,7 @@ import { assertNever } from "../domain/assert-never.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { lineList } from "./also-lines.js";
 import { composeStepMessage } from "./container-step-messages.js";
-import { flagStepMessage, isFlagStep } from "./flag-step-messages.js";
+import { flagStepMessage, isFlagStep, keptFlagsNote } from "./flag-step-messages.js";
 import { guardedRunMessage } from "./guarded-run-messages.js";
 import { oldNameNote } from "./kept-name-messages.js";
 import { keptPackageMessage, UNKNOWN_VERSION } from "./kept-package-messages.js";
@@ -102,7 +102,7 @@ function oldNameStepMessage(
     case "guarded-run-kept":
       return guardedRunMessage(step);
     case "old-package-file":
-      return `${step.location}: ${step.path} ${OLD_FILE_NOTE}`;
+      return `${step.location}: ${step.path} ${OLD_FILE_NOTE}${keptFlagsNote(step.flags)}`;
     case "old-name-in-command":
       return `${step.location}: ${namedWord(step)} ${oldNameNote(step)}`;
     case "ignored-file-names-package":
@@ -142,7 +142,8 @@ function commandTextMessage(
   step: Extract<ManualStep, { kind: "versioned-command" | "command-string" }>,
 ): string {
   return step.kind === "versioned-command"
-    ? `${step.location} ${PINNED_NOTE}@${step.newVersion ?? UNKNOWN_VERSION}`
+    ? `${step.location} ${PINNED_NOTE}@${step.newVersion ?? UNKNOWN_VERSION}` +
+        keptFlagsNote(step.flags)
     : `line ${step.line}: ${COMMAND_STRING_NOTE} "${step.to}"`;
 }
 

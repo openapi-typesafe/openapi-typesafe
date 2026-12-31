@@ -25,7 +25,7 @@ import { heldPathFindings, withHeld } from "./held-path-uses.js";
 import { otherWordFindings } from "./other-word-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { isPinnedLaunch, withPinnedProgram } from "./pinned-launches.js";
-import { type CommandContext, programFindings } from "./program-findings.js";
+import { type CommandContext, keptGeneratorRun, programFindings } from "./program-findings.js";
 import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
@@ -79,6 +79,7 @@ function invocationFindings(invocation: Invocation, context: CommandContext) {
     ? withPinnedProgram(packages, {
         program,
         lastLocation: locate((invocation.words.at(-1) ?? program).start),
+        run: keptGeneratorRun(invocation, context),
       })
     : [...found, ...otherWordFindings(invocation, handled, locate, context.isWrittenAsIs)];
   const holder = invocation.heldBy?.find((name) => name !== "");
