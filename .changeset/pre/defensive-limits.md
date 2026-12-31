@@ -14,3 +14,6 @@ Limits for documents you did not write:
   (`SCHEMA_REF_INVALID`), a key such as `valueOf` inside an `x-` extension or an example
   (`SCHEMA_KEY_UNSUPPORTED`) and YAML alias bombs (`SCHEMA_PARSE_FAILED`) fail with these typed
   errors instead of a crash or a hang.
+- `@redocly/openapi-core` is 1.34.25 or newer, whose `js-yaml` shortens a long list used as a mapping
+  key. In older versions a YAML file of 1 MB can use up the memory of the process
+  ([GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j)).
