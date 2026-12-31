@@ -75,6 +75,18 @@ describe("migratePackageManifest and older packages", () => {
     ]);
   });
 
+  it.each([
+    ["1.0.0", " (1.0.0 was published before 0.5.1): update"],
+    ["0.5.3", ": update"],
+  ])(
+    "migratePackageManifest explains openapi-react-query %s, whose number misleads",
+    (spec, end) => {
+      const steps = olderSteps({ dependencies: { "openapi-react-query": spec } });
+
+      expect(steps.map(manualStepMessage)[0]).toContain(`"${spec}" is older than 0.5.4${end}`);
+    },
+  );
+
   it("migratePackageManifest says what -c named before openapi-typescript 6", () => {
     const steps = olderSteps({ devDependencies: { "openapi-typescript": "^4.0.2" } });
 

@@ -13,9 +13,14 @@ import { bareRange } from "./version-spec.js";
 const CONTINUED_LINES: ReadonlyMap<string, VersionLine> = new Map([
   ["openapi-typescript", { from: [7, 0, 0], below: NO_LIMIT }],
   ["openapi-fetch", { from: [0, 17, 0], below: NO_LIMIT }],
-  // openapi-react-query 1.0.0 was published before 0.5.1.
+  // Its 1.0.0 is an early version (MISNUMBERED).
   ["openapi-react-query", { from: [0, 5, 4], below: [1, 0, 0] }],
   ["openapi-typescript-helpers", { from: [0, 1, 0], below: NO_LIMIT }],
+]);
+
+/** Versions with a higher number than later ones: openapi-react-query 1.0.0 came before 0.5.1. */
+const MISNUMBERED: ReadonlyMap<string, Misnumbered> = new Map([
+  ["openapi-react-query", { version: "1.0.0", publishedBefore: "0.5.1" }],
 ]);
 
 const VERSION_SEPARATOR = ".";
@@ -23,6 +28,12 @@ const GENERATOR = "openapi-typescript";
 /** The generator versions that took `-c` as the path of the Prettier config: before 6. */
 const PRETTIER_CONFIG_VERSIONS: VersionLine = { from: [0, 0, 0], below: [6, 0, 0] };
 const LATER_GENERATORS: VersionLine = { from: PRETTIER_CONFIG_VERSIONS.below, below: NO_LIMIT };
+
+/** A version that is older than its number says. */
+export interface Misnumbered {
+  readonly version: string;
+  readonly publishedBefore: string;
+}
 
 /** A dependency on an original package that is older than its successor continues. */
 export interface OlderPackage {
@@ -33,6 +44,8 @@ export interface OlderPackage {
   readonly continued: string;
   /** Whether `-c` of that generator named the Prettier config, not the Redocly config. */
   readonly tookPrettierConfig: boolean;
+  /** The version the range names, where its number is higher than that of later versions. */
+  readonly misnumbered?: Misnumbered;
 }
 
 /** The step at a file that declares such dependencies: one for all of them. */
@@ -57,11 +70,14 @@ export function olderPackage(name: string, spec: string): OlderPackage | undefin
   if (line === undefined || range === undefined || overlaps(range, line)) {
     return undefined;
   }
+  const misnumbered = MISNUMBERED.get(installed.name);
+  const isMisnumbered = overlaps(range, { from: line.below, below: NO_LIMIT });
   return {
     name: installed.name,
     spec,
     continued: line.from.join(VERSION_SEPARATOR),
     tookPrettierConfig: installed.name === GENERATOR && !overlaps(range, LATER_GENERATORS),
+    ...(misnumbered === undefined || !isMisnumbered ? {} : { misnumbered }),
   };
 }
 

@@ -35,8 +35,9 @@ function changesSection(reports: readonly FileReport[]): string[] {
 }
 
 function manualStepsSection(reports: readonly FileReport[]): string[] {
+  const files = new Set(reports.map(({ path }) => path));
   const steps = reports.flatMap((report) =>
-    manualStepMessages(report.manualSteps).map((message) => `  ${report.path}: ${message}`),
+    manualStepMessages(report.manualSteps, files).map((message) => `  ${report.path}: ${message}`),
   );
   return steps.length === 0 ? [] : ["Manual steps:", ...steps, ""];
 }

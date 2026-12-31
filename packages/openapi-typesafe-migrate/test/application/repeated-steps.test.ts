@@ -11,6 +11,8 @@ const left = (location: string, word = "openapi-typescript"): ManualStep => ({
   word,
 });
 
+const FILES: ReadonlySet<string> = new Set(["a.go", "b.go"]);
+
 const inSource: ManualStep[] = [
   { kind: "command-string", line: 3, to: "npx openapi-typesafe a.yaml" },
   { kind: "options-not-inspected", line: 3 },
@@ -31,7 +33,7 @@ describe("manualStepMessages", () => {
     const other = left("a.go:12", "./openapi-typescript");
     const steps = [left("a.go:8"), other, left("a.go:10"), left("a.go:10")];
 
-    expect(manualStepMessages(steps)).toEqual([
+    expect(manualStepMessages(steps, FILES)).toEqual([
       manualStepMessage(left("a.go:8, 10")),
       manualStepMessage(other),
     ]);
@@ -40,8 +42,8 @@ describe("manualStepMessages", () => {
   it.each(inSource)("manualStepMessages names all lines of repeated $kind steps", (step) => {
     const message = manualStepMessage(step);
 
-    expect(manualStepMessages([step])).toEqual([message]);
-    expect(manualStepMessages([step, { ...step, line: 9 } as ManualStep])).toEqual([
+    expect(manualStepMessages([step], FILES)).toEqual([message]);
+    expect(manualStepMessages([step, { ...step, line: 9 } as ManualStep], FILES)).toEqual([
       message.replace("line 3:", "lines 3, 9:"),
     ]);
     expect(message.startsWith("line 3:")).toBe(true);
@@ -50,14 +52,15 @@ describe("manualStepMessages", () => {
   it("manualStepMessages keeps steps at keys, and steps of another kind or file, apart", () => {
     const steps: ManualStep[] = [
       left("scripts.a"),
-      left("scripts.a"),
+      left("scripts.gen:1"),
+      left("scripts.gen:2"),
       left("a.go:1"),
       left("b.go:1"),
       { kind: "versioned-command", location: "a.go:1" },
       { kind: "peer-dependency-renamed", name: "openapi-typesafe-fetch" },
     ];
 
-    expect(manualStepMessages(steps)).toEqual(steps.map(manualStepMessage));
+    expect(manualStepMessages(steps, FILES)).toEqual(steps.map(manualStepMessage));
   });
 
   it("renderReport prints one line for the repeated steps of a file", () => {
