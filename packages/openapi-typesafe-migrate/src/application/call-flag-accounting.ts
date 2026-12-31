@@ -48,6 +48,7 @@ const TOML_FILE_RE = /\.toml$/;
 const MAKE_REFERENCE_RE = /\$[({]([A-Za-z_][\w.-]*)[)}]/g;
 const RECIPE_PREFIX = "\t";
 const VALUE_MARK = "=";
+const FLAG_MARK = "-";
 
 /** The lines of a file that a renamed generator command of the plan is on. */
 const renamedLines = (file: CallScanFile): number[] =>
@@ -108,13 +109,23 @@ function taskCallees({ path, text, changes }: CallScanFile): ReachedCallee[] {
   return [...new Set(names)].map((name) => ({ kind: "task", name, ...place }));
 }
 
-/** The old flags that `NAME=flag` words give the variables a target reads. */
+/**
+ * The old flags that `NAME=flag` words give the variables a target reads. The scan parts words at
+ * quotes, so the flags right after one are of its value too (`F='--enum -it'`).
+ */
 function setFlags(words: readonly string[], variables: ReadonlySet<string>): string[] {
-  return words.flatMap((word) => {
-    const mark = word.indexOf(VALUE_MARK);
-    const flag = word.slice(mark + 1);
-    return mark > 0 && variables.has(word.slice(0, mark)) && FLAG_RENAMES.has(flag) ? [flag] : [];
-  });
+  const flags: string[] = [];
+  let isValue = false;
+  for (const word of words) {
+    const mark = word.startsWith(FLAG_MARK) ? -1 : word.indexOf(VALUE_MARK);
+    const isSet = mark > 0 && variables.has(word.slice(0, mark));
+    const text = word.slice(mark + 1);
+    isValue = (isSet || (isValue && mark < 0)) && (text === "" || text.startsWith(FLAG_MARK));
+    if (isValue && FLAG_RENAMES.has(text)) {
+      flags.push(text);
+    }
+  }
+  return flags;
 }
 
 /** The targets that one command calls with an old flag for a variable they read. */
