@@ -1,6 +1,6 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import { baseSchemasAt, slotAfter } from "./base-steps.js";
+import { baseSchemasAt } from "./base-steps.js";
 import type { BaseParts, InlineRank } from "./base-types.js";
 import type { SchemaContext, SchemaLocation } from "./schema-context.js";
 
@@ -73,7 +73,7 @@ export type SharedStep = readonly [string] | readonly [string, string | number];
  */
 export function sharedStepCall(request: SchemaRequest, step: SharedStep): NestedCall {
   return {
-    sharedSlot: slotAfter(request.sharedSlot, request.location.path, step),
+    sharedSlot: request.context.slots.after(request.sharedSlot, request.location.path, step),
     baseSchemas: baseSchemasAt(request.baseSchemas, step, request.context),
     inlineRank: request.inlineRank,
   };

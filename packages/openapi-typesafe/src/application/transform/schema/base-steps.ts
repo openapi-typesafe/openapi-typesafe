@@ -19,20 +19,16 @@ import { isExcludedProperty } from "./value-schemas.js";
 
 const PROPERTIES = "properties";
 
-/**
- * The slot of a schema typed at its holder's location next to other schemas
- * (`SchemaRequest.sharedSlot`): the holder's slot and path and the step into it.
- */
-export function slotAfter(slot: string, path: string | undefined, step: readonly unknown[]) {
-  return JSON.stringify([slot, path ?? null, step]);
-}
-
 /** Where an inline base's schema below it is typed: a property's own path, or a shared slot. */
-function inlineAt(inline: InlineLocation, segments: readonly PointerSegment[]): InlineLocation {
+function inlineAt(
+  inline: InlineLocation,
+  segments: readonly PointerSegment[],
+  context: BaseContext,
+): InlineLocation {
   const [keyword, key] = segments;
   return keyword === PROPERTIES
     ? { ...inline, path: appendPointer(inline.path, [String(key)]) }
-    : { ...inline, slot: slotAfter(inline.slot, inline.path, segments) };
+    : { ...inline, slot: context.slots.after(inline.slot, inline.path, segments) };
 }
 
 /**
@@ -40,7 +36,11 @@ function inlineAt(inline: InlineLocation, segments: readonly PointerSegment[]): 
  * from the base's node, not by its pointer: each place below a deep `allOf` chain steps into
  * every base of it, so parsing a pointer for each would cost the square of the chain's length.
  */
-function steppedBase(base: BaseSchema, segments: readonly PointerSegment[]): BaseSchema | null {
+function steppedBase(
+  base: BaseSchema,
+  segments: readonly PointerSegment[],
+  context: BaseContext,
+): BaseSchema | null {
   let node = base.node;
   // Missing segments are skipped, as `appendPointer` skips them for a base in the document.
   for (const segment of segments.filter((part) => part !== undefined && part !== null)) {
@@ -64,7 +64,7 @@ function steppedBase(base: BaseSchema, segments: readonly PointerSegment[]): Bas
     const pointer = appendPointer(base.pointer, segments);
     return { ...below, pointer, inline: null, isAlternative };
   }
-  const inline = base.inline === null ? null : inlineAt(base.inline, segments);
+  const inline = base.inline === null ? null : inlineAt(base.inline, segments, context);
   return { ...below, pointer: null, inline, isAlternative };
 }
 
@@ -90,7 +90,7 @@ function basesBelow(
   const stepped: BaseSchema[] = [];
   for (const base of bases) {
     const isOmitted = keyword === PROPERTIES && isLeftOut(base, String(key), context);
-    const next = isOmitted ? null : steppedBase(base, segments);
+    const next = isOmitted ? null : steppedBase(base, segments, context);
     if (next !== null) {
       stepped.push(next);
     }

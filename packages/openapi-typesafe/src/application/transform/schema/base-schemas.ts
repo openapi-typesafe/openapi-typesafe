@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
@@ -14,7 +15,7 @@ const MAX_REF_HOPS = 32;
 /** What reading the bases needs: the document, the options, and the discriminators. */
 export type BaseContext = Pick<
   SchemaContext,
-  "refs" | "discriminators" | "options" | "baseReadings"
+  "refs" | "discriminators" | "options" | "baseReadings" | "slots"
 >;
 
 /**
@@ -190,7 +191,7 @@ function intersectedVariants(
   if (!isObjectNode(node) || isTypedByValues(node)) {
     return [];
   }
-  const isIntersected = INTERSECTED_KEYWORDS.some((keyword) => node[keyword] !== undefined);
+  const isIntersected = INTERSECTED_KEYWORDS.some((keyword) => !isAbsent(node[keyword]));
   const isAnyOfIntersected = !isIntersected || context.options.fixes.has(FIX.ANYOF_PROPERTIES);
   const anyOf = isAnyOfIntersected ? node.anyOf : [];
   const isAlternative = !isIntersected;

@@ -44,7 +44,16 @@ export function invalidValueAt(
 }
 
 const isObject = (value: unknown): boolean => typeof value === "object" && value !== null;
-const isPresent = (value: unknown): boolean => value !== null && value !== undefined;
+const isPresent = (value: unknown): boolean => !isAbsent(value);
+
+/**
+ * Whether a field of a document has no value. A key without a value (`properties:`) is `null` in
+ * YAML, and it says no more than a key that is not there, so every reader of an optional field
+ * asks here instead of comparing with `undefined`.
+ */
+export function isAbsent(value: unknown): value is null | undefined {
+  return value === null || value === undefined;
+}
 
 /** The object at `key` (a list counts); use it where the value is present. */
 export function objectAt<T>(holder: object, key: Key, expected: Expected): T {
