@@ -1,7 +1,7 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, mkdtempSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Logger } from "../../application/ports.js";
-import { hideUrlCredentials } from "../../domain/url-credentials.js";
+import { hideUrlSecrets } from "../../domain/url-secrets.js";
 
 /** The log file, the clock of the timestamps, and whether the file must be new. */
 export interface JsonLinesLoggerOptions {
@@ -65,7 +65,7 @@ const isDirectoryError = (error: unknown): boolean =>
 
 /** A value of a log line as written: a field quotes text of the project at any depth. */
 const loggedValue = (_key: string, value: unknown): unknown =>
-  typeof value === "string" ? hideUrlCredentials(value) : value;
+  typeof value === "string" ? hideUrlSecrets(value) : value;
 
 /**
  * The Logger port as a JSON Lines file: one object per event with a UTC timestamp, the level and

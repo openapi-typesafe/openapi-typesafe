@@ -296,8 +296,11 @@ file, a name of its own for each run (`.<run>.openapi-typesafe-migrate.tmp`). Th
 that `.gitignore` ignores, only from a folder where it writes). It is not certain where the file
 comes from another machine, container or start of the system, or where its process id is in use
 again: then the file stays, blocks nothing, and the report names it under "Skipped".
-The report and the log show a URL with credentials (`git+https://<token>@…`) as
-`git+https://***@…`; the file keeps it as written.
+The report and the log hide what may be secret in a URL, and the file keeps it as written:
+`https://<user>:<password>@host/a.yaml?sig=<key>` is shown as `https://***@host/a.yaml?***`. They do
+not hide a password with an unescaped `/` after a part that reads as a port
+(`https://user:12/word@host`) or as a whole host (`https://to/ken@host`), because such a URL has no
+password for any program: write the `/` as `%2F`. A secret outside a URL, or in a path, is shown too.
 
 ## What it leaves to you
 
