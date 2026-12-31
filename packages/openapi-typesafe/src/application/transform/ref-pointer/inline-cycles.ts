@@ -1,5 +1,5 @@
+import { walkDocumentObjects } from "../../../domain/openapi/document-walk.js";
 import type { RefResolver, SchemaOptions } from "../schema/schema-context.js";
-import { isJsonObject } from "./located-node.js";
 import { pointerNode, refPointerOf } from "./pointer-walk.js";
 import { typedWalk } from "./typed-walk.js";
 
@@ -14,19 +14,14 @@ interface CycleInput {
   readonly refs: RefResolver;
 }
 
-function refsIn(node: unknown, found: string[] = []): string[] {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      refsIn(item, found);
+function refsIn(target: unknown): string[] {
+  const found: string[] = [];
+  walkDocumentObjects(target, ({ $ref }) => {
+    if (typeof $ref === "string") {
+      found.push($ref);
     }
-  } else if (isJsonObject(node)) {
-    if (typeof node.$ref === "string") {
-      found.push(node.$ref);
-    }
-    for (const value of Object.values(node)) {
-      refsIn(value, found);
-    }
-  }
+    return false;
+  });
   return found;
 }
 

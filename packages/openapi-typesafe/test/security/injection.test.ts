@@ -99,8 +99,8 @@ function attackDocument(text: string): Record<string, unknown> {
 }
 
 /**
- * The generated file, or null when the generator refused the document with ENUM_NAME_EMPTY: a
- * payload with no valid identifier characters cannot name an enum, which is a safe refusal.
+ * The generated file, or null when the generator refused the document with ENUM_NAME_EMPTY: an
+ * empty payload cannot name an enum, which is a safe refusal.
  */
 async function generated(document: unknown, options: OpenAPITSOptions): Promise<string | null> {
   try {

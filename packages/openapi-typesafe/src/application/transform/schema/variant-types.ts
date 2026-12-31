@@ -1,4 +1,5 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
+import { listAt, schemaAt } from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
@@ -23,13 +24,14 @@ function variantTypes(
   keyword: "anyOf" | "oneOf",
   request: SchemaRequest,
 ): IrType[] {
-  return variants.map((variant, index) =>
-    request.transformNested(
-      variant,
-      { ...request.location, path: appendPointer(request.location.path, [keyword, index]) },
+  return variants.map((_, index) => {
+    const path = appendPointer(request.location.path, [keyword, index]);
+    return request.transformNested(
+      schemaAt(variants, index, path),
+      { ...request.location, path },
       { baseSchemas: request.baseSchemas, inlineRank: rankBelow(request.inlineRank, UNION_RANK) },
-    ),
-  );
+    );
+  });
 }
 
 function oneOfType(previous: IrType | null, variants: readonly IrType[]): IrType {
@@ -52,7 +54,7 @@ function anyOfType(
   schema: SchemaObject,
   request: SchemaRequest,
 ): IrType | null {
-  const variants = variantTypes(schema.anyOf ?? [], "anyOf", request);
+  const variants = variantTypes(schemaListAt(schema, "anyOf"), "anyOf", request);
   if (variants.length === 0 || previous === null) {
     return variants.length === 0 ? previous : unionOf(variants);
   }
@@ -62,11 +64,18 @@ function anyOfType(
   return Array.isArray(schema.type) ? previous : intersectedWithUnion(previous, unionOf(variants));
 }
 
+/** The list of schemas under a keyword; each is checked where it is typed. */
+function schemaListAt(schema: SchemaObject, keyword: "anyOf" | "oneOf" | "enum") {
+  return listAt(schema, keyword) as readonly Schema[];
+}
+
 /** Object enums are written as `oneOf` over their values. */
 function oneOfVariants(schema: SchemaObject): readonly Schema[] {
-  const objectEnum =
-    "type" in schema && schema.type === "object" && (schema.enum as Schema[] | undefined);
-  return schema.oneOf || objectEnum || [];
+  if (schema.oneOf) {
+    return schemaListAt(schema, "oneOf");
+  }
+  const isObjectEnum = schema.type === "object" && Boolean(schema.enum);
+  return isObjectEnum ? schemaListAt(schema, "enum") : [];
 }
 
 /** `anyOf`, then `oneOf`, applied to the core and `allOf` type (`anyof-oneof-required` first). */
@@ -76,9 +85,9 @@ export function variantsType(
   request: SchemaRequest,
 ): IrType | null {
   const type =
-    requiredVariantsType(previous, schema, schema.anyOf ?? [], request) ??
+    requiredVariantsType(previous, schema, "anyOf", request) ??
     anyOfType(previous, schema, request);
-  const oneOfRequired = requiredVariantsType(type, schema, schema.oneOf ?? [], request);
+  const oneOfRequired = requiredVariantsType(type, schema, "oneOf", request);
   if (oneOfRequired !== null) {
     return oneOfRequired;
   }

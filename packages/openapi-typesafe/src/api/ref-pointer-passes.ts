@@ -1,4 +1,5 @@
 import { withTemplatePathRefs } from "../application/transform/document/path-template-refs.js";
+import { declaredTypesOf } from "../application/transform/footer/footer-types.js";
 import { readsNever } from "../application/transform/footer/never-reads.js";
 import type { RawKeyTypes } from "../application/transform/footer/signature-index.js";
 import { TypeEvaluator } from "../application/transform/footer/type-evaluation.js";
@@ -13,6 +14,8 @@ import {
 } from "../application/transform/ref-pointer/pointer-walk.js";
 import type { IrDeclaration, IrType } from "../domain/ir/nodes.js";
 import type { DocumentObject } from "../domain/openapi/document-object.js";
+import { walkDocumentObjects } from "../domain/openapi/document-walk.js";
+import { refuseRepeatedValues } from "../domain/openapi/written-values.js";
 import { defaultLogger } from "./default-ports.js";
 import type { TransformedDocument } from "./document-declarations.js";
 import { isIrDeclaration } from "./footer-entry.js";
@@ -38,17 +41,24 @@ export interface PointerPass {
 
 const REF_KEY = "$ref";
 
-/** Whether the document has a `$ref` into a schema, past a component or a path item's root. */
-function hasPointerRefs(node: unknown): boolean {
-  if (typeof node !== "object" || node === null) {
-    return false;
-  }
-  const ref = (node as Record<string, unknown>)[REF_KEY];
+/** Whether a `$ref` points into a schema, past a component or a path item's root. */
+function isPointerRef(ref: unknown): boolean {
   const pointer = typeof ref === "string" ? refPointerOf(ref) : null;
-  if (pointer !== null && pointer.segments.length > leadingSegmentsOf(pointer)) {
-    return true;
+  return pointer !== null && pointer.segments.length > leadingSegmentsOf(pointer);
+}
+
+/** Whether a `$ref` of the document needs the checks; refuses values the output cannot hold. */
+function hasPointerRefs(document: DocumentObject): boolean {
+  let isFound = false;
+  const isShared = walkDocumentObjects(document, (value) => {
+    isFound ||= isPointerRef(value[REF_KEY]);
+    return false;
+  });
+  // Only shared objects repeat in the output, and few documents have any.
+  if (isShared) {
+    refuseRepeatedValues(document);
   }
-  return Object.values(node).some(hasPointerRefs);
+  return isFound;
 }
 
 /** Drops a message: a scratch pass must not repeat the run's warnings or debug lines. */
@@ -89,7 +99,7 @@ function asWritten(type: IrType, templates: ReadonlyMap<string, string>): IrType
  * (`never`, read through a `Record<string, never>` or an owner that has no value).
  */
 function refsInPlace(pass: PointerPass, checks: RecordedPointers): PointersInPlace {
-  const evaluator = new TypeEvaluator(passDeclarations(pass.parts), pass.keyTypes);
+  const evaluator = new TypeEvaluator(declaredTypesOf(passDeclarations(pass.parts)), pass.keyTypes);
   return checks.checked((type): PointerRead => {
     const read = evaluator.evaluate(asWritten(type, pass.templates));
     if (read.kind !== "type") {

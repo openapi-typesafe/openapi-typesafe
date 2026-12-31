@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { printNodes } from "../../../../src/application/print/print-nodes.js";
+import { declaredTypesOf } from "../../../../src/application/transform/footer/footer-types.js";
 import { TypeEvaluator } from "../../../../src/application/transform/footer/type-evaluation.js";
 import {
   irBoolean,
@@ -43,7 +44,7 @@ const DECLARATIONS: IrDeclaration[] = [
 ];
 
 function evaluated(type: IrType): string {
-  const result = new TypeEvaluator(DECLARATIONS).evaluate(type);
+  const result = new TypeEvaluator(declaredTypesOf(DECLARATIONS)).evaluate(type);
   if (result.kind !== "type") {
     return result.kind;
   }

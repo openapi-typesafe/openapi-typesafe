@@ -22,7 +22,7 @@ const TEST_TIMEOUT_MS = 500;
 const LOAD_TIMEOUT_MS = 10_000;
 
 const PERSON = JSON.stringify({ type: "object", properties: { name: { type: "string" } } });
-const UNSUPPORTED_KEY = JSON.stringify({ type: "object", properties: { valueOf: { type: "string" } } });
+const UNSUPPORTED_KEY = JSON.stringify({ type: "object", "x-meta": { valueOf: { type: "string" } } });
 
 /** How often the slow route sends one more byte: well inside the timeout, so only a total limit stops it. */
 const DRIP_INTERVAL_MS = 50;
@@ -314,7 +314,7 @@ describe("remote $ref", () => {
     expect(error).toMatchObject({
       code: "SCHEMA_KEY_UNSUPPORTED",
       details: {
-        keys: [{ key: "valueOf", pointer: "#/properties/valueOf", source: `${baseURL}/unsupported-key.json` }],
+        keys: [{ key: "valueOf", pointer: "#/x-meta/valueOf", source: `${baseURL}/unsupported-key.json` }],
       },
     });
   });

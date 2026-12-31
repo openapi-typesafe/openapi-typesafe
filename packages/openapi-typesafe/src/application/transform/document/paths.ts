@@ -1,6 +1,7 @@
 import { irIntersection, irObject, irProperty, irRaw } from "../../../domain/ir/constructors.js";
 import type { IrMember, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { refOfReference } from "../../../domain/openapi/document-reads.js";
 import { appendPointer, ROOT_POINTER } from "../../../domain/openapi/json-pointer.js";
 import type { PathItemObject, PathsObject } from "../../../domain/openapi/path-item-object.js";
 import { documentEntries } from "../document-entries.js";
@@ -185,7 +186,7 @@ export function pathMembers(paths: PathsObject, context: TransformContext): Path
     }
     if ("$ref" in pathItem) {
       const options = { isReadonly: context.options.immutable };
-      const member = documentMember(url, refType(pathItem.$ref), pathItem, options);
+      const member = documentMember(url, refType(refOfReference(pathItem)), pathItem, options);
       members.push({ url, member, key: literalKey(url), type: member.type });
       continue;
     }

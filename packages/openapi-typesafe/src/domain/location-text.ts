@@ -40,6 +40,20 @@ export function isOneLetterScheme(scheme: string): boolean {
   return scheme.length === ONE_LETTER_SCHEME_LENGTH;
 }
 
+const BACKSLASH = "\\";
+const PATH_SEPARATOR = "/";
+
+/**
+ * The file path a location names, for one that is no URL (`hasUrlScheme`): as written, with `/`
+ * for each backslash. A backslash separates folders on every system, as openapi-typescript read
+ * it, so a config written on Windows names the same files on macOS and Linux; there the system
+ * itself takes `.\gen\a.ts` for one file name. A file whose name has a backslash is named by its
+ * URL (`file:a%5Cb.yaml`). Windows reads `/` as a separator too, so the rule asks for no system.
+ */
+export function filePathOf(location: string): string {
+  return location.replaceAll(BACKSLASH, PATH_SEPARATOR);
+}
+
 /** The scheme of a location written as a URL (`hasUrlScheme`), as written (`S3:`). */
 export function writtenSchemeOf(location: string): string | undefined {
   return hasUrlScheme(location) ? URL_SCHEME.exec(location)?.[0] : undefined;

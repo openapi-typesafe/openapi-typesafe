@@ -1,4 +1,5 @@
 import { placeOf } from "../../../domain/openapi/document-places.js";
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import { parseRefPointer, ROOT_POINTER } from "../../../domain/openapi/json-pointer.js";
 import { QUERYSTRING_LOCATION } from "../../../domain/openapi/parameter-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
@@ -111,7 +112,7 @@ export function headerParameterContentForm(
   if (owner.in === QUERYSTRING_LOCATION) {
     return "first-media-type";
   }
-  if (owner.schema !== undefined) {
+  if (!isAbsent(owner.schema)) {
     return "schema";
   }
   return isFixed ? "first-media-type" : "string";

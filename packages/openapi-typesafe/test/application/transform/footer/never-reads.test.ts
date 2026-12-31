@@ -14,7 +14,7 @@ import type { IrType } from "../../../../src/domain/ir/nodes.js";
 
 /** Whether the type a `$ref` pointer reads has no value (ADR-026). */
 
-const evaluator = new TypeEvaluator([]);
+const evaluator = new TypeEvaluator(new Map());
 const name = (value: string) => ({ kind: "identifier", text: value }) as const;
 const EMAIL = irObject([irProperty(name("email"), irKeyword("string"))]);
 

@@ -19,6 +19,13 @@ import {
   isEnumSchema,
   singularizeComponentKind,
 } from "../../../domain/openapi/components-object.js";
+import {
+  EXPECTED,
+  type Expected,
+  objectMapAt,
+  presentMapAt,
+  schemaMapAt,
+} from "../../../domain/openapi/document-reads.js";
 import { appendPointer, ROOT_POINTER } from "../../../domain/openapi/json-pointer.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { type DeprecatedEntryFilter, documentEntries } from "../document-entries.js";
@@ -49,6 +56,32 @@ const COMPONENT_TRANSFORMS: Readonly<Record<ComponentKind, ComponentTransform>> 
   pathItems: pathItemType,
   mediaTypes: contentEntryType,
 };
+
+/** What a component of each kind is, for the error of one that cannot be read. */
+const EXPECTED_COMPONENTS: Readonly<
+  Record<Exclude<ComponentKind, "schemas" | "mediaTypes">, Expected>
+> = {
+  responses: EXPECTED.RESPONSE,
+  parameters: EXPECTED.PARAMETER,
+  requestBodies: EXPECTED.REQUEST_BODY,
+  headers: EXPECTED.HEADER,
+  pathItems: EXPECTED.PATH_ITEM,
+};
+
+/** The components of a kind. The original reads one that is no object as an empty one. */
+function componentsOf(
+  kind: ComponentKind,
+  components: ComponentsObject,
+): Readonly<Record<string, unknown>> {
+  switch (kind) {
+    case "schemas":
+      return schemaMapAt(components, kind);
+    case "mediaTypes":
+      return objectMapAt(components, kind, EXPECTED.MEDIA_TYPE);
+    default:
+      return presentMapAt(components, kind, EXPECTED_COMPONENTS[kind]);
+  }
+}
 
 /** The `components` type and the `--root-types` aliases. */
 export interface ComponentsResult {
@@ -151,7 +184,8 @@ function kindMember(
   const { components, isKept, aliases } = request;
   const startedAt = context.diagnostics.now();
   const items: IrPropertySignature[] = [];
-  for (const [name, item] of documentEntries(components[kind] ?? {}, context.options, isKept)) {
+  const map = componentsOf(kind, components);
+  for (const [name, item] of documentEntries(map, context.options, isKept)) {
     items.push(componentMember(kind, name, item, context));
     if (hasRootType(kind, item, context)) {
       addRootAlias(request, rootTypeAlias(rootTypeName(kind, name, aliases, context), kind, name));

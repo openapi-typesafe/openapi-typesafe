@@ -92,6 +92,16 @@ describe("CLI exit codes", () => {
     expect(stderr).toContain("Use OpenAPI 3.x instead. (SCHEMA_VERSION_UNSUPPORTED)");
   });
 
+  it("cli with an unquoted openapi: 3.0 exits with 3 and asks for quotes, without a stack trace", async () => {
+    const schema = workFile("number.yaml", 'openapi: 3.0\ninfo: {title: a, version: "1"}\npaths: {}\n');
+
+    const { exitCode, stderr } = await runCli([schema]);
+
+    expect(exitCode).toBe(3);
+    expect(stderr).toContain('for example openapi: "3.0.3" (SCHEMA_VERSION_UNSUPPORTED)');
+    expect(stderr).not.toContain("    at ");
+  });
+
   it("cli with a $ref cycle reached from two documents exits with 3 and SCHEMA_REF_INVALID, without a stack trace", async () => {
     const schema = fileURLToPath(new URL("../fixtures/late-ref-failures/self-ref/api.yaml", import.meta.url));
 

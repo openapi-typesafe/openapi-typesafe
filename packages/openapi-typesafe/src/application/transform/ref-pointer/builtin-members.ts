@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { enumRule } from "../schema/enum-rule.js";
 import { type GeneratedMember, MISSING, NEVER_VALUES, OPAQUE } from "./generated-member.js";
@@ -91,7 +92,7 @@ export function arrayMember(
     return { kind: "index", node: items, location, isOtherType: false };
   }
   // No `items` (or `true`) is `unknown[]`, whose items are `unknown`.
-  return items === undefined || items === true
+  return isAbsent(items) || items === true
     ? { kind: "index", node: undefined, location: undefined, isOtherType: false }
     : OPAQUE;
 }

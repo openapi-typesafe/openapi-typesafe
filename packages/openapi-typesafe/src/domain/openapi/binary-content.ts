@@ -1,3 +1,4 @@
+import { isAbsent } from "./document-reads.js";
 import type { SchemaObject } from "./schema-object.js";
 
 /**
@@ -64,11 +65,11 @@ export function isTextualMediaType(mediaType: string): boolean {
  * is encoded text, so it wins over `format: binary`.
  */
 export function isRawBinarySchema(schema: SchemaObject): boolean {
-  if (schema.contentEncoding !== undefined) {
+  if (!isAbsent(schema.contentEncoding)) {
     return false;
   }
   if (schema.format === BINARY_FORMAT) {
     return true;
   }
-  return schema.contentMediaType !== undefined && !isTextualMediaType(schema.contentMediaType);
+  return !isAbsent(schema.contentMediaType) && !isTextualMediaType(schema.contentMediaType);
 }

@@ -3,7 +3,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatDuration } from "../adapters/terminal-logger/terminal-logger.js";
 import { isLocalFileUrl } from "../api/local-file-url.js";
 import type { RedoclyConfig } from "../application/ports/redocly-config-source.js";
-import { hasUrlScheme, parseUrlLocation, withDriveHint } from "../domain/location-text.js";
+import {
+  filePathOf,
+  hasUrlScheme,
+  parseUrlLocation,
+  withDriveHint,
+} from "../domain/location-text.js";
 import { terminalSafeText } from "../domain/terminal-text.js";
 import { redactLocationSecrets, redactUnparsedUrl } from "../domain/url-secrets.js";
 import type { CliArguments } from "./cli-arguments.js";
@@ -67,8 +72,8 @@ function urlOfLocation(location: string, base: URL): URL | undefined {
  * The URL of a location the user wrote: a URL, else a file path, absolute or relative to the
  * directory of `base` (a directory or file URL). A relative `file:` URL (`file:api.yaml`) resolves
  * against `base` too, as in openapi-typescript. A path is not parsed as a URL, so `#`, `?` and `%`
- * are part of the file name. A location with a scheme that does not parse as a URL
- * (`http://[::1/x`) fails with `CLI_LOCATION_INVALID`.
+ * are part of the file name; a backslash separates folders (`filePathOf`). A location with a
+ * scheme that does not parse as a URL (`http://[::1/x`) fails with `CLI_LOCATION_INVALID`.
  */
 export function resolveLocationUrl(location: string, base: URL): URL {
   if (hasUrlScheme(location)) {
@@ -78,8 +83,16 @@ export function resolveLocationUrl(location: string, base: URL): URL {
     }
     return url;
   }
+  return fileUrlOf(filePathOf(location), base);
+}
+
+/**
+ * The URL of a path the system gave (the config file Redocly found), taken as it is: a folder of
+ * the working directory may have a backslash in its name on macOS and Linux.
+ */
+export function fileUrlOf(filePath: string, base: URL): URL {
   const baseDirectory = fileURLToPath(new URL(".", base));
-  return pathToFileURL(path.resolve(baseDirectory, location));
+  return pathToFileURL(path.resolve(baseDirectory, filePath));
 }
 
 const FILE_PROTOCOL = "file:";
@@ -89,14 +102,11 @@ const DIRECTORY_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
 
 /**
  * Whether the location names a directory as written, before resolving drops the sign: a trailing
- * `/` (or `\\` on Windows), or a last segment `.` or `..` (`-o gen/.`, `-o a/b/..`). For a URL
- * the parsed path tells it too, since the URL parser drops `.`, `..` and their `%2E` forms.
+ * `/` or backslash (`filePathOf`), or a last segment `.` or `..` (`-o gen/.`, `-o a/b/..`). For a
+ * URL the parsed path tells it too, since the URL parser drops `.`, `..` and their `%2E` forms.
  */
 function namesDirectory(location: string, file: URL): boolean {
-  const lastSegment = location
-    .split(path.sep)
-    .flatMap((part) => part.split("/"))
-    .at(-1);
+  const lastSegment = filePathOf(location).split("/").at(-1);
   return (
     lastSegment === "" || DIRECTORY_SEGMENTS.has(lastSegment ?? "") || file.pathname.endsWith("/")
   );
@@ -169,7 +179,7 @@ export function redoclyConfigFiles(run: CliRun, redocly: RedoclyConfig): NamedFi
   if (!redocly.configFile) {
     return [];
   }
-  const location = resolveLocationUrl(redocly.configFile, run.deps.cwd);
+  const location = fileUrlOf(redocly.configFile, run.deps.cwd);
   return [{ name: `Redocly config ${displayPathOf(run, location)}`, location }];
 }
 

@@ -3,13 +3,15 @@ import { TypeScriptNotFoundError } from "../../src/adapters/type-ast-bridge/load
 import { UnreadablePropertyError, UnreadableTypeError } from "../../src/api/schema-callbacks.js";
 import { EmptyEnumNameError } from "../../src/application/transform/footer/enum-naming.js";
 import { InvalidRefError } from "../../src/application/transform/ref-type.js";
-import { InvalidPropertyError } from "../../src/application/transform/schema/invalid-property-error.js";
-import { InvalidSchemaError } from "../../src/application/transform/schema/schema-transform.js";
 import {
   ERROR_CODES,
   isOpenAPITypesafeError,
   OpenAPITypesafeError,
 } from "../../src/domain/errors.js";
+import {
+  InvalidPropertyError,
+  InvalidValueError,
+} from "../../src/domain/openapi/invalid-value-error.js";
 
 describe("OpenAPITypesafeError", () => {
   it("constructor keeps the code, the message, the details and the cause", () => {
@@ -90,12 +92,12 @@ describe("typed error classes", () => {
     [new InvalidRefError("a.yaml"), "SCHEMA_REF_INVALID", { ref: "a.yaml" }],
     [new EmptyEnumNameError("-"), "ENUM_NAME_EMPTY", { name: "-" }],
     [
-      new InvalidPropertyError("#/a", "b", []),
+      new InvalidPropertyError("#/a", { key: "b", value: [] }),
       "SCHEMA_PROPERTY_INVALID",
       { path: "#/a", property: "b", received: "Array" },
     ],
     [
-      new InvalidSchemaError(1, "#/a"),
+      new InvalidValueError({ expected: "a list", value: 1 }, { path: "#/a" }),
       "SCHEMA_OBJECT_INVALID",
       { path: "#/a", received: "number" },
     ],

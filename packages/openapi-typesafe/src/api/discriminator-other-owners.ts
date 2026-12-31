@@ -27,10 +27,12 @@ interface OtherOwner {
 function allOfRefs(state: ScanState, ref: string): string[] {
   const { silent, logger } = state;
   const schema = resolveDocumentRef<SchemaObject>(state.schema, ref, { silent, logger });
-  const items = (schema?.allOf ?? []) as (SchemaObject | ReferenceObject)[];
-  return items.flatMap((item) =>
-    "$ref" in item && typeof item.$ref === "string" ? [canonicalRef(item.$ref)] : [],
-  );
+  // An `allOf` that is no list, or an item that is no object, fails where its type is read.
+  const items: readonly unknown[] = Array.isArray(schema?.allOf) ? schema.allOf : [];
+  return items.flatMap((item) => {
+    const ref = (item as ReferenceObject | null)?.$ref;
+    return typeof ref === "string" ? [canonicalRef(ref)] : [];
+  });
 }
 
 /**

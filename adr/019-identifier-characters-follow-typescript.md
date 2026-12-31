@@ -63,3 +63,31 @@ every kept character is also an identifier character for the newest TypeScript o
 characters become `_` in names built from document text, and an IR name that contains one is
 refused. TypeScript 7 has no scanner API; the type-check of the output with it (ADR-006) shows
 whether it accepts a different set.
+
+## Amendment (2026-12-30): Unicode 18
+
+Node.js 24.24 and 26.15 follow Unicode 18, and the test found its new letters. The table is
+generated again. It is longer than one source file may be, so the script writes two
+(`newer-identifier-start.ts`, `newer-identifier-part.ts`).
+
+## Amendment (2026-12-30): enum names without Latin letters
+
+`--enum` builds a name from the ASCII identifier characters of a schema's or property's name, as the
+original does. A name without any (`状態`, `注文/状態`, `🐱`) failed the whole document with
+`ENUM_NAME_EMPTY`; in the original too, or it gave the name's last character, depending on the
+name built before it.
+
+1. **Such a name keeps the letters of its script**, by the identifier rule above: words split at the
+   other characters, each capitalized where the script has cases (`статус заказа` →
+   `СтатусЗаказа`), `Value` before a character that cannot start an identifier.
+2. **A name without any identifier character** is written by its code points (`🐱` → `U1F431`), so
+   every name but an empty one gives an enum name.
+3. **A name with an ASCII identifier character keeps its enum name**, also when that drops the other
+   letters (`日本/status` → `Status`): these compile today, and code imports them. Keeping the
+   other letters there too would be the better rule for a new tool; it changes output, so it is left
+   for a fix by name (ADR-021) if someone asks for it.
+4. **Such a name follows from itself only.** The original gave `態` for `状態` when the name built
+   before it ended with an invalid character. That name is not kept, though it compiles: a schema
+   added or moved in the document gave the name to another enum. The rare import of it is renamed
+   once (docs/migration-guide.md). Names with an ASCII identifier character keep what this state
+   gives them (docs/internal/research/legacy-bugs.md, item 2), by point 3.

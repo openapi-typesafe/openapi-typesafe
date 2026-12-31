@@ -18,8 +18,10 @@ import {
   type ContextInput,
   contextInput,
   createContext,
+  failureText,
   hasBooleanPathKey,
   hasDuplicateEnumMembers,
+  hasPathWithoutValue,
   hasRedeclaredConstArrays,
   hasRepeatedEnumDeclarations,
   hasRepeatedOperationKeys,
@@ -65,7 +67,7 @@ function run(transform: Transform, value: unknown, input: ContextInput, code?: s
   try {
     return astToString(transform(value as never, ctx as never));
   } catch (error) {
-    return `error: ${(error as Error).message}`;
+    return failureText(error);
   }
 }
 
@@ -312,6 +314,10 @@ describe("root transformer parity with the fork base", () => {
           fc.pre(!typesValuesByUnionVariants(value, input));
           fc.pre(!dedupesEnumsOfOneLocation(value, input));
           fc.pre(!listsExcludedOperations(value, input));
+          fc.pre(
+            !input.flags.makePathsEnum ||
+              !hasPathWithoutValue((value as { paths?: unknown }).paths),
+          );
           const output = run(transformSchema, value, input, code);
           fc.pre(!hasRetypedEnumValues(output));
           expect(output).toBe(original);

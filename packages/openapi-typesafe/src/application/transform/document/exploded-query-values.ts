@@ -19,7 +19,7 @@ function refOf(value: unknown): string | undefined {
 }
 
 /** A schema `$ref` chain followed to its end, with the pointer where that schema is declared. */
-function declaredSchema(schema: Schema | undefined, ref: string, context: TransformContext) {
+function declaredSchema(schema: Schema | null | undefined, ref: string, context: TransformContext) {
   let declared = { schema, path: ref };
   const seen = new Set<string>();
   for (let next = refOf(schema); next !== undefined && !seen.has(next); ) {

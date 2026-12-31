@@ -6,8 +6,15 @@ import {
 } from "../../../domain/ir/constructors.js";
 import type { IrMember, IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import {
+  EXPECTED,
+  objectMapAt,
+  presentMapAt,
+  refOfReference,
+} from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import {
+  type ContentMap,
   isMediaTypeComponentRef,
   type MediaTypeObject,
 } from "../../../domain/openapi/media-type-object.js";
@@ -21,6 +28,7 @@ import { headerType } from "./header.js";
 import { contentEntryType, itemContentMember, mediaTypeType } from "./media-type.js";
 
 type HeaderEntry = NonNullable<ResponseObject["headers"]>[string];
+type ContentEntry = NonNullable<ResponseObject["content"]>[string];
 
 function headerMember(
   name: string,
@@ -31,7 +39,7 @@ function headerMember(
   // A referenced header counts as required: the reference does not say otherwise.
   const isReference = "$ref" in header;
   const type = isReference
-    ? refType(header.$ref)
+    ? refType(refOfReference(header))
     : headerType(
         header,
         { ...location, path: appendPointer(location.path, ["headers", name]) },
@@ -49,7 +57,10 @@ function headersMember(
   location: SchemaLocation,
   context: SchemaContext,
 ): IrPropertySignature {
-  const entries = documentEntries(response.headers ?? {}, context.options);
+  const entries = documentEntries(
+    objectMapAt<HeaderEntry>(response, "headers", EXPECTED.HEADER),
+    context.options,
+  );
   const members: IrMember[] = entries.map(([name, header]) =>
     headerMember(name, header, location, context),
   );
@@ -62,13 +73,19 @@ function headersMember(
  * schema, so it is `unknown`; a `$ref` to an OpenAPI 3.2 media type component is typed as it.
  */
 function mediaTypeEntryType(
-  entry: NonNullable<ResponseObject["content"]>[string],
+  entry: ContentEntry,
   location: SchemaLocation,
   context: SchemaContext,
 ): IrType {
-  return "$ref" in entry && isMediaTypeComponentRef(entry.$ref)
+  const isReference = typeof entry === "object" && "$ref" in entry;
+  return isReference && isMediaTypeComponentRef(entry.$ref)
     ? contentEntryType(entry, location, context)
     : mediaTypeType(entry as MediaTypeObject, location, context);
+}
+
+/** The media types of a response. The original types one that is no object as `unknown`. */
+function contentOf(response: ResponseObject): ContentMap {
+  return presentMapAt<ContentEntry>(response, "content", EXPECTED.MEDIA_TYPE);
 }
 
 /** `content` with one member per media type, or `content?: never` when there are none. */
@@ -77,7 +94,7 @@ function contentMember(
   location: SchemaLocation,
   context: SchemaContext,
 ): IrPropertySignature {
-  const entries = documentEntries(response.content ?? {}, context.options);
+  const entries = documentEntries(contentOf(response), context.options);
   const members = entries.map(([contentType, entry]) => {
     const path = appendPointer(location.path, ["content", contentType]);
     const type = mediaTypeEntryType(entry, { ...location, path }, context);
@@ -98,7 +115,7 @@ export function responseType(
   location: SchemaLocation,
   context: SchemaContext,
 ): IrType {
-  const itemContent = itemContentMember(response.content ?? {}, location, context, {
+  const itemContent = itemContentMember(contentOf(response), location, context, {
     isReadonly: false,
   });
   return irObject([

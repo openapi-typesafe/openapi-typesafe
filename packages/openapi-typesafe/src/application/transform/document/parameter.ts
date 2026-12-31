@@ -1,6 +1,14 @@
 import { irKeyword } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
+import {
+  EXPECTED,
+  invalidValueAt,
+  isAbsent,
+  objectAt,
+  schemaAt,
+} from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
+import type { ContentMap } from "../../../domain/openapi/media-type-object.js";
 import {
   type ParameterObject,
   QUERYSTRING_LOCATION,
@@ -21,10 +29,16 @@ function contentParameterType(
   location: SchemaLocation,
   context: SchemaContext,
 ): IrType {
-  const [mediaType, entry] = Object.entries(parameter.content ?? {})[0] ?? [];
-  if (mediaType === undefined || entry === undefined) {
+  if (typeof parameter.content === "string" && parameter.content !== "") {
+    throw invalidValueAt(parameter, "content", EXPECTED.MAP);
+  }
+  const content: ContentMap = parameter.content ?? {};
+  const [mediaType, first] = Object.entries(content)[0] ?? [];
+  if (mediaType === undefined || isAbsent(first)) {
     return irKeyword("string");
   }
+  // The one media type that is read, so only this one is checked.
+  const entry = objectAt<ContentMap[string]>(content, mediaType, EXPECTED.MEDIA_TYPE);
   const path = appendPointer(location.path, ["content", mediaType]);
   return contentEntryType(entry, { ...location, path }, context);
 }
@@ -33,7 +47,7 @@ function isTypedByContent(parameter: ParameterObject, context: SchemaContext): b
   if (parameter.in === QUERYSTRING_LOCATION) {
     return true;
   }
-  const hasContent = parameter.schema === undefined && parameter.content !== undefined;
+  const hasContent = isAbsent(parameter.schema) && !isAbsent(parameter.content);
   return hasContent && context.options.fixes.has(FIX.PARAMETER_HEADER_CONTENT);
 }
 
@@ -52,6 +66,6 @@ export function parameterType(
     return contentParameterType(parameter, location, context);
   }
   return parameter.schema
-    ? transformSchema(parameter.schema, location, context)
+    ? transformSchema(schemaAt(parameter, "schema", location.path), location, context)
     : irKeyword("string");
 }

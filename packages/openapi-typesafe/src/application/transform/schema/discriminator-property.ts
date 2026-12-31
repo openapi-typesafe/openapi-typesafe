@@ -1,6 +1,7 @@
 import { irProperty } from "../../../domain/ir/constructors.js";
 import type { IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { mappingOf } from "../../../domain/openapi/discriminated-union.js";
 import { parseRefPointer } from "../../../domain/openapi/json-pointer.js";
 import { literalType } from "../literal-type.js";
 import type { Discriminator } from "./schema-context.js";
@@ -11,8 +12,10 @@ import type { Discriminator } from "./schema-context.js";
  */
 function discriminatorValue(discriminator: Discriminator, path: string): string | undefined {
   const name = parseRefPointer(path).pop();
-  const match = Object.entries(discriminator.mapping ?? {}).find(([, target]) =>
-    target.startsWith("#") ? parseRefPointer(target).pop() === name : target === name,
+  const match = Object.entries(mappingOf(discriminator) ?? {}).find(([, target]) =>
+    typeof target === "string" && target.startsWith("#")
+      ? parseRefPointer(target).pop() === name
+      : target === name,
   );
   return match ? match[0] : name;
 }

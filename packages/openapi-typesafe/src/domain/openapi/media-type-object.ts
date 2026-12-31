@@ -4,9 +4,9 @@ import type { ReferenceSchema, Schema } from "./schema-object.js";
 /** The parts of a Media Type Object the generator reads (OpenAPI 3.2 §4.8.14). */
 export interface MediaTypeObject {
   /** The complete content. */
-  readonly schema?: Schema;
+  readonly schema?: Schema | null;
   /** Each item of a sequential media type such as `application/jsonl` (OpenAPI 3.2). */
-  readonly itemSchema?: Schema;
+  readonly itemSchema?: Schema | null;
 }
 
 /** A `content` map: media type name to a Media Type Object or a `$ref` to one. */

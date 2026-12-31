@@ -1,5 +1,6 @@
 import { irObject } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
+import { EXPECTED, objectMapAt, schemaAt } from "../../../domain/openapi/document-reads.js";
 import type { HeaderObject } from "../../../domain/openapi/header-object.js";
 import { escapePointerSegment } from "../../../domain/openapi/json-pointer.js";
 import type { ContentMap } from "../../../domain/openapi/media-type-object.js";
@@ -23,18 +24,19 @@ export function headerType(
   context: SchemaContext,
 ): IrType {
   if (header.schema) {
-    return transformSchema(header.schema, location, context);
+    return transformSchema(schemaAt(header, "schema", location.path), location, context);
   }
   if (!header.content) {
     return UNKNOWN_TYPE;
   }
+  const content = objectMapAt<ContentMap[string]>(header, "content", EXPECTED.MEDIA_TYPE);
   if (context.options.fixes.has(FIX.PARAMETER_HEADER_CONTENT)) {
     // The first media type in document order, as for a parameter: `--alphabetize` sorts only
     // the members it writes.
-    const first = Object.entries(header.content)[0];
+    const first = Object.entries(content)[0];
     return first === undefined ? UNKNOWN_TYPE : mediaType(...first, location, context);
   }
-  const members = documentEntries(header.content, context.options).map(([contentType, entry]) => {
+  const members = documentEntries(content, context.options).map(([contentType, entry]) => {
     const type = mediaType(contentType, entry, location, context);
     return documentMember(contentType, type, entry, { isReadonly: context.options.immutable });
   });

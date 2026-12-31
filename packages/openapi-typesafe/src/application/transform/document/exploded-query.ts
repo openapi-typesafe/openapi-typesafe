@@ -1,3 +1,4 @@
+import { isAbsent, refOfReference } from "../../../domain/openapi/document-reads.js";
 import type { ParameterObject } from "../../../domain/openapi/parameter-object.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { RefResolver } from "../schema/schema-context.js";
@@ -12,60 +13,66 @@ import type { RefResolver } from "../schema/schema-context.js";
 
 const FORM_STYLE = "form";
 
-/** Whether a `$ref` chain has been followed already, so a cycle ends. */
+/** The `$ref`s followed on the way to a schema, so a cycle ends, through a composition too. */
 type SeenRefs = ReadonlySet<string>;
 
-function resolvedSchema(schema: Schema, refs: RefResolver, seen: SeenRefs): SchemaObject | null {
+interface ResolvedSchema {
+  readonly schema: SchemaObject;
+  readonly seen: SeenRefs;
+}
+
+function resolvedSchema(schema: Schema, refs: RefResolver, seen: SeenRefs): ResolvedSchema | null {
   if (typeof schema !== "object" || schema === null) {
     return null;
   }
   if (!("$ref" in schema)) {
-    return schema;
+    return { schema, seen };
   }
-  if (seen.has(schema.$ref)) {
+  const ref = refOfReference(schema);
+  if (seen.has(ref)) {
     return null;
   }
-  const target = refs.resolve(schema.$ref) as Schema | undefined;
-  return target === undefined
-    ? null
-    : resolvedSchema(target, refs, new Set([...seen, schema.$ref]));
+  const target = refs.resolve(ref) as Schema | undefined;
+  return isAbsent(target) ? null : resolvedSchema(target, refs, new Set([...seen, ref]));
 }
 
 /** The types of a `type` keyword other than `null`; empty when it has none. */
 function nonNullTypes(schema: SchemaObject): readonly unknown[] {
   const types = Array.isArray(schema.type) ? schema.type : [schema.type];
-  return types.filter((type) => type !== undefined && type !== null && type !== "null");
+  return types.filter((type) => !isAbsent(type) && type !== "null");
 }
 
 /** Whether every member of a composition is an object schema; false for an empty list. */
 function isObjectComposition(
-  members: readonly Schema[] | undefined,
+  members: readonly Schema[] | null | undefined,
   refs: RefResolver,
   seen: SeenRefs,
 ): boolean {
   return (
-    members !== undefined &&
+    // A composition that is no list fails where its type is read.
+    Array.isArray(members) &&
     members.length > 0 &&
     members.every((member) => isObjectSchemaWith(member, refs, seen))
   );
 }
 
-function isObjectSchemaWith(schema: Schema, refs: RefResolver, seen: SeenRefs): boolean {
-  const resolved = resolvedSchema(schema, refs, seen);
+function isObjectSchemaWith(start: Schema, refs: RefResolver, seenBefore: SeenRefs): boolean {
+  const resolved = resolvedSchema(start, refs, seenBefore);
   if (resolved === null) {
     return false;
   }
-  const types = nonNullTypes(resolved);
+  const { schema, seen } = resolved;
+  const types = nonNullTypes(schema);
   if (types.length > 0) {
     return types.every((type) => type === "object");
   }
   return (
-    resolved.properties !== undefined ||
-    resolved.additionalProperties !== undefined ||
-    resolved.patternProperties !== undefined ||
-    isObjectComposition(resolved.allOf, refs, seen) ||
-    isObjectComposition(resolved.oneOf, refs, seen) ||
-    isObjectComposition(resolved.anyOf, refs, seen)
+    !isAbsent(schema.properties) ||
+    !isAbsent(schema.additionalProperties) ||
+    !isAbsent(schema.patternProperties) ||
+    isObjectComposition(schema.allOf, refs, seen) ||
+    isObjectComposition(schema.oneOf, refs, seen) ||
+    isObjectComposition(schema.anyOf, refs, seen)
   );
 }
 
@@ -85,7 +92,7 @@ export function isExplodedQueryObject(parameter: ParameterObject, refs: RefResol
     parameter.in === "query" &&
     style === FORM_STYLE &&
     explode &&
-    parameter.schema !== undefined &&
+    !isAbsent(parameter.schema) &&
     isObjectSchema(parameter.schema, refs)
   );
 }

@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { requiredOnlyKeys } from "../schema/required-only-variant.js";
 import type { RefResolver, SchemaOptions } from "../schema/schema-context.js";
@@ -113,7 +114,7 @@ function isSurelyPrimitive(variant: unknown, options: SchemaOptions): boolean {
   if (!isJsonObject(variant) || typeof variant.type !== "string") {
     return false;
   }
-  const isFormatKept = !options.binaryAsBlob || variant.format === undefined;
+  const isFormatKept = !options.binaryAsBlob || isAbsent(variant.format);
   const isPlain = Object.keys(variant).every((key) => PRIMITIVE_ANNOTATION_KEYS.has(key));
   return PRIMITIVE_TYPE_NAMES.has(variant.type) && isPlain && isFormatKept;
 }
@@ -132,7 +133,7 @@ function requiredKeyListsOf(
   variants: readonly unknown[],
   input: FormInput,
 ): (readonly string[])[] | null {
-  const isObjectTyped = node.type === undefined || node.type === "object";
+  const isObjectTyped = isAbsent(node.type) || node.type === "object";
   if (!input.options.fixes.has(FIX.ANYOF_ONEOF_REQUIRED) || !isObjectTyped) {
     return null;
   }

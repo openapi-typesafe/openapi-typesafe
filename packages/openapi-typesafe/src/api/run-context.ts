@@ -1,6 +1,7 @@
 import type { DeprecationReporter } from "../application/ports/deprecation-reporter.js";
 import type { Logger } from "../application/ports/logger.js";
 import type { RefPointerChecks } from "../application/transform/schema/schema-context.js";
+import type { SharedSlots } from "../application/transform/schema/shared-slots.js";
 import type { DocumentFooter } from "../application/transform/transform-context.js";
 import type { SchemaDialect } from "../domain/openapi/schema-dialect.js";
 import type { GlobalContext, LegacyCallbackName, SchemaObject } from "../types.js";
@@ -38,6 +39,8 @@ export interface RunContext extends GlobalContext {
   schemaDialect?: SchemaDialect;
   /** Footer state of this run (enum registry and enum naming), created on first use. */
   runFooter?: DocumentFooter;
+  /** The slot names of this run (`SchemaContext.slots`), created on first use. */
+  sharedSlots?: SharedSlots;
   /** The deprecated callback forms this run has warned about (once each). */
   legacyCallbackWarnings?: Set<LegacyCallbackName>;
   /**

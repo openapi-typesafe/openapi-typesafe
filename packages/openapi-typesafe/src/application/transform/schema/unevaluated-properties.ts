@@ -1,5 +1,6 @@
 import { irObject, irStringIndexSignature } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
+import { schemaAt } from "../../../domain/openapi/document-reads.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { declaredValueTypes } from "../declared-value-types.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
@@ -38,10 +39,11 @@ export function unevaluatedPropertiesType(
   if (unevaluated === null) {
     return null;
   }
+  const { path } = request.location;
   const valueTypes = isAnySchema(unevaluated)
     ? [UNKNOWN_TYPE]
     : [
-        request.transformNested(unevaluated, request.location, {
+        request.transformNested(schemaAt(schema, "unevaluatedProperties", path), request.location, {
           ...sharedStepCall(request, ["unevaluatedProperties"]),
           valueAccess: recordValueAccess(schema, "unevaluatedProperties", request),
         }),

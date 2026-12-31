@@ -50,7 +50,7 @@ describe("resolveLocationUrl", () => {
     const url = resolveLocationUrl("C:\\specs\\api.yaml", FAKE_CWD);
 
     expect(url.protocol).toBe("file:");
-    expect(url).toEqual(pathToFileURL(path.resolve(fakePath("/work"), "C:\\specs\\api.yaml")));
+    expect(url).toEqual(pathToFileURL(path.resolve(fakePath("/work"), "C:/specs/api.yaml")));
   });
 });
 

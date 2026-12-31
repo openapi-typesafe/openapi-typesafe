@@ -1,3 +1,4 @@
+import { EXPECTED, objectListAt, refOfReference } from "../../../domain/openapi/document-reads.js";
 import type { OperationObject } from "../../../domain/openapi/operation-object.js";
 import type {
   ParameterObject,
@@ -23,13 +24,18 @@ export function resolveParameter(
   refs: RefResolver,
 ): ParameterObject | undefined {
   return "$ref" in parameter
-    ? (refs.resolve(parameter.$ref) as ParameterObject | undefined)
+    ? (refs.resolve(refOfReference(parameter)) as ParameterObject | undefined)
     : parameter;
 }
 
 function isDeprecatedParameter(parameter: ParameterObject | undefined): boolean {
   const schema = parameter?.schema as SchemaObject | undefined;
   return Boolean(parameter?.deprecated || schema?.deprecated);
+}
+
+/** The name `--alphabetize` sorts a parameter by: a number (`name: 3`) as its text. */
+function sortedName({ resolved }: ParameterEntry): string {
+  return String(resolved?.name ?? "");
 }
 
 /** Resolved parameters, sorted for `--alphabetize`, without deprecated ones if excluded. */
@@ -43,13 +49,18 @@ export function parameterEntries(
   }));
   if (context.options.alphabetize) {
     // Unlike map keys, the original sorts parameters with the default locale's `localeCompare`.
-    entries.sort((left, right) =>
-      (left.resolved?.name ?? "").localeCompare(right.resolved?.name ?? ""),
-    );
+    entries.sort((left, right) => sortedName(left).localeCompare(sortedName(right)));
   }
   return context.options.excludeDeprecated
     ? entries.filter(({ resolved }) => !isDeprecatedParameter(resolved))
     : entries;
+}
+
+/** The parameters a path item or an operation lists. */
+export function listedParameters(
+  owner: PathItemObject | OperationObject,
+): readonly ParameterOrReference[] {
+  return objectListAt(owner, "parameters", EXPECTED.PARAMETER);
 }
 
 /**
@@ -62,7 +73,7 @@ export function mergedParameters(
   refs: RefResolver,
 ): ParameterOrReference[] {
   const byKey = new Map<string, ParameterOrReference>();
-  for (const parameter of [...(pathItem.parameters ?? []), ...(operation.parameters ?? [])]) {
+  for (const parameter of [...listedParameters(pathItem), ...listedParameters(operation)]) {
     const resolved = resolveParameter(parameter, refs);
     byKey.set(`${resolved?.in}-${resolved?.name}`, parameter);
   }

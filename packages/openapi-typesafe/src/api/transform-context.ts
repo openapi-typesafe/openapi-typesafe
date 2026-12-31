@@ -7,6 +7,7 @@ import type {
   DiscriminatorEnumParent,
   SchemaLocation,
 } from "../application/transform/schema/schema-context.js";
+import { SharedSlots } from "../application/transform/schema/shared-slots.js";
 import type {
   DocumentFooter,
   NameCasing,
@@ -64,6 +65,12 @@ function runFooter(ctx: RunContext): DocumentFooter {
   return ctx.runFooter;
 }
 
+/** The slot names live as long as the footer, which compares them. */
+function sharedSlots(ctx: RunContext): SharedSlots {
+  ctx.sharedSlots ??= new SharedSlots();
+  return ctx.sharedSlots;
+}
+
 const CASING: NameCasing = { pascalCase: (text) => changeCase.pascalCase(text) };
 
 /**
@@ -92,6 +99,7 @@ export function createTransformContext(ctx: RunContext): TransformContext {
       replacedPropertyOf: (schema) => ctx.discriminators.replacedProperties?.get(schema),
     },
     footer: runFooter(ctx),
+    slots: sharedSlots(ctx),
     callbacks: schemaCallbacks(ctx),
     ...(ctx.refPointerChecks === undefined ? {} : { pointerChecks: ctx.refPointerChecks }),
     enumInheritance: enumInheritanceReport(ctx),

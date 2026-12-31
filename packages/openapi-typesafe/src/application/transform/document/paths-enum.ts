@@ -1,4 +1,5 @@
 import type { IrEnumDeclaration } from "../../../domain/ir/nodes.js";
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import type { OperationObject } from "../../../domain/openapi/operation-object.js";
 import {
   ADDITIONAL_OPERATIONS_KEY,
@@ -80,8 +81,9 @@ const INCLUDES_EVERY_OPERATION: OperationFilter = () => true;
 
 function pathOperations(paths: PathsObject, isIncluded: OperationFilter): PathOperation[] {
   return Object.entries(paths).flatMap(([url, pathItem]) =>
-    pathItemEntries(pathItem)
-      .filter(([, operation]) => isIncluded(operation as OperationEntry))
+    pathItemEntries(pathItem ?? {})
+      // An operation without a value (`get:`) is no operation, as in the path item's type.
+      .filter(([, operation]) => Boolean(operation) && isIncluded(operation as OperationEntry))
       .map(([method, operation]) => {
         const operationId = (operation as OperationObject).operationId || undefined;
         return { url, method, operationId };
@@ -106,7 +108,7 @@ function uniqueNames(operations: readonly PathOperation[]): string[] {
   const counts = countOf(keys);
   const named = operations.map((op, index) => {
     const isCollidingUrlKey =
-      op.operationId === undefined && (counts.get(keys[index] as string) ?? 0) > 1;
+      isAbsent(op.operationId) && (counts.get(keys[index] as string) ?? 0) > 1;
     return isCollidingUrlKey ? keyWithParameters(op.method, op.url) : (keys[index] as string);
   });
   return withNumberedRepeats(named, (name, count) => `${name}${count}`);

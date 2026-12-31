@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { isDeprecated } from "../document-entries.js";
@@ -57,9 +58,7 @@ export function isOpenEnum(schema: SchemaObject): boolean {
 function isNullAllowed(schema: SchemaObject): boolean {
   const { type } = schema;
   const isTypeNullable =
-    type === undefined ||
-    (Array.isArray(type) && type.includes("null")) ||
-    Boolean(schema.nullable);
+    isAbsent(type) || (Array.isArray(type) && type.includes("null")) || Boolean(schema.nullable);
   return (schema.enum ?? []).includes(null) && isTypeNullable;
 }
 

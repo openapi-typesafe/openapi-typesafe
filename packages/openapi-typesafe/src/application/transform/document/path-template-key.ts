@@ -1,4 +1,5 @@
 import { escapeTemplateText } from "../../../domain/ir/raw-text-escapes.js";
+import { refOfReference } from "../../../domain/openapi/document-reads.js";
 import type { OperationObject } from "../../../domain/openapi/operation-object.js";
 import type {
   ParameterObject,
@@ -11,6 +12,7 @@ import {
 import type { ReferenceSchema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import type { TransformContext } from "../transform-context.js";
+import { listedParameters } from "./parameter-entries.js";
 import type { PathKeyPart, PathPlaceholder } from "./path-key-overlaps.js";
 import {
   type PathParameterMatch,
@@ -36,7 +38,7 @@ function resolvedParameter(
   context: TransformContext,
 ): ParameterObject | undefined {
   return "$ref" in parameter && parameter.$ref
-    ? (context.refs.resolve(parameter.$ref) as ParameterObject | undefined)
+    ? (context.refs.resolve(refOfReference(parameter)) as ParameterObject | undefined)
     : (parameter as ParameterObject);
 }
 
@@ -59,12 +61,12 @@ function pathParameters(
   context: TransformContext,
 ): Map<string, ParameterObject> {
   const byName = new Map<string, ParameterObject>();
-  addPathParameters(pathItem.parameters ?? [], byName, context);
+  addPathParameters(listedParameters(pathItem), byName, context);
   for (const { operation: entry } of pathItemOperations(pathItem)) {
     const operation = (entry as ReferenceSchema).$ref
-      ? (context.refs.resolve((entry as ReferenceSchema).$ref) as OperationObject | undefined)
+      ? (context.refs.resolve(refOfReference(entry)) as OperationObject | undefined)
       : (entry as OperationObject);
-    addPathParameters(operation?.parameters ?? [], byName, context);
+    addPathParameters(operation ? listedParameters(operation) : [], byName, context);
   }
   return byName;
 }

@@ -37,12 +37,8 @@ function aliasBombYaml(): string {
 }
 
 const ROOT = JSON.stringify(documentWith({ A: { type: "string" } }));
-const HEADER_NAMED_CONSTRUCTOR = JSON.stringify({
-  get: {
-    responses: {
-      200: { description: "OK", headers: { constructor: { name: "x", schema: { type: "string" } } } },
-    },
-  },
+const EXTENSION_NAMED_CONSTRUCTOR = JSON.stringify({
+  "x-meta": { constructor: { name: "x", schema: { type: "string" } } },
 });
 
 /** The body of each document by its decoded path; `undefined` never answers. */
@@ -54,7 +50,8 @@ const BODIES: ReadonlyMap<string, string | undefined> = new Map([
   ["/my 'file-ref.json", JSON.stringify({ $ref: "file:///specs/pet.yaml" })],
   ["/my 'malformed.json", JSON.stringify({ properties: { a: { $ref: "#/properties/50%" } } })],
   ["/my 'invalid.json", JSON.stringify({ type: "string", minLength: "two" })],
-  ["/my 'path-item.json", HEADER_NAMED_CONSTRUCTOR],
+  ["/my 'path-item.json", EXTENSION_NAMED_CONSTRUCTOR],
+  ["/my 'mapping.json", JSON.stringify({ discriminator: { mapping: { a: 3 } } })],
   ["/my 'slow.json", undefined],
 ]);
 
@@ -157,6 +154,12 @@ const refFailures: readonly Failure[] = [
     () => ({ source: { ...documentWith({}), paths: { "/a": { $ref: urlOf("path-item.json") } } } }),
     "SCHEMA_KEY_UNSUPPORTED",
     "constructor",
+  ],
+  [
+    "a value of a wrong kind in it",
+    () => ({ source: schemaRef("mapping.json") }),
+    "SCHEMA_OBJECT_INVALID",
+    "#/discriminator/mapping/a",
   ],
   [
     "a host not allowed",

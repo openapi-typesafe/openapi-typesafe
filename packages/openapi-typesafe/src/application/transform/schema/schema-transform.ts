@@ -1,7 +1,12 @@
-import { ERROR_CODES, OpenAPITypesafeError } from "../../../domain/errors.js";
 import { irKeyword } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
 import { isSameIrType } from "../../../domain/ir/same-type.js";
+import {
+  EXPECTED,
+  isInvalidSchema,
+  refOfReference,
+} from "../../../domain/openapi/document-reads.js";
+import { InvalidValueError } from "../../../domain/openapi/invalid-value-error.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { schemaRefType } from "../ref-pointer/pointer-type.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
@@ -23,24 +28,12 @@ import {
   type ValueAccess,
 } from "./schema-rule.js";
 
-export class InvalidSchemaError extends OpenAPITypesafeError {
-  constructor(schema: unknown, path: string | undefined) {
-    const received = Array.isArray(schema) ? "Array" : typeof schema;
-    super({
-      code: ERROR_CODES.SCHEMA_OBJECT_INVALID,
-      message: `Expected SchemaObject, received ${received} at ${path}`,
-      details: { path, received },
-    });
-    this.name = "InvalidSchemaError";
-  }
-}
-
 /** Shape rules in the original precedence; composition handles everything they do not match. */
 const SHAPE_RULES: readonly SchemaRule[] = [
   {
     name: "$ref",
     matches: (schema) => "$ref" in schema,
-    transform: (schema, request) => schemaRefType((schema as { $ref: string }).$ref, request),
+    transform: (schema, request) => schemaRefType(refOfReference(schema), request),
   },
   {
     name: "const",
@@ -62,8 +55,9 @@ function checkSchema(schema: unknown, path: string | undefined): CheckedSchema {
   if (schema === true) {
     return { type: UNKNOWN_TYPE };
   }
-  if (Array.isArray(schema) || typeof schema !== "object") {
-    throw new InvalidSchemaError(schema, path);
+  // The document's own schemas were checked where they were read (`schemaAt`), with their place.
+  if (isInvalidSchema(schema)) {
+    throw new InvalidValueError({ expected: EXPECTED.SCHEMA, value: schema }, { path });
   }
   return { schema: schema as SchemaObject };
 }

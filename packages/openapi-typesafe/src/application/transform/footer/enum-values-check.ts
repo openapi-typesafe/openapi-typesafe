@@ -4,7 +4,8 @@ import { HELPER_TYPES } from "../helper-types.js";
 import { literalType } from "../literal-type.js";
 import { unionOf } from "../type-combinators.js";
 import { type Evaluated, type Evaluation, NEVER } from "./evaluation.js";
-import type { RawKeyTypes } from "./signature-index.js";
+import { declaredTypesOf } from "./footer-types.js";
+import { OwnPathEvaluators, type TemplatedPathTypes } from "./own-path.js";
 import { TypeEvaluator } from "./type-evaluation.js";
 import { admission, arrayFit } from "./value-admission.js";
 
@@ -207,25 +208,49 @@ function ownValuesType(declaration: IrConstArrayDeclaration): IrType {
   return irReference(HELPER_TYPES.readonlyArray.name, [values]);
 }
 
+const NO_TEMPLATED_PATHS: TemplatedPathTypes = { keyTypes: new Map(), pathKeys: new Map() };
+
+/**
+ * A URL may match the templates of several paths, and its type is then the intersection of their
+ * path items. Values that only another path's item excludes are no contradiction of the document:
+ * the location cannot be typed (`untyped`). The path's own item tells.
+ */
+function withoutOtherPaths(
+  retype: EnumValuesRetype | null,
+  declaration: IrConstArrayDeclaration,
+  ownPaths: OwnPathEvaluators,
+): EnumValuesRetype | null {
+  const location = locationType(declaration);
+  if (retype?.kind !== "excluded" || location === null) {
+    return retype;
+  }
+  const evaluator = ownPaths.evaluatorAt(location);
+  if (evaluator === null) {
+    return retype;
+  }
+  const ownRetype = retypeOf(evaluator, declaration);
+  return ownRetype?.kind === "excluded" ? ownRetype : { kind: "untyped", name: declaration.name };
+}
+
 /**
  * The footer with each `--enum-values` array whose location type does not hold its values typed
- * by its own values, and why each one changed. `declarations` are the document's types;
- * `keyTypes` are the key types of the raw keys of its templated paths.
+ * by its own values, and why each one changed. `declarations` are the document's types.
  */
 export function checkedEnumValues<T>(
   footer: readonly (T | IrDeclaration)[],
   declarations: readonly IrDeclaration[],
   isDeclaration: (entry: T | IrDeclaration) => entry is IrDeclaration,
-  keyTypes?: RawKeyTypes,
+  templated: TemplatedPathTypes = NO_TEMPLATED_PATHS,
 ): { footer: (T | IrDeclaration)[]; retyped: EnumValuesRetype[] } {
-  const types = [...declarations, ...footer.filter(isDeclaration)];
-  const evaluator = new TypeEvaluator(types, keyTypes);
+  const declared = declaredTypesOf([...declarations, ...footer.filter(isDeclaration)]);
+  const evaluator = new TypeEvaluator(declared, templated.keyTypes);
+  const ownPaths = new OwnPathEvaluators(declared, templated);
   const retyped: EnumValuesRetype[] = [];
   const checked = footer.map((entry) => {
     if (!isDeclaration(entry) || entry.kind !== "constArray") {
       return entry;
     }
-    const retype = retypeOf(evaluator, entry);
+    const retype = withoutOtherPaths(retypeOf(evaluator, entry), entry, ownPaths);
     if (retype === null) {
       return entry;
     }

@@ -5,8 +5,16 @@ import type { JsonValueSet } from "./json-value-set.js";
  * from the reader, so the schema context can hold its readings (`BaseReadings`).
  */
 
-/** Where a schema is among the inline schemas intersected at its location (`inline-ranks.ts`). */
-export type InlineRank = readonly number[];
+/**
+ * Where a schema is among the inline schemas intersected at its location (`inline-ranks.ts`): its
+ * index among the parts of the schema at `parent`, which nested schemas share instead of copying.
+ */
+export interface InlineRank {
+  readonly parent: InlineRank | null;
+  readonly index: number;
+  /** The number of indexes from the location's own schema to this one. */
+  readonly depth: number;
+}
 
 /**
  * Where an inline schema is typed: the location path and the slot there

@@ -1,5 +1,6 @@
 import type { Logger } from "../application/ports/logger.js";
 import { appendAll } from "../domain/append-all.js";
+import { mappingOf } from "../domain/openapi/discriminated-union.js";
 import { canonicalRef } from "../domain/openapi/json-pointer.js";
 import { FIX, type OutputFix } from "../domain/output-fixes.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
@@ -42,7 +43,7 @@ export interface ScanState extends DiscriminatorScanOptions {
   /** The same schemas as a set: the scan asks for each mapped schema whether it is handled. */
   readonly handledRefs: Set<string>;
   /** The keys of each `mapping` object by canonical target, built when the scan first reads it. */
-  readonly mappedValues: WeakMap<Readonly<Record<string, string>>, ReadonlyMap<string, string[]>>;
+  readonly mappedValues: WeakMap<Readonly<Record<string, unknown>>, ReadonlyMap<string, string[]>>;
   /** With the fix: the enum added to each schema, by schema and property, so values merge. */
   readonly patchedEnums: Map<string, SchemaObject>;
   /** With the fix: schema-name values, applied after both passes where no mapping names one. */
@@ -201,9 +202,12 @@ export function markHandled(state: ScanState, ref: string): void {
   }
 }
 
-function mappedValuesOf(mapping: Readonly<Record<string, string>>): Map<string, string[]> {
+function mappedValuesOf(mapping: Readonly<Record<string, unknown>>): Map<string, string[]> {
   const valuesByTarget = new Map<string, string[]>();
   for (const [value, target] of Object.entries(mapping)) {
+    if (typeof target !== "string") {
+      continue;
+    }
     const ref = canonicalRef(target);
     const values = valuesByTarget.get(ref);
     if (values === undefined) {
@@ -225,8 +229,8 @@ export function valuesMappedTo(
   discriminator: DiscriminatorObject,
   ref: string,
 ): string[] {
-  const { mapping } = discriminator;
-  if (mapping === undefined) {
+  const mapping = mappingOf(discriminator);
+  if (mapping === null) {
     return [];
   }
   let valuesByTarget = state.mappedValues.get(mapping);
