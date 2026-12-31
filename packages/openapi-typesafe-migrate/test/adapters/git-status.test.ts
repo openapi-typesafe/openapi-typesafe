@@ -117,6 +117,38 @@ describe("HardenedGitFileList uncommittedFiles", () => {
     expect(await files().uncommittedFiles(root, log())).toEqual(counted(0));
   });
 
+  it("uncommittedFiles passes over a submodule that is a link now", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "migrate-other-"));
+    gitIn(outside, "init", "--quiet");
+    await writeFile(join(outside, "theirs.txt"), "");
+    await commitNested("self");
+    await commitNested("other");
+    await commit({ "a.ts": "a" });
+    for (const [name, target] of [
+      ["self", root],
+      ["other", outside],
+    ] as const) {
+      await rm(join(root, name), { recursive: true });
+      await symlink(target, join(root, name));
+    }
+
+    // The two links themselves are the changes.
+    expect(await files().uncommittedFiles(root, log())).toEqual(counted(2));
+    await rm(outside, { recursive: true });
+  });
+
+  it("uncommittedFiles counts a submodule of a project that a link leads to", async () => {
+    await commitNested("sub");
+    await commit({ "a.ts": "a" });
+    await put("sub/a.txt", "changed");
+    const link = await mkdtemp(join(tmpdir(), "migrate-link-"));
+    const linked = join(link, "project");
+    await symlink(root, linked);
+
+    expect(await files().uncommittedFiles(linked, log())).toEqual(counted(1));
+    await rm(link, { recursive: true });
+  });
+
   it("uncommittedFiles runs no filter that a submodule names", async () => {
     const folder = await commitNested("sub");
     await commit({ "a.ts": "a" });

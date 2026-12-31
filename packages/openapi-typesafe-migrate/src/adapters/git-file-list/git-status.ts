@@ -84,6 +84,19 @@ const submodulePaths = (index: string): string[] =>
     .filter((record) => record.startsWith(SUBMODULE_MODE))
     .map((record) => record.slice(record.indexOf(PATH_MARK) + PATH_MARK.length));
 
+/**
+ * Whether a folder under `parent` is there as written: one behind a link is another repository, or
+ * the project again, which the count would enter without end.
+ */
+async function isRealFolder(
+  parent: string,
+  path: string,
+  fileSystem: GitFileSystem,
+): Promise<boolean> {
+  const real = await fileSystem.realPath(join(parent, path));
+  return real !== undefined && real === join((await fileSystem.realPath(parent)) ?? parent, path);
+}
+
 /** The settings that switch the named filters off. */
 const filtersOff = (keys: readonly string[]): GitConfigEntry[] =>
   keys.map((key) => [key, key.endsWith(REQUIRED_SUFFIX) ? OFF : NO_COMMAND]);
@@ -115,7 +128,10 @@ export async function uncommittedFiles(
   for (const path of submodulePaths(index.output)) {
     const directory = join(command.directory, path);
     // A submodule that is not checked out is an empty folder of the repository around it.
-    if ((await context.workTreeOf(directory)) === directory) {
+    if (
+      (await isRealFolder(command.directory, path, context.fileSystem)) &&
+      (await context.workTreeOf(directory)) === directory
+    ) {
       const nested = await uncommittedFiles(
         { ...command, directory, workTree: directory },
         context,
