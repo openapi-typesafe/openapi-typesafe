@@ -32,9 +32,12 @@ const TAKES_NOTHING: OptionEffect = { takes: "none" };
 const LEFT_OUT: OptionEffect = { takes: "unread" };
 const LEFT_OUT_WITH_VALUE: OptionEffect = { takes: "unread", lost: "value-of-unknown-option" };
 
-/** Whether a word is an option, not a schema; a lone `-` is none. */
+/** A negative number is a value or a schema for both generators, as yargs-parser reads it. */
+const NEGATIVE_NUMBER_RE = /^-(?:\d+(?:\.\d+)?|\.\d+)$/;
+
+/** Whether a word is an option, not a value or a schema; a lone `-` is none. */
 export const isOption = (text: string): boolean =>
-  text.startsWith(SHORT_PREFIX) && text !== SHORT_PREFIX;
+  text.startsWith(SHORT_PREFIX) && text !== SHORT_PREFIX && !NEGATIVE_NUMBER_RE.test(text);
 
 const effectOfArity = (option: string): OptionEffect =>
   TYPESAFE_OPTIONS.get(option) === "value" ? TAKES_VALUE : TAKES_BOOLEAN;

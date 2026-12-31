@@ -44,8 +44,13 @@ export interface RefusedFlag {
   readonly reason: FlagRefusal;
 }
 
+/** What a value may have beside safe text: a flag gives no word of its own that they could split. */
+const INSIDE_VALUE_RE = /[ =]/g;
+const SAFE_CHARACTER = ".";
+
 /** Whether the tool can tell a value: a template may fill any other (`--enum=@ENUM@`). */
-const isKnownValue = (value: string): boolean => value === "" || isSafeText(value);
+const isKnownValue = (value: string): boolean =>
+  value === "" || isSafeText(value.replace(INSIDE_VALUE_RE, SAFE_CHARACTER));
 
 /** Why openapi-typesafe refuses one option by its name and the value glued to it, if it does. */
 function optionRefusal({ name, value }: WrittenOption): FlagRefusal | undefined {

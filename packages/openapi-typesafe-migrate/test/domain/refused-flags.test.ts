@@ -40,7 +40,7 @@ const NAMES = [
   ...LONG_NAMES.flatMap((name) => [`--${name}`, `--no-${name}`]),
   ...LETTERS.flatMap((letter) => [`-${letter}`, `--${letter}`, `--no-${letter}`]),
 ];
-const VALUES = ["", "=", "=1", "=yes", "=True", "=true", "=false"];
+const VALUES = ["", "=", "=1", "=yes", "=True", "=true=1", "=true", "=false"];
 const GROUPS = [
   "-t5",
   "-ct",
@@ -76,6 +76,7 @@ describe("migrateCommandLines and flags that the new generator refuses", () => {
     ["a.yaml --enum= -o x.ts", "--enum=", "boolean-value"],
     ["a.yaml --export-type=type -o x.ts", "--export-type=type", "boolean-value"],
     ["a.yaml -t=yes -o x.ts", "-t=yes", "boolean-value"],
+    ["a.yaml --enum='a b' -o x.ts", "--enum=a b", "boolean-value"],
     ["a.yaml --no-enum=true -o x.ts", "--no-enum=true", "negated-with-value"],
     ["a.yaml --no-output", "--no-output", "negated-value-flag"],
     ["-ct redocly.yaml -o x.ts", "-ct", "letter-after-value-flag"],
@@ -100,6 +101,9 @@ describe("migrateCommandLines and flags that the new generator refuses", () => {
     // Another spelling of an old flag has a step of its own.
     "a.yaml --immutable-types=1 -it=yes -o x.ts",
     "a.yaml --silent=yes -o x.ts",
+    // Both generators read a negative number as a value.
+    "a.yaml -o -5",
+    "a.yaml -o -.5 --check",
     // openapi-typesafe leaves the unknown flag out, so `-o` gets the file.
     "a.yaml -o --silent x.ts",
     "a.yaml -o -x x.ts",

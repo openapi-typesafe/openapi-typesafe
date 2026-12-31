@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createYamlTextReader,
+  MAX_NESTING,
   YAML_PARSE_OPTIONS,
 } from "../../src/adapters/yaml-text/yaml-text.js";
 import {
@@ -284,6 +285,18 @@ describe("YamlTextReader tree", () => {
     // took 0.4 s on the laptop and 16 s on CI), so the option itself is checked; the tests above
     // show that duplicates are still refused.
     expect(YAML_PARSE_OPTIONS.uniqueKeys).toBe(false);
+  });
+
+  it("read gives a document of the deepest nesting it reads", () => {
+    const depth = MAX_NESTING - 1;
+
+    expect(reader.read(`a: ${"[".repeat(depth)}${"]".repeat(depth)}\n`).kind).toBe("read");
+  });
+
+  it("read refuses nesting that the yaml package reads and the walks do not, without a place", () => {
+    const deep = `a: ${"[".repeat(MAX_NESTING + 1)}${"]".repeat(MAX_NESTING + 1)}\n`;
+
+    expect(reader.read(deep)).toEqual({ kind: "unreadable", offset: undefined });
   });
 
   it("read refuses nesting deeper than the stack allows, as an error", () => {
