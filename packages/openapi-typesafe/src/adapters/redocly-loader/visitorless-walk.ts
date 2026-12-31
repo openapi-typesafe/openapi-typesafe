@@ -18,12 +18,12 @@ export async function isWalkFailing(
   styleguide: RedoclyConfig["styleguide"],
 ): Promise<boolean> {
   const { version, types, rootType } = walkTypesOf(document, styleguide);
-  const resolvedRefMap = await resolveDocument({
-    rootDocument: document,
-    rootType,
-    externalRefResolver: resolver,
-  });
   try {
+    const resolvedRefMap = await resolveDocument({
+      rootDocument: document,
+      rootType,
+      externalRefResolver: resolver,
+    });
     walkDocument({
       document,
       rootType,

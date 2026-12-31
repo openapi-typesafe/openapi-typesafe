@@ -92,6 +92,24 @@ describe("the types of a Redocly plugin", () => {
     expect(await generate(documentOf(), { types })).toContain("getA: {");
   });
 
+  it("openapiTS with a type that lists keys named like object methods gives them its types", async () => {
+    const { keys, visit } = recorder();
+    const listed = Object.fromEntries(
+      Object.getOwnPropertyNames(Object.prototype)
+        .filter((name) => name !== "__proto__")
+        .map((name) => [name, "Schema"]),
+    );
+    const types = withTypes({}, { Schema: listed });
+    const schema = Object.fromEntries(Object.keys(listed).map((name) => [name, { type: "string" }]));
+
+    await generate(documentOf({ parameters: [{ name: "a", in: "query", schema }] }), {
+      types,
+      rule: { Schema: visit },
+    });
+
+    expect(keys).toEqual(expect.arrayContaining(Object.keys(listed)));
+  });
+
   it("openapiTS with a type of a list visits the list and its items", async () => {
     const { keys, visit } = recorder();
     const types = withTypes({ SchemaRow: { items: "Schema" } }, { Operation: { "x-row": "SchemaRow" } });

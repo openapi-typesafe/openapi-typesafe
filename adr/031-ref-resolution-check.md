@@ -71,12 +71,14 @@ itself there (the process ran out of memory), and `valueOf` and most others thre
    (`type.properties.hasOwnProperty("get")`) it does what the member of an object does. Neither
    `Object.prototype` nor an object the user's code shares is changed. A field that a user's type
    leaves out stays missing, and an own type for an operation stays the operation's type; only an
-   operation without a value (ADR-011) gets a type that no rule visits by its name.
+   operation without a value (ADR-011) gets a type that no rule visits by its name. A list under such
+   a key that the type does not list is not read, as before: what it holds never failed.
 2. Redocly makes the types of values it does not know (`x-` keys, examples, undefined keywords)
    itself, and they cannot be replaced. Which keys fail there depends on their values, so no list
    says it: the walk of this check takes the step Redocly takes, and a step that throws a `TypeError`
    is `SCHEMA_KEY_UNSUPPORTED` (`unsupported-keys.ts`). A value that Redocly takes for a type can also
-   fail in the lint or the bundle only. After a `TypeError` there, and only if such a value was met,
+   fail in the lint or the bundle only, and so can a key next to a `$ref` whose target does not have
+   it. After a `TypeError` there, and only if a key named so was met in such a value,
    Redocly's walk is run once more without any rule (`visitorless-walk.ts`): if it fails too, the
    error names the keys, else it came from the user's code and passes through. A test compares the
    refusals with Redocly's own for each name, 14 values and four places.

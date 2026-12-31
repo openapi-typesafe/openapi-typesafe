@@ -6,27 +6,20 @@ import {
 } from "@redocly/openapi-core";
 import { EXPECTED, invalidValueAt, textAt } from "../../domain/openapi/document-reads.js";
 import { type EmptyOperations, PATH_ITEM_TYPE, walkTypesOf } from "./node-types.js";
+import { RefLookup } from "./ref-lookup.js";
 import {
-  ANCHOR_REF,
   escapePointer,
-  hasRef,
   isExternalValue,
   isNamedType,
   joinPointer,
-  nextTick,
   type PropType,
-  parseRef,
   propertyType,
-  REF_CYCLE_MESSAGE,
   RESOLVABLE_SCALAR_TYPE,
-  type Ref,
-  type RefStack,
   type ResolvedRef,
   shownPointer,
   UNKNOWN_TYPE,
   type WalkType,
 } from "./ref-resolution-steps.js";
-import { segmentValue } from "./ref-targets.js";
 import { type UnsupportedKey, UnsupportedKeys } from "./unsupported-keys.js";
 
 /**
@@ -133,10 +126,14 @@ class DocumentWalk {
   readonly #walk: RefResolutionWalk;
   readonly #document: Document;
   readonly #anchors = new Map<string, unknown>();
+  readonly #lookup: RefLookup;
+  /** Values the walk put under a `$ref` (`directResolveAs`), which the document does not have. */
+  readonly #wrappers = new WeakSet<object>();
 
   constructor(walk: RefResolutionWalk, document: Document) {
     this.#walk = walk;
     this.#document = document;
+    this.#lookup = new RefLookup(walk, this.#anchors);
   }
 
   walk(node: unknown, type: WalkType, absoluteRef: string): void {
@@ -155,29 +152,49 @@ class DocumentWalk {
       return;
     }
     for (const name of Object.keys(node)) {
-      const value = (node as Record<string, unknown>)[name];
-      const pointer = joinPointer(absoluteRef, escapePointer(name));
-      const placeOf = (key: string) => this.#placeOf(key, pointer);
-      const step = this.#walk.keys.typeOf(type, name, placeOf, () =>
-        propertyType(type, name, value, this.#walk.specExtension),
-      );
-      if (step === undefined) {
-        continue;
-      }
-      const [propType, walked] = step;
-      if (value === null) {
-        this.#readNull(node, name, type, propType);
-      } else if (isNamedType(propType) && typeof walked === "object") {
-        this.walk(walked, propType, pointer);
-      }
+      this.#walkProperty(node, name, type, absoluteRef);
     }
     if (isRef(node)) {
-      this.#walk.track(this.#follow(this.#document, node, { prev: null, node }), node, type);
+      this.#walk.track(this.#lookup.follow(this.#document, node, node), node, type);
     }
     if (isExternalValue(node)) {
       const ref = { $ref: node.externalValue };
-      this.#walk.track(this.#follow(this.#document, ref, { prev: null, node }), node, type);
+      this.#walk.track(this.#lookup.follow(this.#document, node, ref), node, type);
     }
+  }
+
+  #walkProperty(node: object, name: string, type: WalkType, absoluteRef: string): void {
+    const value = (node as Record<string, unknown>)[name];
+    const step = this.#step(node, name, type, absoluteRef);
+    if (step === undefined) {
+      return;
+    }
+    const [propType, walked] = step;
+    if (value === null) {
+      this.#readNull(node, name, type, propType);
+    } else if (isNamedType(propType) && typeof walked === "object") {
+      const pointer = this.#pointerAt(node, name, absoluteRef);
+      if (walked !== value) {
+        this.#wrappers.add(walked as object);
+      }
+      this.walk(walked, propType, pointer);
+    }
+  }
+
+  /** The type of a property and the value to walk; undefined where Redocly cannot read the key. */
+  #step(node: object, name: string, type: WalkType, absoluteRef: string) {
+    const value = (node as Record<string, unknown>)[name];
+    const { keys, specExtension } = this.#walk;
+    if (keys.isPlainKey(type, name)) {
+      return propertyType(type, name, value, specExtension);
+    }
+    const placeOf = () => this.#placeOf(name, this.#pointerAt(node, name, absoluteRef));
+    return keys.typeOf(type, placeOf, () => propertyType(type, name, value, specExtension));
+  }
+
+  /** Made only for the values walked into: most keys of a document hold a text or a number. */
+  #pointerAt(node: object, name: string, absoluteRef: string): string {
+    return this.#wrappers.has(node) ? absoluteRef : joinPointer(absoluteRef, escapePointer(name));
   }
 
   #placeOf(key: string, absolutePointer: string): UnsupportedKey {
@@ -208,69 +225,6 @@ class DocumentWalk {
       this.walk(item, isNamedType(itemType) ? itemType : UNKNOWN_TYPE, pointer);
     });
   }
-
-  async #follow(document: Document, ref: Ref, refStack: RefStack): Promise<ResolvedRef> {
-    if (hasRef(refStack.prev, ref)) {
-      throw new Error(REF_CYCLE_MESSAGE);
-    }
-    if (ANCHOR_REF.test(ref.$ref)) {
-      await nextTick();
-      return { resolved: true, node: this.#anchors.get(ref.$ref), document, nodePointer: ref.$ref };
-    }
-    const { uri, pointer } = parseRef(ref.$ref);
-    const targetDocument = uri === null ? document : await this.#walk.loadDocument(document, uri);
-    if (targetDocument === undefined) {
-      return { resolved: false };
-    }
-    const found = await this.#followSegments(targetDocument, pointer, refStack);
-    if (found.document !== undefined && isRef(found.node)) {
-      return this.#follow(found.document, found.node, pushRef(refStack, found.node));
-    }
-    return found;
-  }
-
-  /** Follow the pointer segments; a `$ref` met on the way is resolved first. */
-  async #followSegments(
-    targetDocument: Document,
-    segments: readonly string[],
-    refStack: RefStack,
-  ): Promise<ResolvedRef> {
-    let document = targetDocument;
-    let nodePointer = "#/";
-    let target: unknown = targetDocument.parsed;
-    for (const segment of segments) {
-      if (typeof target !== "object") {
-        return { resolved: true, node: undefined, document, nodePointer };
-      }
-      const { root } = this.#walk;
-      const step = segmentValue(target, segment, { document, nodePointer, root });
-      if (step !== undefined) {
-        target = step;
-      } else if (isRef(target)) {
-        const resolved = await this.#follow(document, target, pushRef(refStack, target));
-        document = resolved.document ?? document;
-        if (typeof resolved.node !== "object") {
-          return {
-            resolved: true,
-            node: undefined,
-            document,
-            nodePointer: resolved.nodePointer ?? nodePointer,
-          };
-        }
-        nodePointer = resolved.nodePointer ?? nodePointer;
-        const node = resolved.node ?? null;
-        target = segmentValue(node, segment, { document, nodePointer, root });
-      } else {
-        return { resolved: true, node: undefined, document, nodePointer };
-      }
-      nodePointer = joinPointer(nodePointer, escapePointer(segment));
-    }
-    return { resolved: true, node: target, document, nodePointer };
-  }
-}
-
-function pushRef(head: RefStack, node: unknown): RefStack {
-  return { prev: head, node };
 }
 
 /** What the walk found that the steps after it need. */

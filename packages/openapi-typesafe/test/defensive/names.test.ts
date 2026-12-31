@@ -107,6 +107,44 @@ describe("names", () => {
     await generateCompiling(documentWith({}, { "/名前/{class}/🚀": { get: operation } }));
   });
 
+  it("a key named like an Object method next to a $ref to a value without it is named", async () => {
+    const value = { $ref: "#/components/schemas/Target/example", isPrototypeOf: "x" };
+    const target = { type: "object", example: { a: 1 } };
+
+    const error = await generationFailure(
+      documentWith({ Holder: { type: "object", "x-meta": value }, Target: target }),
+    );
+
+    const pointer = "#/components/schemas/Holder/x-meta/isPrototypeOf";
+    expect(error).toMatchObject({
+      code: "SCHEMA_KEY_UNSUPPORTED",
+      details: { keys: [{ key: "isPrototypeOf", pointer }] },
+    });
+  });
+
+  // The walk puts such a value under a `$ref` of its own, which the document does not have.
+  it("a key named like an Object method in a value that stands for a type is named where it is", async () => {
+    const wrapped = { directResolveAs: 1, additionalProperties: { hasOwnProperty: 1 } };
+
+    const error = await generationFailure(
+      documentWith({ Holder: { type: "object", example: { constructor: wrapped } } }),
+    );
+
+    const pointer = "#/components/schemas/Holder/example/constructor/additionalProperties/hasOwnProperty";
+    expect(error).toMatchObject({
+      code: "SCHEMA_KEY_UNSUPPORTED",
+      details: { keys: [{ key: "hasOwnProperty", pointer }] },
+    });
+  });
+
+  // openapi-typescript never read into a list under such a key, so what it holds cannot fail.
+  it.each(Object.getOwnPropertyNames(Object.prototype))("a list under %s in a logo may hold any key", async (name) => {
+    const logo = Object.fromEntries([[name, [{ valueOf: null, hasOwnProperty: 1 }]]]);
+    const info = { title: "t", version: "1", "x-logo": logo };
+
+    await generateCompiling({ ...documentWith({}), info });
+  });
+
   it.each(["x-meta", "example", "unknownKeyword"])(
     "a key named like an Object method under %s fails with SCHEMA_KEY_UNSUPPORTED, which lists each",
     async (holder) => {

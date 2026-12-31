@@ -46,6 +46,9 @@ export function joinPointer(base: string, key: string | number): string {
 }
 
 export function escapePointer(fragment: string): string {
+  if (!fragment.includes("/") && !fragment.includes("~")) {
+    return fragment;
+  }
   return fragment.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
@@ -97,7 +100,7 @@ export function propertyType(
   specExtension: WalkType,
 ): [PropType, unknown] {
   // In a value of no known type, `properties[name]` also finds `Object.prototype` members, as in
-  // Redocly. The walk leaves out the ones that throw when they are called (`isUnsupportedKey`).
+  // Redocly. The walk takes such a step through `UnsupportedKeys`, which catches what it throws.
   let declared: PropTypeOrFunction = type.properties[name];
   if (declared === undefined) {
     declared = type.additionalProperties;
@@ -114,10 +117,13 @@ export function propertyType(
     return [specExtension, value];
   }
   if (!isNamedType(propType) && propType?.directResolveAs) {
-    return [propType.directResolveAs, { $ref: value }];
+    return [namedOrScalar(propType.directResolveAs), { $ref: value }];
   }
-  if (propType && !isNamedType(propType) && propType.resolvable !== false) {
-    return [RESOLVABLE_SCALAR_TYPE, value];
-  }
-  return [propType, value];
+  return [namedOrScalar(propType), value];
+}
+
+/** A type with no name is walked for a `$ref` in its value, unless it says that it has none. */
+function namedOrScalar(type: PropType): PropType {
+  const { name, resolvable } = (type ?? {}) as { name?: unknown; resolvable?: unknown };
+  return type && name === undefined && resolvable !== false ? RESOLVABLE_SCALAR_TYPE : type;
 }

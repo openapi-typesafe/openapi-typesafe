@@ -40,10 +40,14 @@ export function unsupportedKeysError(keys: readonly UnsupportedKey[]): OpenAPITy
   });
 }
 
+const OBJECT_MEMBERS = Object.prototype as unknown as Readonly<Record<string, unknown>>;
+
+type Properties = Readonly<Record<string, unknown>>;
+
 /** Whether looking up `key` in the properties of a type finds the member of `Object.prototype`. */
-function isInheritedMember(properties: object, key: string): boolean {
-  const member: unknown = Reflect.get(Object.prototype, key);
-  return typeof member === "function" && Reflect.get(properties, key) === member;
+function isInheritedMember(properties: Properties, key: string): boolean {
+  const member = OBJECT_MEMBERS[key];
+  return typeof member === "function" && properties[key] === member;
 }
 
 /**
@@ -62,6 +66,8 @@ export class UnsupportedKeys {
   readonly #ownTypes: ReadonlySet<object>;
   /** The keys whose step failed, by document and pointer. */
   readonly #failed = new Map<string, UnsupportedKey>();
+  /** Every key of this kind, by document and pointer. */
+  readonly #met = new Map<string, UnsupportedKey>();
   /** The types that are values of the document, with the key that made each one a type. */
   readonly #valueTypes = new Map<object, UnsupportedKey>();
 
@@ -76,31 +82,36 @@ export class UnsupportedKeys {
     }
   }
 
-  /** The keys that Redocly may fail on in a later step: their value stands for a type. */
+  /**
+   * The keys that Redocly may fail on in a later step, though this one could read them. The lint
+   * and the bundle give a key next to a `$ref` the value its target has, and that is the member of
+   * `Object.prototype` again where the target has no such key.
+   */
   suspects(): readonly UnsupportedKey[] {
-    return [...new Set(this.#valueTypes.values())];
+    return [...this.#met.values()];
   }
 
   isValueType(type: object): boolean {
     return this.#valueTypes.has(type);
   }
 
+  /** Whether the step at `key` cannot fail in this way; a walk asks this for every key it meets. */
+  isPlainKey(holder: { readonly properties: Properties }, key: string): boolean {
+    return !this.#valueTypes.has(holder) && !isInheritedMember(holder.properties, key);
+  }
+
   /**
-   * The type `read` gives the value at `key` in a node of the type `holder`; undefined where
+   * The type `read` gives the value at `key`, no plain key of the type `holder`; undefined where
    * reading it fails as it does in Redocly. A type function of the user's config is not a member
    * of `Object.prototype`, so its errors reach the user as they are.
    */
   typeOf<T extends readonly [unknown, unknown]>(
-    holder: { readonly properties: object },
-    key: string,
-    placeOf: (key: string) => UnsupportedKey,
+    holder: object,
+    placeOf: () => UnsupportedKey,
     read: () => T,
   ): T | undefined {
-    const origin = this.#valueTypes.get(holder);
-    if (origin === undefined && !isInheritedMember(holder.properties, key)) {
-      return read();
-    }
-    const cause = origin ?? placeOf(key);
+    const cause = this.#valueTypes.get(holder) ?? placeOf();
+    this.#met.set(cause.source + cause.pointer, cause);
     try {
       const step = read();
       this.#addValueType(step[0], cause);

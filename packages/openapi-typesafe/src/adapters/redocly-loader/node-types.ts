@@ -28,6 +28,13 @@ type PlainType = Exclude<PropertyType, TypeFunction>;
 const UNLISTED_KEY_HOLDER = "UnlistedKeyHolder";
 
 /**
+ * The type of a list that Redocly does not read into, as it has no name. Redocly takes the member
+ * of `Object.prototype` for the type of a key such as `constructor`, which has none either, so it
+ * never failed on what such a list holds.
+ */
+const UNREAD_LIST = {} as PlainType;
+
+/**
  * What Redocly makes of a type's `additionalProperties`: the type of a key it does not list. Read
  * once, when a document has such a key: Redocly's own copy of the types is not known here.
  */
@@ -41,7 +48,8 @@ function unlistedKeyType(type: PropertyType, types: () => NodeTypes): TypeFuncti
       unlisted = normalized[UNLISTED_KEY_HOLDER]?.additionalProperties as PropertyType;
       isRead = true;
     }
-    return typeof unlisted === "function" ? unlisted(value, key) : unlisted;
+    const given = typeof unlisted === "function" ? unlisted(value, key) : unlisted;
+    return given === undefined && Array.isArray(value) ? UNREAD_LIST : given;
   };
 }
 
@@ -57,13 +65,13 @@ function propertiesPrototype(typeOfKey: TypeFunction): object {
   const prototype: object = Object.create(null);
   const members = Object.entries(Object.getOwnPropertyDescriptors(Object.prototype));
   for (const [name, { value: member }] of members as [string, PropertyDescriptor][]) {
-    // `__proto__` is no method; without a member of that name nothing is found for the key.
-    if (typeof member === "function") {
-      const value = function (this: unknown, ...args: Parameters<TypeFunction>): unknown {
-        return this === undefined ? typeOfKey(...args) : Reflect.apply(member, this, args);
-      };
-      Object.defineProperty(prototype, name, { value });
-    }
+    const value = function (this: unknown, ...args: Parameters<TypeFunction>): unknown {
+      // `__proto__` is no method, so no rule calls it.
+      const isKeyRead = this === undefined || typeof member !== "function";
+      return isKeyRead ? typeOfKey(...args) : Reflect.apply(member, this, args);
+    };
+    // Writable: a type of the user may list a key of this name, which Redocly assigns to a copy.
+    Object.defineProperty(prototype, name, { value, writable: true });
   }
   return prototype;
 }
