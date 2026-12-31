@@ -134,7 +134,7 @@ describe("an error of a callback", () => {
         paths: { "x-note": "text", "/a": { parameters: null } },
       };
 
-      const result = generate(document, { [callback]: broken });
+      const result = generate(document, { irCallbacks: true, [callback]: broken });
 
       await expect(result).rejects.toBeInstanceOf(TypeError);
       await expect(result).rejects.toThrow("Cannot read properties of undefined (reading 'field')");
