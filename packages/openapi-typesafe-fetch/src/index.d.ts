@@ -448,11 +448,12 @@ type WithAnyKeys<Init> = Init & { [key: string]: unknown };
 
 /**
  * The operation of `Method` on `Path`, for the declared types of a wrapper that is generic in its
- * path: `FetchResponse<PathOperation<paths, P, "get">, Init, MediaType>["data"]`. Not `Paths[Path][Method]`: `Paths` is only `{}`, because
- * the generated `interface paths` has no index signature and failed a `Record<string, …>`
- * constraint with TS2344 (upstream #2267), so TypeScript does not know `Method` is a key. For a
- * union of paths or methods, the union of their operations; a method a path lacks (`put?: never`)
- * adds none.
+ * path: `FetchResponse<PathOperation<paths, P, "get">, Init, MediaType>["data"]`. For a union of
+ * paths or methods, the union of their operations; a method a path lacks (`put?: never`) adds none.
+ *
+ * Not `Paths[Path][Method]`: `Paths` is only `{}`, because the generated `interface paths` has no
+ * index signature and failed a `Record<string, …>` constraint with TS2344 (upstream #2267), so
+ * TypeScript does not know `Method` is a key.
  * `NonNullable` (`& {}`) changes no operation, but gives the checked type a constraint while
  * `Paths` is generic too: `FilterKeys` of a path of `Paths extends {}` has none, so TypeScript
  * found no constraint for the response types of the operation and related them to any type (a
