@@ -76,6 +76,7 @@ const ANSWER_RULES: AnswerRules = {
   "peer-dependency-renamed": field,
   "spec-kept": field,
   "older-packages": field,
+  "older-toolchain": field,
   "outer-manifest-declares": field,
   "local-package": field,
   "override-names-package": field,

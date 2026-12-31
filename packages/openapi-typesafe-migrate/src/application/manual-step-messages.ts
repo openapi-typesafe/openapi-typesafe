@@ -7,7 +7,7 @@ import type { OuterDeclarationStep } from "../domain/outer-declaration-step.js";
 import { PACKAGE_RENAMES } from "../domain/package-names.js";
 import { lineList } from "./also-lines.js";
 import { commandStepMessage, isCommandStep } from "./command-step-messages.js";
-import { olderPackagesMessage } from "./older-packages-message.js";
+import { olderVersionMessage } from "./older-packages-message.js";
 import { isSourceStep, sourceStepMessage } from "./source-step-messages.js";
 
 /** The user-facing text of the manual steps in the report (CODING_PRINCIPLES 7.8). */
@@ -153,6 +153,7 @@ type PackageStep = Extract<
       | "peer-dependency-renamed"
       | "spec-kept"
       | "older-packages"
+      | "older-toolchain"
       | "outer-manifest-declares"
       | "local-package"
       | "override-names-package"
@@ -168,6 +169,7 @@ const PACKAGE_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "peer-dependency-renamed",
   "spec-kept",
   "older-packages",
+  "older-toolchain",
   "outer-manifest-declares",
   "local-package",
   "override-names-package",
@@ -187,7 +189,8 @@ function packageStepMessage(step: PackageStep): string {
     case "spec-kept":
       return `${step.name} kept the spec "${step.spec}": point it at an openapi-typesafe version`;
     case "older-packages":
-      return olderPackagesMessage(step);
+    case "older-toolchain":
+      return olderVersionMessage(step);
     case "outer-manifest-declares":
       return outerManifestMessage(step);
     case "local-package":

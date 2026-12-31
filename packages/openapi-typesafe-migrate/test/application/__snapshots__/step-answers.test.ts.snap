@@ -41,6 +41,7 @@ exports[`stepAnswers > the samples hold every kind of step 1`] = `
   "old-package-path",
   "old-peer-needed",
   "older-packages",
+  "older-toolchain",
   "options-not-inspected",
   "options-spread-not-inspected",
   "outer-manifest-declares",

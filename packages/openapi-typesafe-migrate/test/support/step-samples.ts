@@ -32,6 +32,10 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
       { name: "openapi-fetch", spec: "0.9.0", continued: "0.17.0", tookPrettierConfig: false },
     ],
   },
+  "older-toolchain": {
+    kind: "older-toolchain",
+    programs: [{ name: "typescript", field: "devDependencies", spec: "~5.2.0", needed: "5.4.0" }],
+  },
   "outer-manifest-declares": {
     kind: "outer-manifest-declares",
     manifest: "../package.json",

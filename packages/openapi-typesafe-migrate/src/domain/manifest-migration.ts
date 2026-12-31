@@ -20,9 +20,11 @@ import {
 import { JEST_FIELD, jestConfigSteps } from "./jest-config.js";
 import { appendAll } from "./list-append.js";
 import { type FileMigration, unchanged } from "./migration-findings.js";
+import { olderToolchainSteps } from "./older-toolchain.js";
 import { overriddenPackages } from "./override-targets.js";
 import {
   DEPENDENCY_FIELDS,
+  GENERATOR_COMMAND,
   NAME_KEYED_FIELDS,
   NAME_LIST_FIELDS,
   namesOriginalPackage,
@@ -158,8 +160,15 @@ export interface ManifestTarget extends RenameTarget {
   readonly aliased?: ReadonlySet<string>;
 }
 
+/** Whether the manifest installs the generator, under the new name from now on. */
+const installsGenerator = ({ changes }: Findings): boolean =>
+  changes.some((one) => one.kind === "dependency-renamed" && one.from === GENERATOR_COMMAND);
+
 function migrateManifestMap(manifest: TreeMap, target: ManifestTarget, findings: Findings): void {
   migrateDependencyFields(manifest, target, findings);
+  if (installsGenerator(findings)) {
+    appendAll(findings.manualSteps, olderToolchainSteps(manifest));
+  }
   migrateNameKeys(manifest, findings);
   migrateNameLists(manifest, findings);
   migrateCatalogs(manifest, target, findings);
