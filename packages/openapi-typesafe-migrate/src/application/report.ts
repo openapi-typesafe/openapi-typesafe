@@ -1,6 +1,6 @@
 import { assertNever } from "../domain/assert-never.js";
 import { terminalSafeText } from "../domain/terminal-text.js";
-import { hideUrlCredentials } from "../domain/url-credentials.js";
+import { hideUrlSecrets } from "../domain/url-secrets.js";
 import {
   changeMessage,
   dryRunNote,
@@ -79,10 +79,10 @@ function writeSection(write: WriteOutcome, reports: readonly FileReport[]): stri
  * The report's lines as printed. A line quotes file names and text of the project, so each one is
  * shown as one plain line: a line break or an escape sequence in a file name must not forge a CI
  * command or erase the lines before it (terminal-text.ts), and the credentials of a URL must not
- * reach a CI log (url-credentials.ts).
+ * reach a CI log (url-secrets.ts).
  */
 function printed(lines: readonly string[]): string {
-  return `${lines.map((line) => terminalSafeText(hideUrlCredentials(line))).join("\n")}\n`;
+  return `${lines.map((line) => terminalSafeText(hideUrlSecrets(line))).join("\n")}\n`;
 }
 
 /**

@@ -32,6 +32,10 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
       { name: "openapi-fetch", spec: "0.9.0", continued: "0.17.0", tookPrettierConfig: false },
     ],
   },
+  "older-toolchain": {
+    kind: "older-toolchain",
+    programs: [{ name: "typescript", field: "devDependencies", spec: "~5.2.0", needed: "5.4.0" }],
+  },
   "outer-manifest-declares": {
     kind: "outer-manifest-declares",
     manifest: "../package.json",
@@ -63,6 +67,11 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
     value: "^openapi-fetch$",
     name: "openapi-fetch",
     to: "openapi-typesafe-fetch",
+  },
+  "api-settings-apply": {
+    kind: "api-settings-apply",
+    location: "redocly.yaml:5",
+    settings: ["enum"],
   },
   "config-names-package": {
     kind: "config-names-package",
@@ -149,6 +158,12 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
     location: "gen.sh:2",
     option: "--http-method",
     replacement: "none",
+  },
+  "refused-flag": {
+    kind: "refused-flag",
+    location: "gen.sh:2",
+    flag: "--enum=1",
+    reason: { kind: "boolean-value", option: "--enum" },
   },
   "extra-schema": {
     kind: "extra-schema",

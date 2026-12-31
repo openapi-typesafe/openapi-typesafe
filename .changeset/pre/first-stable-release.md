@@ -66,6 +66,14 @@ Changes that can need work when you move from openapi-typescript 7.13:
   own name.
 - `--enum` and `--enum-values`: the enum of a property whose key contains `#/` is named by the whole
   key: `RateAB` for the property `a#/b` of `Rate`, was `RateB`. Update the imports.
+- `--enum`: the enum of a name with no Latin letter right after a name such as `Order状態` has its
+  whole name, `状態`, was `態`. Update the imports.
+- A property named `constructor`, `toString` or `__proto__` that is a `$ref` is the reference, was a
+  copy of the schema. With `--enum` the extra enum of that copy is gone: import the one of the schema
+  the `$ref` names.
+- A document that repeats large `example` or `default` values through `$ref`s or YAML aliases, with
+  more than 1,000,000 nodes in all copies and more than 100 times what it stores, fails with
+  `SCHEMA_TOO_DEEP`: move such an example under `examples` of the media type.
 - `--make-paths-enum` with `--exclude-deprecated`: `ApiPaths` lists only the operations that `paths`
   keeps, so the members of deprecated operations are gone.
 - Types that were wrong but compiled are now right: `const: null` is `null` (was `unknown`), a
@@ -93,6 +101,8 @@ Changes that can need work when you move from openapi-typescript 7.13:
 
 - `openapiTS()`, the `ts*` helpers, the type constants (`STRING`, `NULL`, …) and the exported
   transformers return IR, not TypeScript nodes. `astToString()` prints the same text as before.
+- `openapiTS(object)` works on a copy: callbacks get nodes that equal yours but are not the same
+  objects, and your object stays as it was.
 - Errors are `OpenAPITypesafeError`s with a `code`; a file system error is the `cause`
   (`error.cause.code === "ENOENT"`).
 - An option of the wrong type (`enum: "false"`, which turned enums on) rejects with

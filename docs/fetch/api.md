@@ -251,8 +251,9 @@ const client = createClient<paths>({
 A `Date` value is sent as ISO 8601 in UTC (`2026-11-08T12:30:00.000Z`, from `toISOString()`), on
 its own, in an array or in an object, and in path parameters too; an invalid `Date` throws a
 `RangeError`. A parameter that serializes to nothing (`null`, `undefined`, an empty array or an
-empty object) is left out together with its `&`, and so are the `null` and `undefined` items and
-members of arrays and objects in every style, in the query, the path and headers.
+object without keys of its own, such as `{}` or a `URL`: pass `url.href`) is left out together with
+its `&`, and so are the `null` and `undefined` items and members of arrays and objects in every
+style, in the query, the path and headers.
 
 Parameter names and object keys are encoded too, so a key from your data (`{ "a&b": 1 }`) cannot
 add a parameter or a path segment. In parameter names, `[`, `]`, `$`, `:`, `@` and `,` stay as

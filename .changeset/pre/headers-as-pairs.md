@@ -7,8 +7,8 @@ Request and response fixes; those that change what a working call sends are unde
 - Headers given as a list of pairs (`[["x-t", "1"]]`), a `Map`, `map.entries()`, a generator or a
   `URLSearchParams` are sent; pairs became headers named `0`, `1`, …, and the others sent nothing.
   They follow the rule of a record: `null` removes a header, `undefined` sends nothing.
-- A query parameter that serializes to nothing (an empty object, a `null` item) no longer leaves
-  a stray `&` (`a=1&&b=2`).
+- A query parameter that serializes to nothing (an empty object, a `null` item) is left out without
+  a stray `&` (`a=1&&b=2`). So is a `URL` object, which openapi-fetch refused: pass `url.href`.
 - The query of a path with a fragment (`/docs#intro`) goes before the `#`; it was added after it,
   so it was never sent.
 - A `FormData` body with a hand-set `multipart/form-data` header gets its boundary; the server could

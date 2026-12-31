@@ -5,6 +5,7 @@ import {
   mayNameGenerator,
   namesOriginalPackage,
 } from "../domain/package-names.js";
+import { API_SETTINGS_KEY, apiSettingSteps, movesGenerator } from "./api-setting-steps.js";
 import { callFlagSteps } from "./call-flag-accounting.js";
 import { type IsKeptPlace, keptPlaces, withEarnedKeptAt } from "./kept-places.js";
 import { type AccountedFile, accountingSteps } from "./mention-accounting.js";
@@ -42,13 +43,15 @@ export interface ProjectAccounting {
   readonly isKept: IsKeptPlace;
   /** What the manifests declare, which tells the configs of tools (tool-config-names.ts). */
   readonly manifests: readonly ManifestDeclarations[];
+  /** Whether the project moves its generator (api-setting-steps.ts). */
+  readonly isGeneratorMoved: boolean;
 }
 
 /**
  * What the accounting reads of a text: an old name, a long option, or an old flag as a word of
- * its own (`-it`, not `split-it`). A file with none of them, no escape that may spell them and
- * no change or step keeps no text until the accounting, so a large project does not hold all
- * its texts at once.
+ * its own (`-it`, not `split-it`), or settings of a Redocly config. A file with none of them, no
+ * escape that may spell them and no change or step keeps no text until the accounting, so a large
+ * project does not hold all its texts at once.
  */
 const ACCOUNTED_TEXT_RE =
   /immutable|ArrayLength|array-length|(?<![\w-])-(?:it|ap)(?![\w-])|--redoc/;
@@ -59,6 +62,7 @@ const LETTER_ESCAPE_RE = /\\[ux0-7]/;
 const mayHoldAccounted = (text: string): boolean =>
   namesOriginalPackage(text) ||
   ACCOUNTED_TEXT_RE.test(text) ||
+  text.includes(API_SETTINGS_KEY) ||
   LETTER_ESCAPE_RE.test(text) ||
   mayNameGenerator(text);
 
@@ -114,12 +118,14 @@ export function projectAccounting(
   }));
   const isKept = keptPlaces(files.map(({ report, accounted }) => ({ ...report, ...accounted })));
   const callSteps = callFlagSteps(scanned, covers, calleesOf(renamedIn(files)));
-  return { covers, callSteps, isKept, manifests };
+  const isGeneratorMoved = files.some(({ report }) => movesGenerator(report));
+  return { covers, callSteps, isKept, manifests, isGeneratorMoved };
 }
 
 /**
  * A file's final steps: its own, those of calls that pass it old flags, its old names and long
- * options accounted for (mention-accounting.ts), and the old names in the configs of tools.
+ * options accounted for (mention-accounting.ts), the old names in the configs of tools, and the
+ * settings of a Redocly config that start to apply.
  */
 export function accountedSteps(
   file: UnaccountedFile,
@@ -140,5 +146,6 @@ export function accountedSteps(
     ...[...report.manualSteps, ...calls].map((step) => withEarnedKeptAt(step, accounting.isKept)),
     ...left,
     ...configNameSteps(accounted, { readers, manifests, hasStep }),
+    ...(accounting.isGeneratorMoved ? apiSettingSteps(accounted, readers) : []),
   ];
 }

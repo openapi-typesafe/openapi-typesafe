@@ -1,3 +1,4 @@
+import type { ApiSettingsStep } from "../domain/api-settings-step.js";
 import { assertNever } from "../domain/assert-never.js";
 import type { CatalogStep } from "../domain/catalog-step.js";
 import type { ConfigNameStep } from "../domain/config-name-step.js";
@@ -6,7 +7,7 @@ import type { OuterDeclarationStep } from "../domain/outer-declaration-step.js";
 import { PACKAGE_RENAMES } from "../domain/package-names.js";
 import { lineList } from "./also-lines.js";
 import { commandStepMessage, isCommandStep } from "./command-step-messages.js";
-import { olderPackagesMessage } from "./older-packages-message.js";
+import { olderVersionMessage } from "./older-packages-message.js";
 import { isSourceStep, sourceStepMessage } from "./source-step-messages.js";
 
 /** The user-facing text of the manual steps in the report (CODING_PRINCIPLES 7.8). */
@@ -29,6 +30,9 @@ const SETTING_NOTE = "remove the setting if it no longer applies, or make it nam
 const CONFIG_NAME_NOTE =
   "in the config of a tool; a rule or an entry for an old name stops working without a word, so " +
   "where it means the package, make it name";
+const API_SETTINGS_NOTE =
+  "under x-openapi-ts had no effect in openapi-typescript 7, which read only output there; " +
+  "openapi-typesafe applies them, so the types may change: remove what you do not want";
 const OUTER_MANIFEST_NOTE =
   "which this project uses under the new name now; the tool changes no file above the project " +
   "folder, so run it on the folder of that file too, which also finds scripts there that pass " +
@@ -43,9 +47,17 @@ const OLD_PATH_FIX_NOTE = "point it at the files of";
 
 const renamed = (name: string): string => PACKAGE_RENAMES.get(name) ?? name;
 
+/** The other lines of a step that stands for several. */
+const alsoAt = (lines: readonly number[] | undefined): string =>
+  lines === undefined ? "" : ` (and at ${lineList(lines)})`;
+
+/** The step at the settings of APIs that start to apply, with its other lines. */
+const apiSettingsMessage = ({ location, settings, alsoLines }: ApiSettingsStep): string =>
+  `${location}${alsoAt(alsoLines)}: ${settings.join(", ")} ${API_SETTINGS_NOTE}`;
+
 /** The step at a config that names old packages, with its other lines. */
 function configNameMessage({ location, names, alsoLines }: ConfigNameStep): string {
-  const others = alsoLines === undefined ? "" : ` (and at ${lineList(alsoLines)})`;
+  const others = alsoAt(alsoLines);
   const successors = names.map(renamed).join(", ");
   return `${location}${others}: names ${names.join(", ")} ${CONFIG_NAME_NOTE} ${successors}`;
 }
@@ -141,11 +153,11 @@ type PackageStep = Extract<
       | "peer-dependency-renamed"
       | "spec-kept"
       | "older-packages"
+      | "older-toolchain"
       | "outer-manifest-declares"
       | "local-package"
       | "override-names-package"
       | "setting-names-package"
-      | "config-names-package"
       | "pattern-names-package"
       | "deep-target"
       | "old-package-path"
@@ -157,11 +169,11 @@ const PACKAGE_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "peer-dependency-renamed",
   "spec-kept",
   "older-packages",
+  "older-toolchain",
   "outer-manifest-declares",
   "local-package",
   "override-names-package",
   "setting-names-package",
-  "config-names-package",
   "pattern-names-package",
   "deep-target",
   "old-package-path",
@@ -177,7 +189,8 @@ function packageStepMessage(step: PackageStep): string {
     case "spec-kept":
       return `${step.name} kept the spec "${step.spec}": point it at an openapi-typesafe version`;
     case "older-packages":
-      return olderPackagesMessage(step);
+    case "older-toolchain":
+      return olderVersionMessage(step);
     case "outer-manifest-declares":
       return outerManifestMessage(step);
     case "local-package":
@@ -186,8 +199,6 @@ function packageStepMessage(step: PackageStep): string {
       return `"${step.field}" names ${step.name}: update or remove that override`;
     case "setting-names-package":
       return `"${step.field}" names ${step.name}: ${SETTING_NOTE} ${renamed(step.name)}`;
-    case "config-names-package":
-      return configNameMessage(step);
     case "pattern-names-package":
       return (
         `${step.location}: "${step.value}" ${PATTERN_NOTE} ${step.name}: ` +
@@ -227,6 +238,10 @@ export function manualStepMessage(step: ManualStep): string {
     case "catalog-entry-missing":
     case "catalog-entry-in-use":
       return catalogStepMessage(step);
+    case "api-settings-apply":
+      return apiSettingsMessage(step);
+    case "config-names-package":
+      return configNameMessage(step);
     default:
       return assertNever(step);
   }

@@ -105,7 +105,10 @@ types. TypeScript 7 has no node types, so there they are `any`: a callback that 
 `@typescript/typescript6` compiles, and the IR callbacks (`irCallbacks: true`) keep their full
 types.
 
-Four errors remain with `skipLibCheck: false`, on every TypeScript version and module setting
+The types of Node.js come from `@types/node`, for the `Buffer`, `Readable` and `URL` sources: install it
+too, or `tsc` reports many `Cannot find module 'node:…'` errors in the declarations.
+
+Four errors remain with `skipLibCheck: false` and both packages installed, on every TypeScript version and module setting
 (also `module: commonjs` without `esModuleInterop`), and come from the schema loader, `@redocly/openapi-core` 1.34. Its declarations import `json-schema-to-ts` and
 `js-yaml`, whose types it does not install:
 

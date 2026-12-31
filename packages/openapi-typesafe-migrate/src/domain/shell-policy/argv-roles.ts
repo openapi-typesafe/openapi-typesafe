@@ -72,6 +72,11 @@ const SHORT_OPTION_LENGTH = 2;
  * `{% … %}`, `$[…]`). Paths, URLs, `true` and `type` are made of them.
  */
 const SAFE_TEXT_RE = /^[A-Za-z0-9._\-/+,:~]+$/;
+/**
+ * A URL, with the characters more that its user info and its query are made of. It starts with a
+ * scheme, so it is no flag. A second `@` may be the placeholder of a template (`@FILE@`).
+ */
+const SAFE_URL_RE = /^[a-z][a-z0-9+.-]*:\/\/(?:[\w.\-+,:~]*@)?[\w.\-/+,:~?&=]+$/i;
 /** A `_` not inside a name (`__FLAGS__`, `_F`): sed templates mark placeholders so. */
 const LOOSE_UNDERSCORE_RE = /(?:^|[^A-Za-z0-9])_|_(?:[^A-Za-z0-9]|$)/;
 /** The reason of a refused word the tool knows: text that is not safe. */
@@ -83,7 +88,7 @@ const NO_ROLE: OpenReason = "parameter";
  * as its value, and an unknown option of openapi-typesafe takes none).
  */
 export const isSafeText = (text: string): boolean =>
-  SAFE_TEXT_RE.test(text) && !LOOSE_UNDERSCORE_RE.test(text);
+  (SAFE_TEXT_RE.test(text) || SAFE_URL_RE.test(text)) && !LOOSE_UNDERSCORE_RE.test(text);
 
 /** Whether a field is an option: it starts with a `-` and is more than one. */
 const isOptionField = (field: string): boolean =>

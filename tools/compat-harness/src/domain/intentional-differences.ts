@@ -32,6 +32,7 @@ export interface TextDifference extends DifferenceDescription {
 
 export type IntentionalDifference = PatternDifference | TextDifference;
 
+import { withoutExcludedRequiredKeys } from "./excluded-required-keys.ts";
 import {
   OBJECT_WITH_INDEX_SIGNATURE,
   withIndexPropertyTypes,
@@ -159,6 +160,14 @@ export function intentionalDifferences(
         "`--enum-values`: an array whose location also admits other values (a `prefixItems` " +
         "element, an `anyOf` / `oneOf` member next to other values) is typed by its own values",
       rewrite: (golden) => withOwnValuesTypes(golden, findWidenedEnumValues),
+    },
+    {
+      id: "exclude-deprecated-required-keys",
+      issues: [`${LEGACY_BUGS} item 22`],
+      description:
+        "`--exclude-deprecated`: a schema that extends one whose properties are all deprecated " +
+        "no longer requires them",
+      rewrite: withoutExcludedRequiredKeys,
     },
   ];
 }

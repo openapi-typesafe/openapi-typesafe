@@ -36,10 +36,16 @@ nothing of the project: git, which it asks for the list of files, never comes fr
   `.github/dependabot.yml` get the new package names; pinned versions and
   commands it cannot read safely are reported.
 - Manual steps for what works before the move and not after it: a command that openapi-typesafe
-  stops at (a second schema, or a word after a boolean option or after an option it does not know,
-  all of which openapi-typescript 7 ignored), the config of another tool that names an old package
-  (`biome.json`, `knip.json`, `renovate.json`, `eslintConfig`), and a dependency older than the
-  version openapi-typesafe continues, with the version to update to first.
+  stops at (a second schema, a word after a boolean option or after an option it does not know, or
+  a flag value it refuses, such as `--enum=1`, all of which openapi-typescript 7 took), the
+  settings of an API in `redocly.yaml` that openapi-typescript 7 ignored, a dependency older than
+  the version openapi-typesafe continues, with the version to update to first, and a `typescript`
+  or `engines.node` range with no version that openapi-typesafe runs with.
+- A manual step for the config of another tool that names an old package, such as a lint rule or an
+  ignore entry: a tool's field in `package.json` (`eslintConfig`), and a data file with a
+  `$schema`, a name like `.toolrc` or `tool.config.json`, or the name of a package in your
+  dependencies. So a `knip.json` or `renovate.json` with no `$schema` is reported only where
+  the project depends on `knip` or `renovate`.
 - With `--root` of one package of a workspace, the report names the `package.json` above it that
   declares what the package uses. It also reads some files that git does not list, never changing
   them: manifests above the folder, and files that a command of the project names.

@@ -62,9 +62,9 @@ What the table shows:
 
 | Package | Minified | Minified + gzip |
 | --- | ---: | ---: |
-| `openapi-typesafe-fetch` (rc.16) | 11.88 kB | 4.49 kB |
+| `openapi-typesafe-fetch` 1.0.0 | 11.93 kB | 4.50 kB |
 | `openapi-fetch` 0.17.0 | 7.36 kB | 2.82 kB |
-| `openapi-typesafe-react-query` (rc.16) | 8.71 kB | 3.33 kB |
+| `openapi-typesafe-react-query` 1.0.0 | 9.26 kB | 3.54 kB |
 | `openapi-react-query` 0.5.4 | 1.02 kB | 0.50 kB |
 
 Measured with [size-limit](https://github.com/ai/size-limit) and the settings of the bundle budget
@@ -74,13 +74,13 @@ React Query bindings leave out `@tanstack/react-query`, `react` and the fetch cl
 Both packages are larger than the ones they replace, and the difference is code that fixes
 behavior, not new features you have to opt into:
 
-- **openapi-typesafe-fetch** (+4.5 kB minified, +1.7 kB gzipped): request bodies told apart by
+- **openapi-typesafe-fetch** (+4.6 kB minified, +1.7 kB gzipped): request bodies told apart by
   their type, header parameters in the OpenAPI `simple` style, nested values serialized instead of
   sent as `[object Object]`, an empty body handled by `parseAs`, the query placed before a URL
   fragment, an `Error` from another realm reported in `onError`, and more. Each fix and its size
   cost is recorded in [ADR-013][adr-013], [ADR-030][adr-030] and [ADR-041][adr-041], and listed
   under [Client fixes](./migration-guide.md#client-fixes).
-- **openapi-typesafe-react-query** (+7.7 kB minified, +2.8 kB gzipped): openapi-react-query puts
+- **openapi-typesafe-react-query** (+8.2 kB minified, +3.0 kB gzipped): openapi-react-query puts
   the request init into the query key as it is, so two different requests could share one cache
   entry (a `Headers` object hashes as `{}`, a function as nothing, two clients with different
   `baseUrl`s get the same keys), and `useQuery` ignored TanStack Query's abort signal. The keys

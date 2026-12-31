@@ -586,7 +586,7 @@ export default function createClient<Paths extends {}, Media extends MediaType =
     // biome-ignore lint/complexity/useMaxParams: public signature of 1.x (ADR-036)
     useInfiniteQuery: (method, path, callInit, options, queryClient) => {
       const init = readInitHeaders(callInit);
-      const { pageParamName = DEFAULT_PAGE_PARAM_NAME, placeholderData, ...restOptions } = options;
+      const { pageParamName = DEFAULT_PAGE_PARAM_NAME, ...restOptions } = options;
       const { queryKey } = queryOptions(method, path, init);
       return useInfiniteQuery(
         {
@@ -597,11 +597,12 @@ export default function createClient<Paths extends {}, Media extends MediaType =
           // `undefined` query data, and the infinite query data is the `{ pages }` object.
           queryFn: ({ pageParam, signal }) =>
             fetchPage(method, path, pageInit(init, { pageParamName, pageParam }), signal),
-          ...restOptions,
-          // Typed with an `unknown` page param for the caller (`InfinitePlaceholderData`). TanStack
-          // passes the previous data of this query, with its own page params, and takes it back.
+          // `placeholderData` is typed with an `unknown` page param for the caller
+          // (`InfinitePlaceholderData`). TanStack passes the previous data of this query, with its
+          // own page params, and takes it back. Not named here on its own: a key with `undefined`
+          // would replace the default of the `QueryClient`.
           // biome-ignore lint/suspicious/noExplicitAny: TanStack's type carries its own page params
-          placeholderData: placeholderData as any,
+          ...(restOptions as typeof restOptions & { placeholderData?: any }),
         },
         queryClient,
       );
