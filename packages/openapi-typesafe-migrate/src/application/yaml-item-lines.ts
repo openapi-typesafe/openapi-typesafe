@@ -40,20 +40,23 @@ function itemNodes(documents: readonly TreeNode[]): ItemNodes {
   return { maps: found.sort((one, other) => one.start - other.start), literals };
 }
 
+/** Lines of a text, from the first to the last. */
+export type LineRange = readonly [number, number];
+
 /**
  * The lines of the innermost item around each line of a YAML text: the innermost map below a
  * root that holds the line's content (after its indent and dashes). One sweep over the lines
  * with a stack of the maps open at each offset; the maps nest, so the top is the innermost.
- * A line of a literal block has no item: a step there is about its own command, and the block may
- * run others.
+ * For a line of a literal block they are the lines around the block (the name of a CI step, its
+ * other keys): a step there is about its own command, and the block may run others.
  */
 export function itemLines(
   text: string,
   documents: readonly TreeNode[],
   lineAt: (at: number) => number,
-): Map<number, readonly [number, number]> {
+): Map<number, readonly LineRange[]> {
   const { maps, literals } = itemNodes(documents);
-  const items = new Map<number, readonly [number, number]>();
+  const items = new Map<number, readonly LineRange[]>();
   const open: TreeNode[] = [];
   let next = 0;
   let start = 0;
@@ -70,15 +73,23 @@ export function itemLines(
     }
     const item = open.at(-1);
     if (item !== undefined) {
-      items.set(line, [lineAt(item.start), lineAt(item.end)]);
+      items.set(line, [[lineAt(item.start), lineAt(item.end)]]);
     }
     const end = text.indexOf(NEWLINE, start);
     start = end === -1 ? text.length + 1 : end + 1;
   }
   for (const { content } of literals) {
-    for (let line = lineAt(content.start); line <= lineAt(content.end); line += 1) {
-      items.delete(line);
+    const block: LineRange = [lineAt(content.start), lineAt(content.end - 1)];
+    for (let line = block[0]; line <= block[1]; line += 1) {
+      items.set(
+        line,
+        (items.get(line) ?? []).flatMap((item) => around(item, block)),
+      );
     }
   }
   return items;
 }
+
+/** The lines of an item before and after a block in it. */
+const around = ([first, last]: LineRange, [start, end]: LineRange): LineRange[] =>
+  [[first, start - 1] as const, [end + 1, last] as const].filter(([from, to]) => from <= to);

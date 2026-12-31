@@ -4,7 +4,7 @@ import { lineLocator } from "../domain/text-lines.js";
 import type { DocumentReaders } from "./ports.js";
 import { type AnsweredWords, type LeftWord, stepAnswers } from "./step-answers.js";
 import { readingFile } from "./tool-bugs.js";
-import { itemLines } from "./yaml-item-lines.js";
+import { itemLines, type LineRange } from "./yaml-item-lines.js";
 
 /**
  * Which lines of the project the manual steps cover (ADR-048, "Fail closed", accounting). A step
@@ -75,7 +75,7 @@ interface Located {
   readonly lineAt: () => (offset: number) => number;
   readonly documents: () => readonly TreeNode[];
   readonly keys: (map: TreeNode) => ReadonlyMap<string, TreeEntry>;
-  readonly items: () => ReadonlyMap<number, readonly [number, number]>;
+  readonly items: () => ReadonlyMap<number, readonly LineRange[]>;
 }
 
 /** Caches the result of a function of no arguments. */
@@ -110,7 +110,7 @@ function locatedFile(path: string, file: SteppedFile | undefined, readers: Docum
   };
   const items = once(() =>
     file?.text === undefined || !YAML_FILE_RE.test(path)
-      ? new Map<number, readonly [number, number]>()
+      ? new Map<number, readonly LineRange[]>()
       : itemLines(file.text, documents(), lineAt()),
   );
   return { path, file, lineAt, documents, keys, items };
@@ -180,9 +180,8 @@ function coverKey(covered: Covered, located: Located, keyPath: string): void {
  */
 function coverLine(covered: Covered, located: Located, line: number): void {
   cover(covered, located.path, [line, line]);
-  const item = located.items().get(line);
-  if (item !== undefined) {
-    cover(covered, located.path, item);
+  for (const lines of located.items().get(line) ?? []) {
+    cover(covered, located.path, lines);
   }
 }
 

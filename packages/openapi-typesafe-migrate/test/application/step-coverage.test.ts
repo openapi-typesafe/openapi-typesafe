@@ -85,14 +85,20 @@ describe("stepCoverage", () => {
     expect(coveredOf(files, "ci.sh", 4)).toEqual([1, 2, 3]);
   });
 
-  it("stepCoverage covers the item around a line, but one command of a literal block", () => {
+  it("stepCoverage covers the item around a line, but no other command of a literal block", () => {
     const folded = `- run: >\n    ${NAME}\n    a.yaml\n  name: x\n`;
     const literal = `- run: |\n    ${NAME}\n    ln ${NAME}\n  name: x\n`;
+    const last = `- run: |\n    ${NAME}\n    ln ${NAME}\n`;
     const linesOf = (text: string) =>
-      coveredOf([{ path: "ci.yml", text, steps: [kept("ci.yml:2")] }], "ci.yml", 4);
+      coveredOf(
+        [{ path: "ci.yml", text, steps: [kept("ci.yml:2")] }],
+        "ci.yml",
+        text.split("\n").length - 1,
+      );
 
     expect(linesOf(folded)).toEqual([1, 2, 3, 4]);
-    expect(linesOf(literal)).toEqual([2]);
+    expect(linesOf(literal)).toEqual([1, 2, 4]);
+    expect(linesOf(last)).toEqual([1, 2]);
   });
 
   it("stepCoverage covers a line a step names in its own file by number", () => {

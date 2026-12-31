@@ -3616,8 +3616,9 @@ a text or a value that the tool did not read (`script-not-shell`, `options-not-i
 could not read) answer for any word there.
 
 A step also covers less of a YAML file: a line of a literal block (`run: |`) is a command of its own, so
-a step there no longer covers the other commands of the block. In the rest of the file a step still covers
-the item around its line, since readers name a container or a CI step by one line of it.
+a step there no longer covers the other commands of the block. It still covers the rest of the item
+around the block, such as the name of the CI step, and elsewhere in the file a step covers the whole item
+around its line, since readers name a container or a CI step by one line of it.
 
 #### Words of a step in a host file (amendment, 2026-12-30)
 
