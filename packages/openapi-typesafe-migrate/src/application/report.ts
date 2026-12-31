@@ -3,7 +3,7 @@ import { terminalSafeText } from "../domain/terminal-text.js";
 import { manualStepMessage } from "./manual-step-messages.js";
 import {
   changeMessage,
-  DRY_RUN_NOTE,
+  dryRunNote,
   HELD_NOTE,
   NEXT_STEPS,
   NONE_WRITTEN,
@@ -13,8 +13,8 @@ import {
   SKIPPED_HEADING,
   skippedMessage,
   WRITTEN_HEADING,
-  WRITTEN_NOTE,
   writeFailedMessage,
+  writtenNote,
 } from "./messages.js";
 import type { FileReport, ProjectMigration, SkippedPath, WriteOutcome } from "./migrate-project.js";
 
@@ -51,12 +51,12 @@ function skippedSection(skipped: readonly SkippedPath[]): string[] {
 const listed = (paths: readonly string[]): string[] => paths.map((path) => `  ${path}`);
 
 /** The end of the report: what was written, or where the writing stopped. */
-function writeSection(write: WriteOutcome): string[] {
+function writeSection(write: WriteOutcome, reports: readonly FileReport[]): string[] {
   switch (write.kind) {
     case "dry-run":
-      return [DRY_RUN_NOTE];
+      return [dryRunNote(reports.filter(({ isChanged }) => isChanged).length)];
     case "written":
-      return [WRITTEN_NOTE];
+      return [writtenNote(write.paths.length)];
     case "held":
       return [HELD_NOTE];
     case "failed":
@@ -100,7 +100,7 @@ export function renderReport(migration: ProjectMigration): string {
     "Next steps:",
     ...NEXT_STEPS.map((step, index) => `  ${index + 1}. ${step}`),
     "",
-    ...writeSection(migration.write),
+    ...writeSection(migration.write, reports),
   ];
   return printed(lines);
 }

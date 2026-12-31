@@ -10,7 +10,7 @@ Next steps:
   2. Regenerate your types and commit them once: the file header names openapi-typesafe now, so \`--check\` fails until you do.
   3. Run your type check and tests.
 
-Files were written.
+1 file was written.
 "
 `;
 

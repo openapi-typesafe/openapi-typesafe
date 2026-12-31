@@ -67,6 +67,25 @@ describe("renderReport", () => {
     expect(renderReport(migration(changesOnly, [], WRITTEN))).toMatchSnapshot();
   });
 
+  it.each([
+    [0, "Nothing was written: no file had to change."],
+    [1, "1 file was written."],
+    [2, "2 files were written."],
+  ])("renderReport of a run that wrote %i files ends with what it wrote", (count, note) => {
+    const paths = Array.from({ length: count }, (_, index) => `${index}.ts`);
+
+    const report = renderReport(migration(REPORTS, [], { kind: "written", paths }));
+
+    expect(report.endsWith(`\n${note}\n`)).toBe(true);
+  });
+
+  it("renderReport of a dry run with only manual steps does not ask for --write", () => {
+    const report = renderReport(migration(REPORTS.slice(1)));
+
+    expect(report).not.toContain("--write");
+    expect(report).toContain("Dry run: the tool has no change to write");
+  });
+
   it("renderReport omits the changes section when there are only manual steps", () => {
     expect(renderReport(migration(REPORTS.slice(1)))).not.toContain("Changes:");
   });

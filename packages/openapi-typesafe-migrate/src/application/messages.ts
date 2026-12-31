@@ -98,13 +98,25 @@ export const NEXT_STEPS: readonly string[] = [
   "Run your type check and tests.",
 ];
 
-export const DRY_RUN_NOTE = "Dry run: nothing was written. Run again with --write to apply.";
+const DRY_RUN_NOTE = "Dry run: nothing was written. Run again with --write to apply.";
+const NOTHING_TO_APPLY_NOTE =
+  "Dry run: the tool has no change to write; the manual steps above are left to you.";
+/** The end of a dry run that found `changedCount` files to change. */
+export const dryRunNote = (changedCount: number): string =>
+  changedCount === 0 ? NOTHING_TO_APPLY_NOTE : DRY_RUN_NOTE;
 /** The end of a write run where a bug of the tool skipped a file (project-writes.ts). */
 export const HELD_NOTE =
   "Nothing was written: a bug of the tool stopped the migration of a skipped file above, and " +
   "the renames in the other files must change together with that file's own. Please report " +
   "the bug. The changes above are what the tool would write without it.";
-export const WRITTEN_NOTE = "Files were written.";
+const NOTHING_TO_WRITE_NOTE = "Nothing was written: no file had to change.";
+/** The end of a write run that wrote `count` files. */
+export const writtenNote = (count: number): string => {
+  if (count === 0) {
+    return NOTHING_TO_WRITE_NOTE;
+  }
+  return count === 1 ? "1 file was written." : `${count} files were written.`;
+};
 export const NOTHING_FOUND =
   "Nothing to migrate: no openapi-typescript, openapi-fetch, openapi-react-query " +
   "or openapi-typescript-helpers found.";
