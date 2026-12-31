@@ -141,11 +141,15 @@ class HardenedGitFileList implements GitFileList, GitChanges {
     if (executable === undefined || workTree === undefined) {
       return { kind: "counted", count: 0 };
     }
-    const { environment } = this.#host;
+    const { environment, fileSystem } = this.#host;
     return uncommittedFiles(
       { executable, directory, environment, workTree },
-      this.#process,
-      logPath,
+      {
+        run: this.#process,
+        fileSystem,
+        logPath,
+        workTreeOf: (folder) => this.#workTreeOf(folder, executable),
+      },
     );
   }
 
