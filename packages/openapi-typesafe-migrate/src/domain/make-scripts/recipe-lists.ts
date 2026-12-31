@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { MakeRule } from "../make-line-types.js";
 import type { MakeWordVariables } from "../make-variables.js";
 
@@ -28,7 +29,7 @@ function mergedInputs(rules: readonly MakeRule[]): ReadonlyMap<string, readonly 
       if (known === undefined) {
         merged.set(target, [...inputs]);
       } else {
-        known.push(...inputs);
+        appendAll(known, inputs);
       }
     }
   }

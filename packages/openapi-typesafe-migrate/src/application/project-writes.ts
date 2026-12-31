@@ -1,3 +1,4 @@
+import { appendAll } from "../domain/list-append.js";
 import type { Logger, ProjectFiles, SkippedFile } from "./ports.js";
 
 /**
@@ -72,7 +73,7 @@ async function outcomeOf(request: WriteRequest, unfinished: string[]): Promise<W
       return { kind: "failed", written, failed: { path, reason: result.reason }, notWritten };
     }
     written.push(path);
-    unfinished.push(...(result.unfinished ?? []));
+    appendAll(unfinished, result.unfinished ?? []);
   }
   return { kind: "written", paths: written };
 }
