@@ -28,6 +28,8 @@ export interface ProjectCommand extends StartFolders, CallPlace {
   readonly line: number;
   /** Its words after quote removal; an expansion keeps its `$`. */
   readonly values: readonly string[];
+  /** The key of the file its input is read from (`< F`), or undefined for none. */
+  readonly input?: string | undefined;
   /**
    * Where another command starts among its words, which its program may run
    * (word-runners.ts): `run npm run gen`.
@@ -198,7 +200,7 @@ export function fileCommands(
     // A text that does not say its folder is followed from both it may start in.
     let at: StartFolders = { folder: placed.folder, packageFolder: placed.packageFolder };
     return commands.map((invocation) => {
-      const { words } = invocation;
+      const { words, input } = invocation;
       const values = programValues(invocation, names);
       const start = (words[0] as ShellWord).start;
       const line = lineAt(start);
@@ -208,7 +210,7 @@ export function fileCommands(
       const innerAt = runners.commandAt(invocation, values);
       const span = commandSpan(words, offsetAt);
       const place = { path, line, location: `${path}:${line}`, span, ...here };
-      const command = { ...place, values, innerAt, script, isLast, takesAppended };
+      const command = { ...place, values, input, innerAt, script, isLast, takesAppended };
       at = movedFolders(here, (from) => {
         const next = readFolderAfter(from, words, read);
         return next === undefined || isKept(next) ? next : undefined;

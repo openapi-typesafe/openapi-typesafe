@@ -29,12 +29,13 @@ import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files
 import { namesOldName, OLD_NAME_RE, oldNameWord, withoutUrls } from "./old-name-words.js";
 import type { DocumentReaders } from "./ports.js";
 import {
-  noShellMentions,
+  nixShellOutcomes,
   SHELL_VIEWS,
   type ShellMentions,
   type ShellView,
   shellOutcomes,
 } from "./shell-text-mentions.js";
+import type { LeftWord } from "./step-answers.js";
 import type { CoversLine } from "./step-coverage.js";
 
 /**
@@ -42,8 +43,8 @@ import type { CoversLine } from "./step-coverage.js";
  * closed", stage (b)). The migration removes openapi-typescript, so every mention of it left in
  * a final text gets exactly one outcome (mention-outcomes.ts), whatever reader did or did not
  * read the file:
- * - a step of the file covers it (step-coverage.ts: a step at its line, its word or its item,
- *   or a step the file locates by a key, which names a value and not a line);
+ * - a step that names it covers it (step-answers.ts; step-coverage.ts: a step at its line, its
+ *   word or its item, or a step the file locates by a key, which names a value and not a line);
  * - it is safe, for a reason of the closed `SafeReason`;
  * - otherwise it is unaccounted, and gets an `old-name-left` step at its line.
  * Lines are the unit: a mention is a line that names the old generator as a whole word (or, in a
@@ -178,7 +179,10 @@ function mentionOutcomes(
   const isNonRun =
     !file.isRun && (isNonRunFile(file.path, file.text) || isApiDescriptionFile(file, readers));
   const view = file.shellKind === undefined ? undefined : SHELL_VIEWS[file.shellKind](file.text);
-  const found = view === undefined ? noShellMentions() : shellOutcomes(view, lineAt);
+  const found =
+    view === undefined
+      ? nixShellOutcomes(file.path, file.text, lineAt)
+      : shellOutcomes(view, lineAt);
   const { outcomes } = found;
   const isData = isStructuredFile(file.path) && !file.isRun && view === undefined;
   const printed = isData ? printedValueLines(file, readers, lineAt, isOpen) : new Set<number>();
@@ -194,11 +198,14 @@ function mentionOutcomes(
   return found;
 }
 
+/** What this accounting looks for: the name of the old generator. */
+const OLD_GENERATOR: LeftWord = { kind: "name", word: GENERATOR_COMMAND };
+
 /** Whether a step covers a mention: at its line, or at another line of its word. */
 function isCovered(path: string, line: number, found: ShellMentions, covers: CoversLine) {
   const [first, last] = found.wordLines.get(line) ?? [line, line];
   for (let at = first; at <= last; at += 1) {
-    if (covers(path, at)) {
+    if (covers(path, at, OLD_GENERATOR)) {
       return true;
     }
   }
@@ -219,7 +226,8 @@ export function fileMentions(
     return [];
   }
   const lineAt = lineLocator(file.text);
-  const found = mentionOutcomes(file, readers, lineAt, (line) => !covers(file.path, line));
+  const isOpen = (line: number): boolean => !covers(file.path, line, OLD_GENERATOR);
+  const found = mentionOutcomes(file, readers, lineAt, isOpen);
   return [...found.outcomes].map(([line, outcome]) => ({
     line,
     outcome: isCovered(file.path, line, found, covers) ? { kind: "step" } : outcome,

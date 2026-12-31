@@ -291,8 +291,12 @@ describe("migrateMakefile and included files", () => {
 
   it("migrateMakefile renames the flags of the generator that an included file appends to", () => {
     const called = projectFiles({ "tools.mk": lines("GEN += --redoc r.yaml") });
+    const oneSchema = main.replace(" todo src", "");
 
-    expect(migrated(main, called)).toMatchObject({ text: renamed(main), manualSteps: [] });
+    expect(migrated(oneSchema, called)).toMatchObject({
+      text: renamed(oneSchema),
+      manualSteps: [],
+    });
   });
 
   it("migrateMakefile reports the flags after an include of a file it cannot read", () => {

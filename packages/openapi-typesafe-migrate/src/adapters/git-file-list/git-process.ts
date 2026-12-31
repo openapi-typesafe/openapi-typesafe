@@ -58,7 +58,8 @@ export const spawnGitProcess: GitProcess = ({ executable, directory, gitArgument
  * - `safe.bareRepository=explicit`: a bare repository found by walking up from the folder is
  *   refused, so its config is not read at all; the folder is then walked as a tree.
  *
- * These two commands write no index, so no hook runs, and they start no filter or pager.
+ * `ls-files` and `check-ignore` write no index, so no hook runs, and they start no filter or
+ * pager; git-status.ts says how `status` is kept to the same.
  */
 const HARDENED_CONFIG = [
   "-c",
@@ -105,6 +106,29 @@ const WORK_TREE_VARIABLE = "GIT_WORK_TREE";
 /** Keeps git from looking for a repository above this folder. */
 const CEILING_VARIABLE = "GIT_CEILING_DIRECTORIES";
 
+/** A setting and its value. */
+export type GitConfigEntry = readonly [key: string, value: string];
+
+/** Git reads settings from numbered pairs of variables, and from this one how many there are. */
+const CONFIG_COUNT_VARIABLE = "GIT_CONFIG_COUNT";
+
+/** The variables that add settings after those the environment gives already. */
+function configVariables(command: HardenedGitCommand): GitEnvironment {
+  const { config = [], environment } = command;
+  if (config.length === 0) {
+    return {};
+  }
+  const first = Number(environment[CONFIG_COUNT_VARIABLE] ?? 0);
+  const pairs = config.flatMap(([key, value], index) => [
+    [`GIT_CONFIG_KEY_${first + index}`, key],
+    [`GIT_CONFIG_VALUE_${first + index}`, value],
+  ]);
+  return {
+    ...Object.fromEntries(pairs),
+    [CONFIG_COUNT_VARIABLE]: String(first + config.length),
+  };
+}
+
 /** The environment of a hardened git command, from the environment the process has. */
 function hardenedEnvironment(command: HardenedGitCommand): GitEnvironment {
   const kept = Object.entries(command.environment).filter(
@@ -115,7 +139,8 @@ function hardenedEnvironment(command: HardenedGitCommand): GitEnvironment {
     ...(workTree === undefined ? {} : { [WORK_TREE_VARIABLE]: workTree }),
     ...(ceiling === undefined ? {} : { [CEILING_VARIABLE]: ceiling }),
   };
-  return { ...Object.fromEntries(kept), ...forced, ...HARDENED_ENVIRONMENT };
+  const settings = configVariables(command);
+  return { ...Object.fromEntries(kept), ...settings, ...forced, ...HARDENED_ENVIRONMENT };
 }
 
 /** What a hardened git command needs besides its arguments. */
@@ -127,6 +152,8 @@ export interface HardenedGitCommand {
   readonly workTree: string | undefined;
   /** The folder above which git looks for no repository; git's own rule when undefined. */
   readonly ceiling?: string;
+  /** Settings of this command that win over every config file. */
+  readonly config?: readonly GitConfigEntry[];
 }
 
 /** The invocation of `gitArguments` with the hardening above. */

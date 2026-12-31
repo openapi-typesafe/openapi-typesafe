@@ -12,6 +12,7 @@ import type { ShellWord } from "../shell-word-parts.js";
 import { writtenOffset, writtenSpanOf } from "../word-places.js";
 import { type GluedPiece, gluedPieces } from "./glued-pieces.js";
 import type { KnowledgePiece } from "./knowledge-pieces.js";
+import { isFileList } from "./word-lists.js";
 
 /**
  * What the tool knows of a word of the generator's argv (ADR-048, "Fail closed"): a list of
@@ -33,6 +34,14 @@ export interface WordKnowledge {
    */
   readonly isManyWords: boolean;
 }
+
+/**
+ * Whether a word is a list whose length the tool does not know, for sure or most likely more than
+ * one: a pattern of files (`specs/*.yaml`), what make gives for `$^` or `$(wildcard …)`. Another
+ * open word may be a list too, but mostly is one value (`$SPEC`), so it is not counted as one.
+ */
+export const isListOfWords = (word: ShellWord, sources: KnowledgeSources): boolean =>
+  isFileList(word.raw) || sources.variables.givesList?.(word) === true;
 
 /** What the words of an argv are read with: the variables, the shell, a runner's arguments. */
 export interface KnowledgeSources {

@@ -33,7 +33,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // `$(MAKE)` is a variable that make sets at run time; its words are goals it picks from the
@@ -58,7 +57,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a document that names the script in prose and in code spans with no words",
@@ -70,7 +68,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a script whose copy of its first word is the spec",
@@ -80,7 +77,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a script whose copy of its first word with a default URL is the spec",
@@ -90,7 +86,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a function whose copies are the spec and the output, called with paths",
@@ -106,7 +101,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a loop that calls a function with each spec and a computed output",
@@ -123,7 +117,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a package script whose sh -c text reads its first word inside a path",
@@ -137,7 +130,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a script that reads its first word only inside file names",
@@ -147,7 +139,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // Bash 5: the generator gets `specs/two.yaml`; a word that starts with `specs/` is no flag.
@@ -160,7 +151,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
     unchanged: { "main.sh": "bash gen.sh one two -it" },
-    fixedIn: 1,
   },
   {
     // The words of `npm run types -- "$d"` become the output folder of the `sh -c` text.
@@ -176,7 +166,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // The loop's `shift` moves the words, but they end in the spec's place and in `-o`'s value.
@@ -200,7 +189,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // Every set of `want` that reaches the call starts with a folder: no flag wherever it goes.
@@ -214,7 +202,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: ["tool.sh"],
     callers: [],
-    fixedIn: 1,
   },
 ];
 
@@ -230,7 +217,6 @@ const STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: ["gen.sh:3"],
-    fixedIn: 1,
   },
   {
     // Bash 5: an unquoted `$1` of "a.yaml -it" gives the generator two words.
@@ -241,7 +227,6 @@ const STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: ["gen.sh:2"],
-    fixedIn: 1,
   },
   {
     // A seen old flag keeps its treatment wherever it stands: here it is renamed.
@@ -253,7 +238,6 @@ const STEP_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
     unchanged: { "gen.sh": "f --immutable a.yaml" },
-    fixedIn: 1,
   },
   {
     // One value of the variable names the generator, which the tool renames there.
@@ -270,7 +254,6 @@ const STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: ["gen.sh:4"],
-    fixedIn: 1,
   },
   {
     // Bash 5: the generator gets `--redoc=conf/redocly.yaml`; a `/` after an expansion rules
@@ -283,7 +266,6 @@ const STEP_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
     unchanged: { "gen.sh": "f --redoc=conf" },
-    fixedIn: 1,
   },
   {
     // npm appends `"$X"` after the spec, where the generator takes flags.
@@ -296,7 +278,6 @@ const STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: ["package.json:1"],
-    fixedIn: 1,
   },
   {
     name: "a document whose code span passes an old flag",
@@ -308,7 +289,6 @@ const STEP_CASES: readonly CallGraphCase[] = [
     // A document runs nothing: it keeps no name, and its reader gets the step.
     kept: [],
     callers: ["README.md:1"],
-    fixedIn: 3,
   },
 ];
 

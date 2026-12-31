@@ -111,7 +111,11 @@ describe("migrateProject and the callers of a body", () => {
 
     const { steps } = await outcomeOf(files, "gen.sh");
 
-    expect(steps).toEqual([{ location: "package.json:1", edge: "no-visible-caller" }]);
+    expect(steps).toEqual([
+      { location: "package.json:1", edge: "no-visible-caller" },
+      // The script beside it passes the flag, which the step above does not name.
+      { location: "package.json:1", edge: undefined },
+    ]);
   });
 
   it("migrateProject reads a data list of a manifest as no caller", async () => {

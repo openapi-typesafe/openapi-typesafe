@@ -30,7 +30,8 @@ export function readRule(reader: Reader, line: Line, first: number): void {
   }
   const targetsEnd = text[colon - 1] === GROUPED_TARGETS ? colon - 1 : colon;
   const targets = makeWords(text, { start: first, end: targetsEnd }).map((word) => word.text);
-  const restStart = text[colon + 1] === DOUBLE_COLON_SECOND ? colon + 2 : colon + 1;
+  const isDoubleColon = text[colon + 1] === DOUBLE_COLON_SECOND;
+  const restStart = isDoubleColon ? colon + 2 : colon + 1;
   const rest = { start: restStart, end: line.content.end };
   const head = assignmentHead(text, rest);
   if (head?.kind === "definition") {
@@ -43,13 +44,14 @@ export function readRule(reader: Reader, line: Line, first: number): void {
   if (semicolon === -1) {
     hideComment(found, line);
   }
-  const prerequisites = prerequisitesOf(text, {
+  const { prerequisites, inputs } = prerequisitesOf(text, {
     start: restStart,
     end: semicolon === -1 ? rest.end : semicolon,
   });
   reader.recipes = recipes;
   const recipePrefix = recipePrefixOf(reader.prefix) ?? DEFAULT_RECIPE_PREFIX;
-  found.rules.push({ start: first, end: line.end, targets, prerequisites, recipes, recipePrefix });
+  const range = { start: first, end: line.end, isDoubleColon };
+  found.rules.push({ ...range, targets, prerequisites, inputs, recipes, recipePrefix });
 }
 
 /**
@@ -92,10 +94,13 @@ function readTargetAssignment(
 }
 
 /** The prerequisites of a rule; a static pattern rule (`a.o: %.o: %.c`) names them last. */
-function prerequisitesOf(text: string, range: TextRange): string[] {
+function prerequisitesOf(text: string, range: TextRange) {
   const pattern = findOutsideReferences(text, range, COLON);
   const start = pattern === -1 ? range.start : pattern + 1;
-  return makeWords(text, { start, end: range.end })
-    .map((word) => word.text)
-    .filter((word) => word !== ORDER_ONLY);
+  const words = makeWords(text, { start, end: range.end }).map((word) => word.text);
+  const orderOnly = words.indexOf(ORDER_ONLY);
+  return {
+    prerequisites: words.filter((word) => word !== ORDER_ONLY),
+    inputs: orderOnly === -1 ? words : words.slice(0, orderOnly),
+  };
 }

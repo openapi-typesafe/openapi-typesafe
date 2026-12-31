@@ -98,13 +98,3 @@ export function writtenNames(command: ShellCommand): string[] {
 /** The variables that a command sets from its input (above), past `builtin` and `command`. */
 export const inputAssignments = (command: ShellCommand): string[] =>
   writtenNames(command).filter((name) => NAME_RE.test(name));
-
-/** A name the run computes: an expansion or a command substitution in it. */
-const COMPUTED_RE = /[$`]/;
-
-/**
- * Whether the command sets from its input a variable whose name the run computes (`read "$N"`):
- * it may set any name, so what is known of every name ends there.
- */
-export const isComputedInputName = (command: ShellCommand): boolean =>
-  writtenNames(command).some((name) => COMPUTED_RE.test(name));

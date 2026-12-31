@@ -46,6 +46,9 @@ function evaluatedSets({ assignments }: MakeReading): Map<string, number[]> {
   return byName;
 }
 
+/** The blanks before a value, which make drops; it keeps those after the value. */
+const LEADING_BLANKS_RE = /^[ \t]+/;
+
 /**
  * The texts of the values a variable may have at a place, joined, each assignment once: those
  * of the chains of its assignments that reach it there (`lookupAt`), so an assignment for
@@ -75,9 +78,20 @@ function chainsText(
       const assignment = assignments[index];
       return assignment === undefined
         ? []
-        : [text.slice(assignment.valueStart, assignment.valueEnd)];
+        : [text.slice(assignment.valueStart, assignment.valueEnd).replace(LEADING_BLANKS_RE, "")];
     })
     .join(" ");
+}
+
+/**
+ * The values that the branches of conditionals give a variable, one for each chain, or undefined
+ * for one value, or where a part of a value is not written in the file.
+ */
+function branchTexts(reading: MakeReading, chains: readonly MakeChain[]): string[] | undefined {
+  const isWritten = chains.every(({ segments }) => segments.every(({ kind }) => kind === "piece"));
+  return isWritten && chains.length > 1
+    ? chains.map((chain) => chainsText(reading, [chain], []))
+    : undefined;
 }
 
 /** What `name` runs where `offset` is. */
@@ -159,7 +173,11 @@ function referenceReader(
     const expanded = harmlessExpansion(textsAt(offset), chains, writtenValue, offset);
     const value = expanded ?? writtenValue;
     const valueSpans = chains.flatMap((chain) => chainRanges(reading, chain) ?? []);
-    const reference = { written, value, reader: PARSED_COMMAND_READER, valueSpans };
+    const alternatives = branchTexts(reading, chains);
+    const reference = {
+      ...{ written, value, reader: PARSED_COMMAND_READER, valueSpans },
+      ...(alternatives === undefined ? {} : { alternatives }),
+    };
     const open = chainsOpenReason(chains);
     return open === undefined ? reference : { ...reference, open };
   };

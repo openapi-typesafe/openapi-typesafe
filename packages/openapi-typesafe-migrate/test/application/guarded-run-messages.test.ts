@@ -10,13 +10,14 @@ describe("guarded-run-kept messages", () => {
       test: "gen.sh:1",
       testWord: "openapi-typescript",
       runs: ["gen.sh:2", "gen.sh:3"],
+      flags: ["-it"],
     });
 
     expect(message).toBe(
       'gen.sh:2: openapi-typescript was kept, because the test at gen.sh:1 ("openapi-typescript") ' +
         "decides whether it runs and names openapi-typescript in a way the tool cannot rename, so " +
         "every run and install of the generator in that body was kept with it " +
-        "(gen.sh:2, gen.sh:3): rename them together",
+        "(gen.sh:2, gen.sh:3): rename them together, and rename -it to --immutable",
     );
   });
 

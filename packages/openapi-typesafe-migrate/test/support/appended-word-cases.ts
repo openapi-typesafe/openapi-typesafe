@@ -11,8 +11,8 @@ const manifest = (scripts: Readonly<Record<string, string>>): string =>
   `${JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts }, null, 2)}\n`;
 
 const GEN = "openapi-typescript a.yaml -o x.ts";
-const KEPT = { kept: ["package.json"], callers: ["ci.sh:1"], fixedIn: 2 } as const;
-const RENAMED = { kept: [], callers: [], fixedIn: 2 } as const;
+const KEPT = { kept: ["package.json"], callers: ["ci.sh:1"] } as const;
+const RENAMED = { kept: [], callers: [] } as const;
 
 /** A project whose `ci.sh` runs `line`, and whose script `a` runs the generator's script. */
 const through = (inner: string, line: string, gen = GEN): CallGraphCase["files"] => ({
@@ -59,7 +59,6 @@ export const APPENDED_WORD_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["ci.sh:1"],
-    fixedIn: 2,
   },
   {
     name: "a task runner fills a placeholder with an old flag after `--`",

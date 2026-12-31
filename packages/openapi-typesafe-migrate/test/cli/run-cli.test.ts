@@ -22,6 +22,7 @@ function setUp(
     roots: [] as string[],
     fileLoggers: [] as Logger[],
     logPaths: [] as (string | undefined)[],
+    statusCalls: [] as [root: string, logPath: string][],
   };
   const logger = new RecordingLogger();
   const dependencies: CliDependencies = {
@@ -38,6 +39,10 @@ function setUp(
       output.roots.push(root);
       output.fileLoggers.push(filesLogger);
       return createFiles(root);
+    },
+    uncommittedFiles: (root, logPath) => {
+      output.statusCalls.push([root, logPath]);
+      return Promise.resolve({ kind: "counted", count: 0 });
     },
     createLogger: (path) => {
       output.logPaths.push(path);
@@ -102,6 +107,61 @@ describe("runCli", () => {
     expect(files.written).toEqual(["src/a.ts"]);
   });
 
+  it.each([
+    [1, "Note: 1 file has uncommitted changes."],
+    [3, "Note: 3 files have uncommitted changes."],
+  ])("runCli notes %i uncommitted files before it writes", async (count, note) => {
+    const files = project();
+    const { dependencies, output } = setUp(() => files);
+    const writtenAtNote: number[] = [];
+
+    const exitCode = await runCli(["--write", "--log", "x.jsonl"], {
+      ...dependencies,
+      uncommittedFiles: (root, logPath) => {
+        writtenAtNote.push(files.written.length);
+        output.statusCalls.push([root, logPath]);
+        return Promise.resolve({ kind: "counted", count });
+      },
+    });
+
+    expect(exitCode).toBe(EXIT_CODES.success);
+    expect(output.stderr.startsWith(note)).toBe(true);
+    expect(output.stderr.trim().split("\n")).toHaveLength(1);
+    expect(output.statusCalls).toEqual([["/work", "x.jsonl"]]);
+    expect(writtenAtNote).toEqual([0]);
+    expect(files.written).toEqual(["src/a.ts"]);
+  });
+
+  it.each([
+    ["a dry run", [], project()],
+    ["a run with nothing to write", ["--write"], new InMemoryProjectFiles({ "a.ts": "" })],
+  ])("runCli does not ask git for uncommitted files in %s", async (_, argv, files) => {
+    const { dependencies, output } = setUp(() => files);
+
+    expect(await runCli(argv, dependencies)).toBe(EXIT_CODES.success);
+    expect(output.statusCalls).toEqual([]);
+    expect(output.stderr).toBe("");
+  });
+
+  it("runCli logs why git gave no status, and writes", async () => {
+    const files = project();
+    const { dependencies, output, logger } = setUp(() => files);
+    const reason = "index file corrupt";
+
+    const exitCode = await runCli(["--write"], {
+      ...dependencies,
+      uncommittedFiles: () => Promise.resolve({ kind: "unavailable", reason }),
+    });
+
+    expect(exitCode).toBe(EXIT_CODES.success);
+    expect(output.stderr).toBe("");
+    expect(files.written).toEqual(["src/a.ts"]);
+    expect(logger.events).toContainEqual({
+      ...{ level: "warn", event: "git_status_unavailable" },
+      fields: { reason },
+    });
+  });
+
   it("runCli fails when a write fails and still prints the report", async () => {
     const unwritable = { "src/a.ts": { kind: "io-error", code: "EROFS" } } as const;
     const files = new InMemoryProjectFiles({ "src/a.ts": 'import "openapi-fetch";\n' }, [], {
@@ -161,20 +221,22 @@ describe("runCli", () => {
 
   it("runCli reports a failure, logs it and still names the log", async () => {
     const { dependencies, output, logger } = setUp(() => ({
-      listFiles: () => Promise.reject(new Error("ENOENT: no such directory")),
+      listFiles: () => Promise.reject(new Error("no such directory: https://me:SECRET@h/x")),
       read: () => Promise.reject(new Error("unused")),
       readUnlisted: () => Promise.reject(new Error("unused")),
       listFolder: () => Promise.reject(new Error("unused")),
+      readAbove: () => Promise.reject(new Error("unused")),
+      removeLeftovers: () => Promise.reject(new Error("unused")),
       write: () => Promise.reject(new Error("unused")),
     }));
 
     expect(await runCli([], dependencies)).toBe(EXIT_CODES.failure);
-    expect(output.stderr).toBe("ENOENT: no such directory\n");
+    expect(output.stderr).toBe("no such directory: https://***@h/x\n");
     expect(output.stdout).toBe(`Log: ${LOG_PATH}\n`);
     expect(logger.events.at(-1)).toEqual({
       level: "warn",
       event: "migration_failed",
-      fields: { root: "/work", message: "ENOENT: no such directory" },
+      fields: { root: "/work", message: "no such directory: https://me:SECRET@h/x" },
     });
   });
 

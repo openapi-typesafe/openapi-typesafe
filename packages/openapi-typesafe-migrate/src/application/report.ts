@@ -1,9 +1,9 @@
 import { assertNever } from "../domain/assert-never.js";
 import { terminalSafeText } from "../domain/terminal-text.js";
-import { manualStepMessage } from "./manual-step-messages.js";
+import { hideUrlCredentials } from "../domain/url-credentials.js";
 import {
   changeMessage,
-  DRY_RUN_NOTE,
+  dryRunNote,
   HELD_NOTE,
   NEXT_STEPS,
   NONE_WRITTEN,
@@ -13,10 +13,12 @@ import {
   SKIPPED_HEADING,
   skippedMessage,
   WRITTEN_HEADING,
-  WRITTEN_NOTE,
   writeFailedMessage,
+  writtenNote,
 } from "./messages.js";
-import type { FileReport, ProjectMigration, SkippedPath, WriteOutcome } from "./migrate-project.js";
+import type { FileReport, ProjectMigration, WriteOutcome } from "./migrate-project.js";
+import { manualStepMessages } from "./repeated-steps.js";
+import type { SkippedPath } from "./skipped-paths.js";
 
 function changesSection(reports: readonly FileReport[]): string[] {
   const changed = reports.filter((report) => report.changes.length > 0);
@@ -34,8 +36,9 @@ function changesSection(reports: readonly FileReport[]): string[] {
 }
 
 function manualStepsSection(reports: readonly FileReport[]): string[] {
+  const files = new Set(reports.map(({ path }) => path));
   const steps = reports.flatMap((report) =>
-    report.manualSteps.map((step) => `  ${report.path}: ${manualStepMessage(step)}`),
+    manualStepMessages(report.manualSteps, files).map((message) => `  ${report.path}: ${message}`),
   );
   return steps.length === 0 ? [] : ["Manual steps:", ...steps, ""];
 }
@@ -51,12 +54,12 @@ function skippedSection(skipped: readonly SkippedPath[]): string[] {
 const listed = (paths: readonly string[]): string[] => paths.map((path) => `  ${path}`);
 
 /** The end of the report: what was written, or where the writing stopped. */
-function writeSection(write: WriteOutcome): string[] {
+function writeSection(write: WriteOutcome, reports: readonly FileReport[]): string[] {
   switch (write.kind) {
     case "dry-run":
-      return [DRY_RUN_NOTE];
+      return [dryRunNote(reports.filter(({ isChanged }) => isChanged).length)];
     case "written":
-      return [WRITTEN_NOTE];
+      return [writtenNote(write.paths.length)];
     case "held":
       return [HELD_NOTE];
     case "failed":
@@ -75,10 +78,11 @@ function writeSection(write: WriteOutcome): string[] {
 /**
  * The report's lines as printed. A line quotes file names and text of the project, so each one is
  * shown as one plain line: a line break or an escape sequence in a file name must not forge a CI
- * command or erase the lines before it (terminal-text.ts).
+ * command or erase the lines before it (terminal-text.ts), and the credentials of a URL must not
+ * reach a CI log (url-credentials.ts).
  */
 function printed(lines: readonly string[]): string {
-  return `${lines.map(terminalSafeText).join("\n")}\n`;
+  return `${lines.map((line) => terminalSafeText(hideUrlCredentials(line))).join("\n")}\n`;
 }
 
 /**
@@ -100,7 +104,7 @@ export function renderReport(migration: ProjectMigration): string {
     "Next steps:",
     ...NEXT_STEPS.map((step, index) => `  ${index + 1}. ${step}`),
     "",
-    ...writeSection(migration.write),
+    ...writeSection(migration.write, reports),
   ];
   return printed(lines);
 }

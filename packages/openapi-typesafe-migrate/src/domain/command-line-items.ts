@@ -14,7 +14,8 @@ import { scriptFindings } from "./shell-policy/script-findings.js";
  * that reading it so gives. An item that a shell of the container reads (`["sh", "-c", "…"]`)
  * is a script, which is read as commands, and the code of an interpreter (`["node", "-e", "…"]`)
  * is no command line. The rule is the same for every exec form: YAML lists and the JSON arrays
- * of a Dockerfile's `RUN`, `CMD` and `ENTRYPOINT`.
+ * of a Dockerfile's `RUN`, `CMD` and `ENTRYPOINT`. What reading the item reports besides (an
+ * option with no successor, a schema too many) keeps its own step, at the item.
  */
 
 /** One item of an exec-form list: its value, and where it is written. */
@@ -66,11 +67,13 @@ export const commandLineItems = (
 
 /** One step for each item that holds a command line of the generator. */
 export const commandLineItemFindings = (items: readonly CommandItem[], locate: Locate): Finding[] =>
-  items.map((item) => {
-    const location = locate(item.start);
+  items.flatMap((item) => {
+    const offset = item.start;
+    const location = locate(offset);
     const renames = commandLineRenames(item, locate);
-    const manualStep: ManualStep = { kind: "command-line-in-item", location, renames };
-    return { offset: item.start, manualStep };
+    const step: ManualStep = { kind: "command-line-in-item", location, renames };
+    const { manualSteps } = scriptFindings(item.value, () => location);
+    return [step, ...manualSteps].map((manualStep) => ({ offset, manualStep }));
   });
 
 /**

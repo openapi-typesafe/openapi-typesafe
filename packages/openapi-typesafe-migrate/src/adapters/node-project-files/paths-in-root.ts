@@ -1,5 +1,6 @@
 import { lstat, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { isTemporaryName } from "./temporary-names.js";
 
 const PARENT_DIRECTORY = "..";
 /**
@@ -31,6 +32,10 @@ export function isInFolder(folder: string, target: string): boolean {
   );
 }
 
+/** The path of a file in the real root folder, with `/` separators. */
+export const pathInRoot = (realRoot: string, target: string): string =>
+  relative(realRoot, target).split(sep).join("/");
+
 /** The real path of a project path, or undefined for one that resolves outside the root. */
 export async function realPathInRoot(root: string, path: string): Promise<string | undefined> {
   if (!isRelativeDownward(path)) {
@@ -38,6 +43,31 @@ export async function realPathInRoot(root: string, path: string): Promise<string
   }
   const realPath = await realpath(join(root, path));
   return isInFolder(await realpath(root), realPath) ? realPath : undefined;
+}
+
+const ROOT_FOLDER = ".";
+
+/** What stands in the way of a write: another file, or the folder that takes no new file. */
+export type FailurePlace = { readonly blockedBy: string } | { readonly folder: string };
+
+/**
+ * What a failed write names, by its path in the root: where a rename fails, the file it should
+ * replace; where the temporary file cannot be made, its folder, since the user has no such file.
+ * Undefined for an error that names nothing (a disk that fills up) or a place outside the root.
+ */
+export async function placeOfFailure(
+  root: string,
+  error: unknown,
+): Promise<FailurePlace | undefined> {
+  const { path, dest } = error as NodeJS.ErrnoException & { readonly dest?: string };
+  const named = dest ?? path;
+  const realRoot = await realpath(root);
+  if (named === undefined || !isInFolder(realRoot, named)) {
+    return undefined;
+  }
+  return isTemporaryName(basename(named))
+    ? { folder: pathInRoot(realRoot, dirname(named)) || ROOT_FOLDER }
+    : { blockedBy: pathInRoot(realRoot, named) };
 }
 
 /**

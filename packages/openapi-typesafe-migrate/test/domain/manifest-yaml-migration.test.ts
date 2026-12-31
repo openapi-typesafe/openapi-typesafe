@@ -43,7 +43,7 @@ describe("migratePackageManifest on package.yaml", () => {
     const text = [
       "name: p # the package",
       "dependencies:",
-      "  openapi-fetch: ^0.13.0",
+      "  openapi-fetch: ^0.17.0",
       "  'swr-openapi': ^5.0.0",
       "peerDependencies:",
       '  "openapi-typescript": "7"',
@@ -66,7 +66,7 @@ describe("migratePackageManifest on package.yaml", () => {
 
     expect(migrated.text).toBe(
       text
-        .replace("  openapi-fetch: ^0.13.0", "  openapi-typesafe-fetch: ^1.0.0")
+        .replace("  openapi-fetch: ^0.17.0", "  openapi-typesafe-fetch: ^1.0.0")
         .replace('  "openapi-typescript": "7"', '  "openapi-typesafe": "^1.0.0"')
         .replace("  openapi-typescript:\n", "  openapi-typesafe:\n")
         .replace("  - openapi-fetch", "  - openapi-typesafe-fetch")
@@ -82,7 +82,7 @@ describe("migratePackageManifest on package.yaml", () => {
   it("migratePackageManifest edits flow dependencies and reports an aliased one", () => {
     const text = [
       "x: &v ^7.0.0",
-      "dependencies: { openapi-fetch: ^0.13.0 }",
+      "dependencies: { openapi-fetch: ^0.17.0 }",
       "devDependencies:",
       "  openapi-typescript: *v",
       "",
@@ -91,7 +91,7 @@ describe("migratePackageManifest on package.yaml", () => {
     const migrated = migratePackageYaml(text, "1.0.0");
 
     expect(migrated.text).toBe(
-      text.replace("{ openapi-fetch: ^0.13.0 }", "{ openapi-typesafe-fetch: ^1.0.0 }"),
+      text.replace("{ openapi-fetch: ^0.17.0 }", "{ openapi-typesafe-fetch: ^1.0.0 }"),
     );
     expect(migrated.manualSteps).toEqual([
       { kind: "entry-not-edited", field: "devDependencies", name: "openapi-typescript" },

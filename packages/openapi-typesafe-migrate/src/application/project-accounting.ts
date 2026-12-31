@@ -1,11 +1,17 @@
+import type { ManifestDeclarations } from "../domain/declared-packages.js";
 import type { Change, ManualStep } from "../domain/migration-findings.js";
-import { mayNameGenerator } from "../domain/package-names.js";
+import {
+  GENERATOR_COMMAND,
+  mayNameGenerator,
+  namesOriginalPackage,
+} from "../domain/package-names.js";
 import { callFlagSteps } from "./call-flag-accounting.js";
 import { type IsKeptPlace, keptPlaces, withEarnedKeptAt } from "./kept-places.js";
 import { type AccountedFile, accountingSteps } from "./mention-accounting.js";
 import type { DocumentReaders } from "./ports.js";
 import type { IsRenamed, ReachedCallees } from "./reached-callees.js";
 import { type CoversLine, stepCoverage } from "./step-coverage.js";
+import { configNameSteps } from "./tool-config-names.js";
 
 /**
  * The accounting of a whole project's plan at its single exit (ADR-048, "Fail closed", stage
@@ -34,22 +40,27 @@ export interface ProjectAccounting {
   readonly callSteps: ReadonlyMap<string, readonly ManualStep[]>;
   /** Whether a kept place of a caller's step still names the old generator (kept-places.ts). */
   readonly isKept: IsKeptPlace;
+  /** What the manifests declare, which tells the configs of tools (tool-config-names.ts). */
+  readonly manifests: readonly ManifestDeclarations[];
 }
 
 /**
- * What the accounting reads of a text: the old name, a long option, or an old flag as a word of
+ * What the accounting reads of a text: an old name, a long option, or an old flag as a word of
  * its own (`-it`, not `split-it`). A file with none of them, no escape that may spell them and
  * no change or step keeps no text until the accounting, so a large project does not hold all
  * its texts at once.
  */
 const ACCOUNTED_TEXT_RE =
-  /openapi-typescript|immutable|ArrayLength|array-length|(?<![\w-])-(?:it|ap)(?![\w-])|--redoc/;
+  /immutable|ArrayLength|array-length|(?<![\w-])-(?:it|ap)(?![\w-])|--redoc/;
 /** An escape that spells a letter or a dash: `\u0074`, `\x2d`, an octal `\055`. */
 const LETTER_ESCAPE_RE = /\\[ux0-7]/;
 
 /** Whether the accounting may find something in a text, as written or spelled (above). */
 const mayHoldAccounted = (text: string): boolean =>
-  ACCOUNTED_TEXT_RE.test(text) || LETTER_ESCAPE_RE.test(text) || mayNameGenerator(text);
+  namesOriginalPackage(text) ||
+  ACCOUNTED_TEXT_RE.test(text) ||
+  LETTER_ESCAPE_RE.test(text) ||
+  mayNameGenerator(text);
 
 /** A file whose text the accounting cannot need is kept without it (above). */
 export const withAccountedText = (file: UnaccountedFile): UnaccountedFile => {
@@ -77,11 +88,17 @@ function renamedIn(files: readonly UnaccountedFile[]): IsRenamed {
   };
 }
 
+/** What the project's plan gives the accounting of its files. */
+export interface AccountedProject {
+  readonly calleesOf: (isRenamed: IsRenamed) => ReachedCallees;
+  readonly manifests: readonly ManifestDeclarations[];
+}
+
 /** Which lines the planned files' steps cover, and the steps of calls with old flags. */
 export function projectAccounting(
   files: readonly UnaccountedFile[],
   readers: DocumentReaders,
-  calleesOf: (isRenamed: IsRenamed) => ReachedCallees,
+  { calleesOf, manifests }: AccountedProject,
 ): ProjectAccounting {
   const stepped = files.map(({ report, accounted }) => ({
     path: report.path,
@@ -96,12 +113,13 @@ export function projectAccounting(
     shellKind: accounted.shellKind,
   }));
   const isKept = keptPlaces(files.map(({ report, accounted }) => ({ ...report, ...accounted })));
-  return { covers, callSteps: callFlagSteps(scanned, covers, calleesOf(renamedIn(files))), isKept };
+  const callSteps = callFlagSteps(scanned, covers, calleesOf(renamedIn(files)));
+  return { covers, callSteps, isKept, manifests };
 }
 
 /**
- * A file's final steps: its own, those of calls that pass it old flags, and its old names and
- * long options accounted for (mention-accounting.ts).
+ * A file's final steps: its own, those of calls that pass it old flags, its old names and long
+ * options accounted for (mention-accounting.ts), and the old names in the configs of tools.
  */
 export function accountedSteps(
   file: UnaccountedFile,
@@ -109,9 +127,18 @@ export function accountedSteps(
   readers: DocumentReaders,
 ): ManualStep[] {
   const { report, accounted } = file;
+  const { covers, manifests } = accounting;
   const calls = accounting.callSteps.get(report.path) ?? [];
+  const left = accountingSteps(accounted, readers, covers);
+  const leftAt = new Set(
+    left.flatMap((step) => (step.kind === "old-name-left" ? [step.location] : [])),
+  );
+  const hasStep = (line: number, word: string): boolean =>
+    covers(report.path, line, { kind: "name", word }) ||
+    (word === GENERATOR_COMMAND && leftAt.has(`${report.path}:${line}`));
   return [
     ...[...report.manualSteps, ...calls].map((step) => withEarnedKeptAt(step, accounting.isKept)),
-    ...accountingSteps(accounted, readers, accounting.covers),
+    ...left,
+    ...configNameSteps(accounted, { readers, manifests, hasStep }),
   ];
 }

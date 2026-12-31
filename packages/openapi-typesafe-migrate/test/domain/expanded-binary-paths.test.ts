@@ -75,7 +75,7 @@ describe("migrateCommandLines and a binary path behind an expansion", () => {
     const migrated = migrate(`${line}\n`);
 
     expect(migrated.text).toBe(`${line}\n`);
-    expect(migrated.manualSteps).toEqual([oldNameStep(word)]);
+    expect(migrated.manualSteps).toEqual([expect.objectContaining(oldNameStep(word))]);
   });
 
   it("migrateCommandLines renames a node_modules binary behind a shell variable", () => {
@@ -118,7 +118,7 @@ describe("migrateJustfile and an interpolation glued after a name", () => {
 
     expect(result.text).toBe(text);
     expect(result.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "justfile:2", word },
+      expect.objectContaining({ kind: "old-name-in-command", location: "justfile:2", word }),
     ]);
   });
 });

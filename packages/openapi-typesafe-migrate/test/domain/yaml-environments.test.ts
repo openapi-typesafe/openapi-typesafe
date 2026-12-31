@@ -85,7 +85,7 @@ describe("migrateYamlCommands and the variables of a file kind", () => {
       {
         kind: "flags-in-variable",
         location: "compose.yaml:4",
-        variable: FLAGS,
+        variable: `$${FLAGS}`,
         flags: ["-it"],
       },
     ]);

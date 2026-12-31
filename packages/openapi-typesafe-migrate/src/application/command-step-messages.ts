@@ -1,16 +1,17 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { ManualStep } from "../domain/migration-findings.js";
+import { lineList } from "./also-lines.js";
 import { composeStepMessage } from "./container-step-messages.js";
-import { flagStepMessage, isFlagStep } from "./flag-step-messages.js";
+import { flagStepMessage, isFlagStep, keptFlagsNote } from "./flag-step-messages.js";
 import { guardedRunMessage } from "./guarded-run-messages.js";
 import { oldNameNote } from "./kept-name-messages.js";
-import { keptPackageMessage } from "./kept-package-messages.js";
+import { keptPackageMessage, UNKNOWN_VERSION } from "./kept-package-messages.js";
 import { UNCERTAIN_MAKE_TEXT_NOTES } from "./uncertain-make-notes.js";
 import { namedWord } from "./written-pieces-text.js";
 
 /** The user-facing text of the manual steps found in commands (CODING_PRINCIPLES 7.8). */
 
-const PINNED_NOTE = "change it to openapi-typesafe@<version>";
+const PINNED_NOTE = "runs a pinned openapi-typescript@<version>: change it to openapi-typesafe";
 const OLD_FILE_NOTE =
   "is a file of openapi-typescript, which is no longer installed: run openapi-typesafe instead";
 const IGNORED_FILE_NOTE =
@@ -73,7 +74,7 @@ function keptReason(step: RenameStep): string {
 const alsoLinesText = (step: { readonly alsoLines?: readonly number[] }): string =>
   step.alsoLines === undefined || step.alsoLines.length === 0
     ? ""
-    : ` (and in code at line${step.alsoLines.length > 1 ? "s" : ""} ${step.alsoLines.join(", ")})`;
+    : ` (and in code at ${lineList(step.alsoLines)})`;
 
 /** An old name that no step covers, with the other lines of its document. */
 const leftNameMessage = (step: {
@@ -101,7 +102,7 @@ function oldNameStepMessage(
     case "guarded-run-kept":
       return guardedRunMessage(step);
     case "old-package-file":
-      return `${step.location}: ${step.path} ${OLD_FILE_NOTE}`;
+      return `${step.location}: ${step.path} ${OLD_FILE_NOTE}${keptFlagsNote(step.flags)}`;
     case "old-name-in-command":
       return `${step.location}: ${namedWord(step)} ${oldNameNote(step)}`;
     case "ignored-file-names-package":
@@ -141,7 +142,8 @@ function commandTextMessage(
   step: Extract<ManualStep, { kind: "versioned-command" | "command-string" }>,
 ): string {
   return step.kind === "versioned-command"
-    ? `${step.location} runs a pinned openapi-typescript@<version>: ${PINNED_NOTE}`
+    ? `${step.location} ${PINNED_NOTE}@${step.newVersion ?? UNKNOWN_VERSION}` +
+        keptFlagsNote(step.flags)
     : `line ${step.line}: ${COMMAND_STRING_NOTE} "${step.to}"`;
 }
 
@@ -175,6 +177,7 @@ type CommandStep = Extract<
       | "split-flag"
       | "old-flag-left"
       | "removed-option"
+      | "extra-schema"
       | "shared-container-text"
       | "included-text-differs"
       | "command-line-in-item"
@@ -207,6 +210,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "split-flag",
   "old-flag-left",
   "removed-option",
+  "extra-schema",
   "shared-container-text",
   "included-text-differs",
   "command-line-in-item",

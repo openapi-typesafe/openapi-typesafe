@@ -199,8 +199,8 @@ describe("migrateMakefile and deep input", () => {
   // Review of the simplification, round 15: calls past a depth bound were not read but reported.
   it.each([
     ["one inside the other", "(if a,", ")"],
-    // The word is a plain path: any other free word after the spec refuses (the argv rule).
-    ["each before a word", "(if a,", " x.ts)"],
+    // A path after the spec would be a second schema, so the words are the value of a flag.
+    ["each before a word", "(if a,", " -o x.ts)"],
     ["as strips", "(strip ", ")"],
   ])("migrateMakefile renames a generator in calls nested %s at any depth", (_, call, close) => {
     const open = ["$", call].join("");

@@ -58,7 +58,9 @@ describe("migrateDockerfile and the command of an entrypoint", () => {
 
     expect(migrated.text).toContain(`CMD ["a.yaml", "-it"]`);
     expect(migrated.text).not.toContain("--immutable");
-    expect(migrated.manualSteps).toEqual([{ kind: "versioned-command", location: "Dockerfile:2" }]);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "versioned-command", location: "Dockerfile:2", flags: ["-it"] },
+    ]);
   });
 
   it("migrateDockerfile keeps a CMD that a shell-form entrypoint ignores", () => {

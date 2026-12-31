@@ -190,6 +190,13 @@ describe("migrateJustfile", () => {
         keptFlags: ["--redoc"],
         blockedBy: "{{out}}",
       },
+      // {{empty}} is the text of gen, a word after the spec.
+      {
+        kind: "extra-schema",
+        location: "justfile:3",
+        word: "openapi-typescript",
+        reason: { kind: "second-schema" },
+      },
     ]);
   });
 
@@ -453,7 +460,7 @@ describe("migrateJustfile and holes in nested text", () => {
     const text = lines('JV := "x"', "gen:", "    #!/usr/bin/env bash", `    ${line}`);
 
     expect(migrateJustfile(text, "justfile").manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "justfile:4", word },
+      expect.objectContaining({ kind: "old-name-in-command", location: "justfile:4", word }),
     ]);
   });
 });

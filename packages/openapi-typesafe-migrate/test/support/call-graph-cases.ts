@@ -1,8 +1,7 @@
 /**
  * The acceptance cases of the call graph (docs/architecture/migrate-call-graph.md): small
  * projects whose callers pass words to the generator through another body, with the result the
- * design expects. `fixedIn` is the stage that makes the case pass; 0 is a control that passes on
- * main already.
+ * design expects.
  */
 
 import { APPENDED_WORD_CASES } from "./appended-word-cases.js";
@@ -34,7 +33,8 @@ export interface CallGraphCase {
   readonly callers: readonly string[];
   /** Texts that must still be in a file after the migration. */
   readonly unchanged?: Readonly<Record<string, string>>;
-  readonly fixedIn: 0 | 1 | 2 | 3 | 4;
+  /** What the message of a step says to do, by the step's place. */
+  readonly advice?: Readonly<Record<string, string>>;
 }
 
 const manifest = (scripts?: Readonly<Record<string, string>>): string =>
@@ -65,7 +65,6 @@ const COMPOSITE_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["gen/action.yml:4"],
-    fixedIn: 3,
   },
   {
     name: "a composite action runs pnpm with an old flag",
@@ -76,7 +75,6 @@ const COMPOSITE_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["gen/action.yml:4"],
-    fixedIn: 3,
   },
   {
     name: "a composite action sets a make name to an old flag",
@@ -87,8 +85,9 @@ const COMPOSITE_CASES: readonly CallGraphCase[] = [
       ...ACTION_USE,
     },
     kept: ["Makefile"],
-    callers: ["gen/action.yml:4"],
-    fixedIn: 4,
+    callers: [],
+    // Make has no slots in the graph: the step at the call is that of a value make is given.
+    advice: { "gen/action.yml:4": "sets F of Makefile" },
   },
   {
     name: "a workflow step runs npm with an old flag (control)",
@@ -98,7 +97,6 @@ const COMPOSITE_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: [".github/workflows/a.yml:6"],
-    fixedIn: 0,
   },
   {
     name: "a composite action runs the generator itself (control)",
@@ -109,7 +107,6 @@ const COMPOSITE_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 0,
   },
 ];
 
@@ -123,7 +120,6 @@ const SHELL_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["main.sh:2"],
-    fixedIn: 1,
   },
   {
     name: "a forward in another sourced file (control)",
@@ -135,7 +131,6 @@ const SHELL_CASES: readonly CallGraphCase[] = [
     },
     kept: ["s1.sh"],
     callers: ["main.sh:2"],
-    fixedIn: 0,
   },
   {
     name: "a cycle of forwarding functions in one file",
@@ -146,7 +141,6 @@ const SHELL_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["main.sh:2"],
-    fixedIn: 1,
   },
   {
     name: "a cycle of forwarding scripts",
@@ -159,7 +153,6 @@ const SHELL_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["ci.sh:1"],
-    fixedIn: 1,
   },
   {
     name: "a chain of forwarding scripts",
@@ -171,7 +164,6 @@ const SHELL_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["ci.sh:1"],
-    fixedIn: 1,
   },
 ];
 
@@ -185,7 +177,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a caller's old flag that the generator does not read, in one file",
@@ -196,7 +187,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
     unchanged: { "gen.sh": "f -it x.ts" },
-    fixedIn: 1,
   },
   {
     name: "a shift drops the caller's old flag",
@@ -207,7 +197,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "an offset forward drops the caller's old flag",
@@ -218,7 +207,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // Bash 5: `other` gets -it; the generator gets a.yaml and q. Past the cap of 16 the slot is
@@ -231,7 +219,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
     unchanged: { "gen.sh": "q -it" },
-    fixedIn: 0,
   },
   {
     // Bash 5: the generator gets a.yaml -o b.ts --enum -it. Five positions are below the cap.
@@ -244,7 +231,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
     unchanged: { "gen.sh": "f a.yaml -o b.ts --enum --immutable" },
-    fixedIn: 1,
   },
   {
     // Bash 5: the generator gets a.yaml -it from the tenth word.
@@ -256,7 +242,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
     unchanged: { "gen.sh": "f 1 2 3 4 5 6 7 8 9 --immutable" },
-    fixedIn: 1,
   },
   {
     // Bash 5: with X=a the generator's $2 is -it; with X unset it is empty.
@@ -268,7 +253,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
     unchanged: { "gen.sh": "f $X -it" },
-    fixedIn: 0,
   },
   {
     // Bash 5: with X unset the generator's $1 is -it; with X=a it is a.
@@ -280,7 +264,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
     unchanged: { "gen.sh": "f $X -it" },
-    fixedIn: 0,
   },
   {
     // Bash 5: a brace word gives two fields, so -it is the generator's $3, not $2.
@@ -292,7 +275,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["main.sh:2"],
-    fixedIn: 0,
   },
   {
     name: "an offset forward passes the caller's old flag",
@@ -303,7 +285,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     },
     kept: ["lib.sh"],
     callers: ["main.sh:2"],
-    fixedIn: 1,
   },
   {
     // The `"$@"` of an `sh -c` script reads the words of the `sh -c`, which xargs appends to,
@@ -316,7 +297,6 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: ["ci/run.sh:3"],
-    fixedIn: 0,
   },
 ];
 
@@ -331,7 +311,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["ci.sh:1"],
-    fixedIn: 2,
   },
   {
     name: "a just recipe calls a recipe that passes its arguments to a script",
@@ -342,7 +321,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["justfile:4"],
-    fixedIn: 2,
   },
   {
     name: "a just recipe passes its arguments to an npm script",
@@ -353,7 +331,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["ci.sh:1"],
-    fixedIn: 2,
   },
   {
     name: "a just command line sets an exported variable the recipe reads",
@@ -363,7 +340,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     },
     kept: ["justfile"],
     callers: ["package.json:6"],
-    fixedIn: 2,
   },
   {
     name: "an exported just variable read by a grandchild script (value owner)",
@@ -374,7 +350,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: [],
-    fixedIn: 0,
   },
 ];
 
@@ -390,7 +365,6 @@ const OTHER_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["Jenkinsfile:1", "package.json:7"],
-    fixedIn: 3,
   },
   {
     name: "a CI env value read by a grandchild script (value owner)",
@@ -401,7 +375,6 @@ const OTHER_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: [],
-    fixedIn: 0,
   },
   {
     name: "a make command-line name reaches a sub-make",
@@ -411,9 +384,11 @@ const OTHER_CASES: readonly CallGraphCase[] = [
       "sub/Makefile": "F = --enum\ngen:\n\tnpx openapi-typescript a.yaml $(F)\n",
       "ci.sh": "make gen F=-it\n",
     },
-    kept: ["sub/Makefile"],
+    // The name is renamed, and the step says to rename the flag with it.
+    kept: [],
     callers: ["ci.sh:1"],
-    fixedIn: 4,
+    unchanged: { "ci.sh": "make gen F=-it" },
+    advice: { "ci.sh:1": "rename -it to --immutable" },
   },
   {
     name: "a Taskfile task gets its command-line words",
@@ -427,7 +402,6 @@ const OTHER_CASES: readonly CallGraphCase[] = [
     // No slots for a task's or a workflow's inputs (migrate-call-graph.md): the name is kept
     // with a step at the hole, not at the caller.
     callers: [],
-    fixedIn: 3,
   },
   {
     name: "a reusable workflow gets an input from its caller",
@@ -439,7 +413,6 @@ const OTHER_CASES: readonly CallGraphCase[] = [
     },
     kept: [".github/workflows/gen.yml"],
     callers: [],
-    fixedIn: 3,
   },
 ];
 
@@ -456,9 +429,10 @@ const CONTINUED_CASES: readonly CallGraphCase[] = [
       "gen.sh": FORWARD,
       Dockerfile: "FROM node\nRUN bash gen.sh \\\n  -it\n",
     },
-    kept: ["gen.sh"],
+    kept: [],
     callers: ["Dockerfile:2"],
-    fixedIn: 4,
+    unchanged: { Dockerfile: "  -it" },
+    advice: { "Dockerfile:2": "rename -it to --immutable" },
   },
   {
     name: "a workflow block continues the run on the next line",
@@ -469,7 +443,6 @@ const CONTINUED_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: [".github/workflows/a.yml:7"],
-    fixedIn: 3,
   },
   {
     name: "a Jenkinsfile block continues the run on the next line",
@@ -480,7 +453,6 @@ const CONTINUED_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["Jenkinsfile:3"],
-    fixedIn: 3,
   },
   {
     name: "a workflow passes an old flag after npm's -- to a forwarding script",
@@ -491,7 +463,6 @@ const CONTINUED_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: [".github/workflows/a.yml:6"],
-    fixedIn: 1,
   },
   {
     name: "a tasks.json gives the run its words on another line",
@@ -503,7 +474,6 @@ const CONTINUED_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: [".vscode/tasks.json:4"],
-    fixedIn: 3,
   },
 ];
 

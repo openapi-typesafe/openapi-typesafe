@@ -1,4 +1,5 @@
 import { windowsSuffix } from "./command-roles.js";
+import { GENERATOR_COMMAND } from "./package-names.js";
 import type { ShellWord } from "./shell-word-parts.js";
 
 /**
@@ -50,3 +51,10 @@ export function programPath(word: ShellWord, isWindowsShell = false): ProgramPat
   }
   return { path: written.replace(WINDOWS_SEPARATOR_RE, PATH_SEPARATOR), suffix };
 }
+
+/** The generator's name as a whole segment of a path, or with a version (`…@7`). */
+const GENERATOR_SEGMENT_RE = new RegExp(`(?:^|[/\\\\])${GENERATOR_COMMAND}(?![\\w-])`);
+
+/** Whether a program word runs the old generator: its name, its bin or a file of its package. */
+export const namesGeneratorProgram = ({ value, raw }: ShellWord): boolean =>
+  GENERATOR_SEGMENT_RE.test(value) || GENERATOR_SEGMENT_RE.test(raw.replace(QUOTE_RE, ""));

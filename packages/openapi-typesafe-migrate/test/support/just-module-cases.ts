@@ -20,7 +20,7 @@ const passed = (
 ): CallGraphCase => ({
   name: `just: ${name}`,
   files: { "package.json": MANIFEST, "gen.sh": GEN_FILE, ...files },
-  ...{ kept: ["gen.sh"], callers, fixedIn: 2 },
+  ...{ kept: ["gen.sh"], callers },
 });
 
 /** A project whose `gen.sh` gets no old flag. */
@@ -84,7 +84,7 @@ const IMPORT_CASES: readonly CallGraphCase[] = [
       justfile: "import 'g.just'\ntypes:\n    {{gen}} a.yaml -it\n",
       "g.just": "gen := 'npx openapi-typescript'\n",
     },
-    ...{ kept: [], callers: [], fixedIn: 2 },
+    ...{ kept: [], callers: [] },
     unchanged: { justfile: "{{gen}} a.yaml --immutable", "g.just": "npx openapi-typesafe" },
   },
   {
@@ -94,7 +94,7 @@ const IMPORT_CASES: readonly CallGraphCase[] = [
       justfile: "import '.just/gen.just'\n",
       ".just/gen.just": "gen:\n    @npx openapi-typescript a.yaml -it\n",
     },
-    ...{ kept: [], callers: [], fixedIn: 2 },
+    ...{ kept: [], callers: [] },
     unchanged: { ".just/gen.just": "@npx openapi-typesafe a.yaml --immutable" },
   },
   clean("two roots that import one file run their own recipes", {

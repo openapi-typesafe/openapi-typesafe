@@ -3,8 +3,9 @@
 Status: proposed on 2026-12-27; the one-graph option was accepted in review the same day,
 with seven points that this version answers ("Review of the first version", at the end).
 Stages 0 to 3 are built, but for one part of stage 3, which is designed ("Generators started by
-programs, as designed"). Applies to `packages/openapi-typesafe-migrate`. It extends
-[migrate-reader.md](migrate-reader.md) (binding) and ADR-048 "Fail closed".
+programs, as designed"). Stage 4 is not built ("Decided: no make and image front-ends"). Applies to
+`packages/openapi-typesafe-migrate`. It extends [migrate-reader.md](migrate-reader.md) (binding) and
+ADR-048 "Fail closed".
 
 ## The question
 
@@ -23,13 +24,14 @@ Where a chain crosses from one mechanism to another, it breaks.
 
 The cases are small projects in the gate kit, `rounds/call-graph/cases.json`, built by
 `build-cases.mjs` and run by `repro.mjs` through the CLI of main (5e83e879) and of rc.16.
-"Silent" means the generator is renamed, the old flag reaches it, and no step names it.
+"Silent" means the generator is renamed, the old flag reaches it, and no step names it. The table
+says what main and rc.16 did when the graph was designed; no case of it is silent now.
 
 | Case | main (rc.17) | rc.16 | Expected |
 |---|---|---|---|
 | 1a composite action `npm run gen -- -it` | silent | silent | keep `scripts.gen`, step at action.yml:4 |
 | 1b composite action `pnpm gen -it` | silent | silent | same |
-| 1c composite action `make gen F=-it` | silent | silent | keep Makefile:3, step at action.yml:4 |
+| 1c composite action `make gen F=-it` | silent | silent | keep Makefile:3, steps there and at action.yml:4, which sets `F` |
 | control: same call in a workflow | keep + step | silent | unchanged |
 | control: generator run in the action | renamed with `-it` | same | unchanged |
 | 2 forward in the generator's own file | silent | silent | keep lib.sh:1, step at main.sh:2 |
@@ -58,7 +60,7 @@ Cases added in review (same kit):
 | p3 the same, `g x -it` | step "args the shell computes" | silent | keep, step at main.sh:2 |
 | p4 `just f=-it gen`, `export f`, recipe `bash gen.sh`, gen.sh reads `$f` | keep + step at gen.sh:1 (open `$f`) | silent | unchanged (value owner, below) |
 | p4 CI `env: FLAGS: -it`, gen.sh reads `$FLAGS` | keep + step at gen.sh:1 | silent | unchanged (value owner) |
-| p4 `make gen F=-it` through `$(MAKE) -C sub gen` | **silent** | silent | keep sub/Makefile:3, step at ci.sh:1 (stage 4) |
+| p4 `make gen F=-it` through `$(MAKE) -C sub gen` | **silent** | silent | rename sub/Makefile:3, step at ci.sh:1: rename `-it` there |
 | p7 Taskfile `{{.CLI_ARGS}}`, `task gen -- -it` | keep + step at Taskfile.yml:5 | silent | keep, step at ci.sh:1 (stage 3) |
 | p7 reusable workflow `${{ inputs.flags }}`, `with: {flags: -it}` | keep + step at gen.yml:10 | silent | keep, step at ci.yml:6 (stage 3) |
 
@@ -446,7 +448,7 @@ has one owner:
 | Path | Owner | Why |
 |---|---|---|
 | a slot the body's own text reads: `{{f}}`, an exported just `f` read as `$f` in the recipe's own line, `$(F)` in the recipe, `inputs.x` | the graph (named slot) | the call that sets it is a call of this body |
-| a make command-line name through a sub-make (`$(MAKE) -C sub gen`) | the graph: the sub-make call forwards every named slot of its target (make passes them in MAKEFLAGS) | make semantics of one format, a call between two make bodies (stage 4) |
+| a make command-line name through a sub-make (`$(MAKE) -C sub gen`) | the check at the exit of the plan (`call-flag-accounting.ts`): a call that gives an old flag to a variable of a target that runs the generator gets a step | make is not in the graph ("Decided: no make and image front-ends") |
 | MAKEFLAGS, `make -e`, `$ARGS` after make | the make front-end: an open part of the call (`open-words`), as `make-command-line-overrides.ts` reads it today | the names are not known |
 | an exported just variable, a CI `env:`, an `export` in a script, read by a grandchild script (`bash gen.sh` reads `$f`) | `value-readers.ts` and the word knowledge of the reading script: a variable the script does not set is open, so the name is kept with a step at the reader | the reader is another body; the graph would need environment flow, which is the value question |
 | a variable of the body that holds a parameter of the body: `s=$1`, `local o="${2:-}"`, `args=("$@")`, `for x in "$@"`, `printf -v f %s "$1"` | the graph, through `readWord` ("One reading of words"): a copy of one exact parameter is a forward of the slot at its assignment; any other is open | the value is the body's own parameter, which only its callers give |
@@ -569,8 +571,7 @@ It fixes today's list and keeps the cause: the next pair of formats breaks the s
 
 A full merge is worth it for the word question (shell, manifest, just, YAML, image, make).
 It is **not** worth it now for `sourced-function-callers.ts`: it answers a value question, and
-the graph would only give it its list of callers. That is an optional last stage, decided
-after stage 4 on its measured size.
+the graph would only give it its list of callers. That is an optional last stage.
 
 ## Migration plan
 
@@ -581,7 +582,7 @@ stage:
 - growth tests with linear work (< 6× from N to 4N) for chains and cycles of N bodies in each
   new edge kind: scripts, functions in one file, recipes that pass `{{args}}`, npm scripts,
   composite actions; N generators at the end of one shared chain of N forwards; a cycle of
-  offset forwards (`"${@:2}"`); and, from stage 4, a Makefile with N names and N calls;
+  offset forwards (`"${@:2}"`);
 - the 696 real repos against main: 0 crashes, 0 lost renames, and every step added or removed
   explained in the stage's note in ADR-048;
 - branch coverage of `src/application` ≥ 90%.
@@ -592,7 +593,7 @@ stage:
 | 1 | `call-graph/` model, the one pass, `decideCallers`, `entry` table; shell front-end with positions; unmodelled-text reading of the files that name a script | `script-run-callers.ts`, `callerSitesIn` of `script-run-flags.ts`, the walks of `script-function-callers.ts` and `shell-callers.ts` | 2, 4, 6, chain control, p3 | +600 / -950 |
 | 2 | manifest and just front-ends | `manifest-script-callers.ts`, `just-run-callers.ts`, `just-command-line-values.ts`, the forward part of `package-script-sites.ts`, the paste-only keep rule | 3, 3b, jr-via-script, jr-via-npm, jc-export-var | +250 / -320; redone as +1,100 / -600 ("Stage 2 as designed") |
 | 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290; redone as +2,200 / -440 ("Stage 3 as built") |
-| 4 | make and image front-ends, sub-make forwards | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | p4 sub-make | +280 / -530 |
+| 4 (not built) | make and image front-ends, sub-make forwards | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | p4 sub-make | +280 / -530 |
 | 5 (optional) | the caller list of a shell function from the graph | the caller half of `sourced-function-callers.ts`, `sourced-caller-graph.ts` | none | +60 / -200 |
 
 Expected size: the caller mechanisms go from about 2,860 lines to about 1,840 (about 1,430 new
@@ -602,6 +603,24 @@ aliases, make name semantics, the exit check). `src/` goes from 73,236 to about 
 steps at followed forwarding scripts and to add keeps where a same-file forward reaches a seen
 caller with an old flag; stage 3 to add keeps where a composite action or an unmodelled text
 passes an old flag.
+
+### Decided: no make and image front-ends
+
+Stage 4 was to put make targets and image entrypoints into the graph. It is not built:
+
+- *Reason.* Almost no case of it is silent (the limits are below). A Makefile that reads a name its
+  command line may set keeps the generator's name, with a step there and one at the call. Where the
+  make call reaches the target through a sub-make, and where a Dockerfile `RUN` calls a script over two lines, the generator is
+  renamed and the exit check gives the call a step that says which flag to rename
+  (`test/application/call-graph-acceptance.test.ts` holds the step, its line and the texts). The
+  graph would only make some of these renames itself.
+- *Limits, silent.* Where a make call reaches the target through a sub-make and the sub-make's Makefile
+  sets the variable too, nothing is said of a value from the environment (`export F=-it` and `make -e
+  gen`) or of one the tool does not know (`make gen F=$X`): the exit check reads only the flags that
+  the call writes (`make F='-it --enum' gen`).
+- *What stays.* `make-command-line-callers.ts`, `passed-on-calls.ts`, `image-run-callers.ts` and the
+  make half of the exit check, which other parts of this document call "until stage 4".
+- *What would change it.* A real project with a mixed run through make or an image and no step.
 
 ### Stage 1 as built
 
@@ -1007,7 +1026,7 @@ kind of callee, and a mixed run fails it.
   so a generator that reads their input keeps its step.
 - A function of a program that runs a command (`start("npx", […])`). To follow it the graph would
   need the calls of that language. Its list is a shown text, so an old flag in it gets a step.
-- `make` in any of these files: the target and its names are stage 4, and the net keeps them.
+- `make` in any of these files: the target and its names are not in the graph, and the net keeps them.
 - The variable of a GitHub `env:` that a script of the project reads stays with its owner,
   `value-readers.ts`.
 
@@ -1145,7 +1164,7 @@ step.
   `run npx openapi-typescript a.yaml -it` keeps its name. Both give a step, never a silent run.
 - Slots for workflow inputs and Taskfile variables ("Stage 3 as designed" gives the reason).
 - `make` in the texts of programs (`sh 'make gen F=-it'`). A program's `make` commands are dropped from
-  the index until stage 4; the make half of the check gives the step.
+  the index; the make half of the check gives the step.
 - The generator started directly by Python or JavaScript (the planned part 6). Its name is kept
   with a step; "Generators started by programs, as designed" is the plan.
 
@@ -1272,7 +1291,8 @@ edited; the call graph reads run and sure texts alike. Sure is:
 - *TOML*: the key `run` of a task, and each entry of a table `[tasks]` or `[….tasks]`.
 - *PowerShell, batch*: a statement whose first word is written and is a runner or a path to the
   generator. `Write-Warning "Install with: pnpm add …"` and `throw "…"` are none.
-- *nix*: a `''` string set to a key that nix or devenv runs (`buildPhase`, `preBuild`, `exec`, …).
+- *nix*: a `''` string set to a key that nix or devenv runs (`buildPhase`, `preBuild`, `exec`, …),
+  or given to `writeShellScript` or `writeShellScriptBin` after its name.
 
 A sure text that the policy keeps gets the policy's step, which gives the reason, in place of the
 step of `commandStringSteps`. Every other string keeps the step it has today.
@@ -1372,7 +1392,8 @@ Each reader gives its commands as `HostCommand` (`domain/host-words.ts`), and
   (`Write-Host`) is none. A command in a block or a bracket is read too. The word rules were checked
   with a real `pwsh`, which also runs the tests.
 - **Batch**: `&`, `&&`, `||` and `|` part the commands of a line. A line with a bracket outside quotes is
-  not read. **Nix**: `preX`, `postX`, `xPhase`, `exec`, `command`, `script` and `shellHook`. No real
+  not read. **Nix**: `preX`, `postX`, `xPhase`, `exec`, `command`, `script` and `shellHook`, and
+  the script given to `writeShellScript(Bin)`. No real
   `cmd.exe` or `nix` was at hand, so their tests compare texts only.
 - **Lookups.** `which`, `command -v`, `where`, `Get-Command`, `gcm` and `shutil.which` are one kind, however
   they are started. A lookup is renamed only with a run in the same file, and only where it is proven that
@@ -1500,7 +1521,7 @@ checked against the code:
    above). Before it, `f $EXTRA "${@:2}"` and `f "$@" -it` were uncertain and kept a name that
    main renames.
 4. *Values that pass through.* Right; each path now has one owner (the table above). The
-   sub-make case is a silent miss on main and rc.16 and goes to stage 4.
+   sub-make case was a silent miss on main and rc.16; the exit check gives it a step.
 5. *Unmodelled text.* Right: a naming line that is not read is an `unread-site` call. As the
    shell front-end of stage 1 replaces `callerSitesIn`, which reads every naming file today, the
    rule is built and measured in stage 1, not stage 3.

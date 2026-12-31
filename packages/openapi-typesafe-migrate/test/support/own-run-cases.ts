@@ -18,7 +18,6 @@ const project = (name: string, again: string, flag: string, kept: readonly strin
   },
   kept: kept.length === 0 ? [] : ["gen.sh"],
   callers: kept,
-  fixedIn: 2 as const,
 });
 
 export const OWN_RUN_CASES: readonly CallGraphCase[] = [

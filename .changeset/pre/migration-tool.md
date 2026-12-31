@@ -3,13 +3,11 @@
 ---
 
 First release of openapi-typesafe-migrate: `npx openapi-typesafe-migrate` moves a project from
-openapi-typescript, openapi-fetch, openapi-react-query and openapi-typescript-helpers. It reads only
-the files git lists, never writes outside the project, and lists what it cannot change safely as
-manual steps. Git runs by its absolute path from a `PATH` folder outside the project and outside
-every `node_modules` (npx puts those of the folders above it on `PATH` too), as written and after
-links, in any case, and never fetches, whatever the repository's config allows, so a planted
-repository cannot run a command. It
-only reports until you add `--write`, and logs every finding to a private JSON Lines file.
+openapi-typescript, openapi-fetch, openapi-react-query and openapi-typescript-helpers. It changes only
+files that git lists in the project folder, and lists what it cannot change safely as manual steps.
+It only reports until you add `--write`, and logs every finding to a private JSON Lines file. It runs
+nothing of the project: git, which it asks for the list of files, never comes from the project or a
+`node_modules` folder, runs no command that the repository names, and never fetches.
 
 - Packages: renamed in `package.json` (also `peerDependenciesMeta`, `dependenciesMeta`,
   `bundleDependencies`, bun catalogs and `npm:` aliases), pnpm `package.yaml` and
@@ -34,5 +32,16 @@ only reports until you add `--write`, and logs every finding to a private JSON L
   inside `if`, `while` and `{ … }` blocks. In YAML files only command keys (`run`, `script`,
   `command`, …) and `env` values change. Commands that a program starts are read too:
   `child_process` in JavaScript and TypeScript, `subprocess` and `os.system` in Python, PowerShell
-  and Windows batch files, Nix files, and the TOML tasks of mise, pixi and poe. Install commands and `.github/dependabot.yml` get the new
-  package names; pinned versions and commands it cannot read safely are reported.
+  and Windows batch files, Nix files, and the TOML tasks of mise, pixi and poe. Install commands and
+  `.github/dependabot.yml` get the new package names; pinned versions and
+  commands it cannot read safely are reported.
+- Manual steps for what works before the move and not after it: a command that openapi-typesafe
+  stops at (a second schema, or a word after a boolean option or after an option it does not know,
+  all of which openapi-typescript 7 ignored), the config of another tool that names an old package
+  (`biome.json`, `knip.json`, `renovate.json`, `eslintConfig`), and a dependency older than the
+  version openapi-typesafe continues, with the version to update to first.
+- With `--root` of one package of a workspace, the report names the `package.json` above it that
+  declares what the package uses. It also reads some files that git does not list, never changing
+  them: manifests above the folder, and files that a command of the project names.
+- `--write` says first how many files have changes that no commit holds, and at the end how many
+  files it wrote. After a run that was stopped midway, run it again: it finishes the rest.

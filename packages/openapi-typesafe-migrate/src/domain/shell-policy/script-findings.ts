@@ -24,8 +24,13 @@ import { guardedGroupFindings } from "./guarded-groups.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
 import { otherWordFindings } from "./other-word-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
-import { isPinnedLaunch, withPinnedProgram } from "./pinned-launches.js";
-import { type CommandContext, programFindings } from "./program-findings.js";
+import {
+  heldPackageFindings,
+  isPinnedLaunch,
+  withKeptPackages,
+  withPinnedProgram,
+} from "./pinned-launches.js";
+import { type CommandContext, keptGeneratorRun, programFindings } from "./program-findings.js";
 import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
@@ -64,10 +69,14 @@ function inValueOf(finding: Finding, name: string): Finding {
 
 /** The findings of one simple command. */
 function invocationFindings(invocation: Invocation, context: CommandContext) {
-  const { locate, variables } = context;
+  const { locate, variables, isBraceShell } = context;
   const roles = commandRoles(invocation.words);
-  const packages = roles.packages.flatMap((word) => packageWordFindings(word, locate, variables));
   const program = roles.program === undefined ? undefined : invocation.words[roles.program];
+  const packages = roles.packages.flatMap((word) => {
+    const own = packageWordFindings(word, locate, variables);
+    const isLaunch = program !== undefined && own.length === 0;
+    return isLaunch ? heldPackageFindings(word, locate, { variables, isBraceShell }) : own;
+  });
   const isPinned = program !== undefined && isPinnedLaunch(packages);
   const found = [...packages, ...programFindings(invocation, context)];
   // A refusal alone is no finding of its word: an old name there still gets its own decision.
@@ -79,6 +88,7 @@ function invocationFindings(invocation: Invocation, context: CommandContext) {
     ? withPinnedProgram(packages, {
         program,
         lastLocation: locate((invocation.words.at(-1) ?? program).start),
+        run: keptGeneratorRun(invocation, context),
       })
     : [...found, ...otherWordFindings(invocation, handled, locate, context.isWrittenAsIs)];
   const holder = invocation.heldBy?.find((name) => name !== "");
@@ -213,7 +223,11 @@ function linkedFindings(
     }),
   );
   const ownOf = (invocation: Invocation) =>
-    decided.get(invocation)?.own ?? own.get(invocation) ?? [];
+    withKeptPackages(
+      invocation,
+      decided.get(invocation)?.own ?? own.get(invocation) ?? [],
+      script.locate,
+    );
   return [
     ...[...decided.values()].flatMap((member) => member.callers),
     ...invocations.flatMap(ownOf),

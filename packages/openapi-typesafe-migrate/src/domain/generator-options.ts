@@ -5,30 +5,30 @@
  * kebab-case and its camelCase spelling, as yargs-parser reads both. An option outside them is
  * proven harmless where it is plain text and no old flag, and the word after it is no value:
  * openapi-typesafe gives an unknown option none (its CLI, `withoutUnknownLongFlags`).
+ * The tool runs without the generator package, so the options of openapi-typesafe are listed here
+ * too; generator-options.test.ts compares them with the generator's own list.
  */
 
-/** The long options that take a value, as the help of each version names them. */
-const VALUE_LONG_OPTIONS = [
-  // openapi-typescript 7 and openapi-typesafe.
-  "output",
-  "redocly",
-  "fix",
-  "local-ref-root",
-  "remote-ref-hosts",
-  // openapi-typescript 6.
+/** The long options of openapi-typesafe that take a value. */
+const TYPESAFE_VALUE_OPTIONS = ["output", "redocly", "fix", "local-ref-root", "remote-ref-hosts"];
+/** The letters of openapi-typesafe that take a value, and those that do not. */
+const TYPESAFE_VALUE_LETTERS = ["o", "c"];
+const TYPESAFE_BOOLEAN_LETTERS = ["t"];
+
+/** The long options that only openapi-typescript 6 had and that take a value. */
+const OLD_VALUE_OPTIONS = [
   "auth",
   "header",
   "headers-object",
   "http-method",
-  // openapi-typescript 6, renamed in 7 (`--redoc` is an old flag that keeps its value).
+  // Renamed in 7: `--redoc` is an old flag that keeps its value.
   "redoc",
 ];
+/** The short options that only openapi-typescript 6 had and that take a value. */
+const OLD_VALUE_SHORT_OPTIONS = ["-h", "-x", "-m"];
 
-/** The short options that take a value: `-o`, `-c` (7), and `-h`, `-x`, `-m` (6). */
-const VALUE_SHORT_OPTIONS = ["-o", "-c", "-h", "-x", "-m"];
-
-/** The long boolean options, in 6, 7 and openapi-typesafe. */
-const BOOLEAN_LONG_OPTIONS = [
+/** The long boolean options of openapi-typesafe. */
+const TYPESAFE_BOOLEAN_OPTIONS = [
   "help",
   "version",
   "check",
@@ -38,13 +38,11 @@ const BOOLEAN_LONG_OPTIONS = [
   "conditional-enums",
   "export-type",
   "immutable",
-  "immutable-types",
   "additional-properties",
   "empty-objects-unknown",
   "default-non-nullable",
   "properties-required-by-default",
   "array-length",
-  "support-array-length",
   "path-params-as-types",
   "alphabetize",
   "exclude-deprecated",
@@ -59,10 +57,12 @@ const BOOLEAN_LONG_OPTIONS = [
   "content-never",
 ];
 
-/** The short boolean options: `-t` (6, 7), `-it` and `-ap` (6). */
-const BOOLEAN_SHORT_OPTIONS = ["-t", "-it", "-ap"];
+/** The boolean options of openapi-typescript 6 that version 7 renamed. */
+const OLD_BOOLEAN_OPTIONS = ["immutable-types", "support-array-length"];
+const OLD_BOOLEAN_SHORT_OPTIONS = ["-it", "-ap"];
 
 const LONG_PREFIX = "--";
+const SHORT_PREFIX = "-";
 /** A dash and the letter after it in a kebab-case name, which camelCase writes as a capital. */
 const DASHED_LETTER_RE = /-([a-z])/g;
 
@@ -85,12 +85,30 @@ export type OptionArity = "value" | "boolean";
 /** The words a boolean option takes as its value (`--default-non-nullable false`). */
 export const BOOLEAN_VALUES: ReadonlySet<string> = new Set(["true", "false"]);
 
+/** A letter with one dash and with two: yargs-parser reads `--o` as `-o`. */
+const letterSpellings = (letter: string): string[] => [
+  `${SHORT_PREFIX}${letter}`,
+  `${LONG_PREFIX}${letter}`,
+];
+
+const withArity = (names: readonly string[], arity: OptionArity) =>
+  names.map((name) => [name, arity] as const);
+
+/** Every option of openapi-typesafe, as written, with its arity. */
+export const TYPESAFE_OPTIONS: ReadonlyMap<string, OptionArity> = new Map([
+  ...withArity(TYPESAFE_VALUE_OPTIONS.flatMap(longSpellings), "value"),
+  ...withArity(TYPESAFE_VALUE_LETTERS.flatMap(letterSpellings), "value"),
+  ...withArity(TYPESAFE_BOOLEAN_OPTIONS.flatMap(longSpellings), "boolean"),
+  ...withArity(TYPESAFE_BOOLEAN_LETTERS.flatMap(letterSpellings), "boolean"),
+]);
+
 /** Every option of the old generator and of openapi-typesafe, as written, with its arity. */
 export const GENERATOR_OPTIONS: ReadonlyMap<string, OptionArity> = new Map([
-  ...VALUE_LONG_OPTIONS.flatMap(longSpellings).map((name) => [name, "value"] as const),
-  ...VALUE_SHORT_OPTIONS.map((name) => [name, "value"] as const),
-  ...BOOLEAN_LONG_OPTIONS.flatMap(longSpellings).map((name) => [name, "boolean"] as const),
-  ...BOOLEAN_SHORT_OPTIONS.map((name) => [name, "boolean"] as const),
+  ...TYPESAFE_OPTIONS,
+  ...withArity(OLD_VALUE_OPTIONS.flatMap(longSpellings), "value"),
+  ...withArity(OLD_VALUE_SHORT_OPTIONS, "value"),
+  ...withArity(OLD_BOOLEAN_OPTIONS.flatMap(longSpellings), "boolean"),
+  ...withArity(OLD_BOOLEAN_SHORT_OPTIONS, "boolean"),
 ]);
 
 /**

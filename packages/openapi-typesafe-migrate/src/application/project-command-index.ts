@@ -104,7 +104,7 @@ const isBeforeName = (word: string): boolean => word.startsWith("-") || word ===
  * Whether a command of a program writes what it calls. A program often gives the name or the
  * folder in a variable (`spawn("pnpm", args)`, `["make", "-C", root, "gen"]`), which would make
  * it a call of anything: such a command says nothing here, and the net reads the flags it writes.
- * So it is for make, whose names in a program are stage 4 of the call graph.
+ * So it is for make, whose names in a program are not in the call graph.
  */
 function writesItsCallee({ values }: ProjectCommand): boolean {
   const open = values.findIndex(expandsWord);

@@ -26,7 +26,6 @@ const shell = (
   files: { "package.json": gen, "ci.sh": `${lines.join("\n")}\n` },
   kept: [],
   callers,
-  fixedIn: 2,
 });
 
 const STEP = ["ci.sh:2"];
@@ -105,7 +104,6 @@ const wrapper = (
   files: { "package.json": NO_SCRIPTS, "w.sh": `${text}\n`, "ci.sh": `${call}\n` },
   kept: [],
   callers,
-  fixedIn: 2,
 });
 const GEN = "npx openapi-typescript a.yaml";
 

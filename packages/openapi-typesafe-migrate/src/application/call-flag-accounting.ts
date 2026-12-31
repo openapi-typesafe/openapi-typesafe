@@ -17,8 +17,8 @@ import { readingFile } from "./tool-bugs.js";
  * a command of any text file that gives one of them an old flag (`npm run gen -- -it` in a
  * README, `$PM gen -it` in a script) needs a step or an answer record of the graph (seen-flags.ts),
  * else the generator's file gets a `caller-arguments` step. A make target whose recipe reads a
- * variable is a callee of the same kind, found here until make is in the graph (stage 4), and so
- * is a task of mise, poe or pixi (`mise run gen -it`, `depends = ["gen -it"]`).
+ * variable is a callee of the same kind, found here since make is not in the graph, and so is a
+ * task of mise, poe or pixi (`mise run gen -it`, `depends = ["gen -it"]`).
  */
 
 /** A planned file as the call scan sees it. */
@@ -48,6 +48,7 @@ const TOML_FILE_RE = /\.toml$/;
 const MAKE_REFERENCE_RE = /\$[({]([A-Za-z_][\w.-]*)[)}]/g;
 const RECIPE_PREFIX = "\t";
 const VALUE_MARK = "=";
+const FLAG_MARK = "-";
 
 /** The lines of a file that a renamed generator command of the plan is on. */
 const renamedLines = (file: CallScanFile): number[] =>
@@ -108,13 +109,23 @@ function taskCallees({ path, text, changes }: CallScanFile): ReachedCallee[] {
   return [...new Set(names)].map((name) => ({ kind: "task", name, ...place }));
 }
 
-/** The old flags that `NAME=flag` words give the variables a target reads. */
+/**
+ * The old flags that `NAME=flag` words give the variables a target reads. The scan parts words at
+ * quotes, so the flags right after one are of its value too (`F='--enum -it'`).
+ */
 function setFlags(words: readonly string[], variables: ReadonlySet<string>): string[] {
-  return words.flatMap((word) => {
-    const mark = word.indexOf(VALUE_MARK);
-    const flag = word.slice(mark + 1);
-    return mark > 0 && variables.has(word.slice(0, mark)) && FLAG_RENAMES.has(flag) ? [flag] : [];
-  });
+  const flags: string[] = [];
+  let isValue = false;
+  for (const word of words) {
+    const mark = word.startsWith(FLAG_MARK) ? -1 : word.indexOf(VALUE_MARK);
+    const isSet = mark > 0 && variables.has(word.slice(0, mark));
+    const text = word.slice(mark + 1);
+    isValue = (isSet || (isValue && mark < 0)) && (text === "" || text.startsWith(FLAG_MARK));
+    if (isValue && FLAG_RENAMES.has(text)) {
+      flags.push(text);
+    }
+  }
+  return flags;
 }
 
 /** The targets that one command calls with an old flag for a variable they read. */
@@ -142,16 +153,20 @@ const seesFunction = ({ path, text = "" }: CallScanFile, { callee }: FlaggedCall
   callee.paths.has(path) ||
   [...callee.paths].some((one) => text.includes(lastSegment(one)));
 
-/** The owners of the renamed generators that one command gives old flags, with those flags. */
+/**
+ * The owners of the renamed generators that one command gives old flags, with those flags that no
+ * step at the command answers for.
+ */
 function commandCalls(file: CallScanFile, command: ScannedCommand, callees: Callees) {
   const { covers, names, targets } = callees;
-  if (command.lines.some((line) => covers(file.path, line))) {
-    return [];
-  }
+  const isLeft = (word: string): boolean =>
+    !command.lines.some((line) => covers(file.path, line, { kind: "flag", word }));
   const calls = names
     .callsIn(command, (call) => isUnanswered(file.path, command, call) && seesFunction(file, call))
     .map(({ callee, flags }): [string, readonly string[]] => [callee.owner, flags]);
-  return [...calls, ...targetCalls(command, targets)];
+  return [...calls, ...targetCalls(command, targets)]
+    .map(([owner, flags]): [string, readonly string[]] => [owner, flags.filter(isLeft)])
+    .filter(([, flags]) => flags.length > 0);
 }
 
 /** What the plan renamed and texts may call, and the lines its steps cover. */

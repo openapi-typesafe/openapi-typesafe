@@ -11,7 +11,6 @@ import {
   renamedSpecifier,
 } from "./package-names.js";
 import { lineLocator } from "./text-lines.js";
-import { hideUrlCredentials } from "./url-credentials.js";
 
 /**
  * A string literal of a source file, as a parser finds it. `start` and `end` are the offsets of
@@ -59,7 +58,7 @@ function renamedValue(value: string, version: string): RenamedValue | undefined 
     return renamedSpecifier(value);
   }
   const renamed = { to: npm.spec, isDeep: npm.isDeep };
-  return npm.isReported ? { ...renamed, keptSpec: hideUrlCredentials(value) } : renamed;
+  return npm.isReported ? { ...renamed, keptSpec: value } : renamed;
 }
 
 /**
