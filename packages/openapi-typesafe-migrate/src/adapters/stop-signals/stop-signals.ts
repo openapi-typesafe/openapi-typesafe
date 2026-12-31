@@ -1,9 +1,9 @@
 /**
- * Work that has to be done before a signal ends the process (Ctrl+C, a stopped CI job): Node ends
- * at once and runs no `finally`.
+ * Work that has to be done before a signal ends the process (Ctrl+C, a stopped CI job, a closed
+ * terminal): Node ends at once and runs no `finally`.
  */
 
-const STOP_SIGNALS = ["SIGINT", "SIGTERM"] as const;
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 type StopSignal = (typeof STOP_SIGNALS)[number];
 
 /** Runs what `beforeStop` was given when a signal stops the process, and then lets it stop. */

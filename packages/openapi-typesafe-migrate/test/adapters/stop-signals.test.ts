@@ -18,7 +18,7 @@ class RecordedProcess extends EventEmitter implements SignalledProcess {
 }
 
 describe("createStopSignals", () => {
-  it.each(["SIGINT", "SIGTERM"])(
+  it.each(["SIGINT", "SIGTERM", "SIGHUP"])(
     "beforeStop on %s cleans up and sends the signal again without a listener",
     (signal) => {
       const signalled = new RecordedProcess();
