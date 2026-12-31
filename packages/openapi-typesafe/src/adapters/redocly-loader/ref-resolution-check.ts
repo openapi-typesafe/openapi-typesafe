@@ -1,13 +1,11 @@
 import {
   type BaseResolver,
   type Document,
-  detectSpec,
-  getTypes,
   isRef,
-  normalizeTypes,
   type Config as RedoclyConfig,
 } from "@redocly/openapi-core";
 import { EXPECTED, invalidValueAt, textAt } from "../../domain/openapi/document-reads.js";
+import { type EmptyOperations, PATH_ITEM_TYPE, walkTypesOf } from "./node-types.js";
 import {
   ANCHOR_REF,
   escapePointer,
@@ -16,9 +14,11 @@ import {
   isNamedType,
   joinPointer,
   nextTick,
+  type PropType,
   parseRef,
   propertyType,
   REF_CYCLE_MESSAGE,
+  RESOLVABLE_SCALAR_TYPE,
   type Ref,
   type RefStack,
   type ResolvedRef,
@@ -27,7 +27,7 @@ import {
   type WalkType,
 } from "./ref-resolution-steps.js";
 import { segmentValue } from "./ref-targets.js";
-import { isUnsupportedKey, type UnsupportedKey, unsupportedKeysError } from "./unsupported-keys.js";
+import { type UnsupportedKey, UnsupportedKeys } from "./unsupported-keys.js";
 
 /**
  * Redocly 1.34 resolves `$ref`s with `Promise.all` over the lookups it has started and stops at
@@ -62,28 +62,19 @@ class RefResolutionWalk {
   /** Walked nodes per type name; a node walked again with the same type starts the same lookups. */
   readonly #seenNodes = new Map<string, WeakSet<object>>();
   readonly #lookups: Promise<void>[] = [];
-  /** The keys Redocly cannot walk, by document and pointer. */
-  readonly #unsupportedKeys = new Map<string, UnsupportedKey>();
+  readonly keys: UnsupportedKeys;
+  /** The operations without a value; a `$ref` to nothing anywhere else is of no use here. */
+  readonly emptyOperations = new Set<unknown>();
 
   constructor(root: Document, resolver: BaseResolver, specExtension: WalkType) {
     this.root = root;
     this.#resolver = resolver;
     this.specExtension = specExtension;
+    this.keys = new UnsupportedKeys(new Set([UNKNOWN_TYPE, RESOLVABLE_SCALAR_TYPE, specExtension]));
   }
 
   isWalkedLikeUnknown(type: WalkType): boolean {
     return type === UNKNOWN_TYPE || type === this.specExtension;
-  }
-
-  addUnsupportedKey(found: UnsupportedKey): void {
-    this.#unsupportedKeys.set(found.source + found.pointer, found);
-  }
-
-  /** Fail when a walked document has a key that Redocly cannot walk. */
-  assertKeysSupported(): void {
-    if (this.#unsupportedKeys.size > 0) {
-      throw unsupportedKeysError([...this.#unsupportedKeys.values()]);
-    }
   }
 
   /** Wait for every lookup, including those started while waiting; return the first failure. */
@@ -113,9 +104,13 @@ class RefResolutionWalk {
     return false;
   }
 
-  track(lookup: Promise<ResolvedRef>, type: WalkType): void {
+  /** Await a lookup and walk its target; `node` is the object with the `$ref`. */
+  track(lookup: Promise<ResolvedRef>, node: object, type: WalkType): void {
     this.#lookups.push(
       lookup.then((resolved) => {
+        if (resolved.resolved && resolved.node === null) {
+          this.emptyOperations.add(node);
+        }
         if (resolved.resolved && resolved.document !== undefined) {
           this.walkFrom(resolved.node, resolved.document, resolved.nodePointer ?? "#/", type);
         }
@@ -152,7 +147,7 @@ class DocumentWalk {
     if (Object.hasOwn(node, "$anchor") && anchor) {
       this.#anchors.set(`#${String(anchor)}`, node);
     }
-    if (type.name === MAPPING_TYPE) {
+    if (type.name === MAPPING_TYPE && !this.#walk.keys.isValueType(type)) {
       assertTextValues(node);
     }
     if (Array.isArray(node)) {
@@ -162,31 +157,41 @@ class DocumentWalk {
     for (const name of Object.keys(node)) {
       const value = (node as Record<string, unknown>)[name];
       const pointer = joinPointer(absoluteRef, escapePointer(name));
-      if (isUnsupportedKey(type.properties, name, value)) {
-        this.#reportKey(name, pointer);
+      const placeOf = (key: string) => this.#placeOf(key, pointer);
+      const step = this.#walk.keys.typeOf(type, name, placeOf, () =>
+        propertyType(type, name, value, this.#walk.specExtension),
+      );
+      if (step === undefined) {
         continue;
       }
-      const [propType, walked] = propertyType(type, name, value, this.#walk.specExtension);
-      if (value === null && isNamedType(propType) && propType.name === MAPPING_TYPE) {
-        throw invalidValueAt(node, name, EXPECTED.MAP);
-      }
-      if (isNamedType(propType) && typeof walked === "object") {
+      const [propType, walked] = step;
+      if (value === null) {
+        this.#readNull(node, name, type, propType);
+      } else if (isNamedType(propType) && typeof walked === "object") {
         this.walk(walked, propType, pointer);
       }
     }
     if (isRef(node)) {
-      this.#walk.track(this.#follow(this.#document, node, { prev: null, node }), type);
+      this.#walk.track(this.#follow(this.#document, node, { prev: null, node }), node, type);
     }
     if (isExternalValue(node)) {
       const ref = { $ref: node.externalValue };
-      this.#walk.track(this.#follow(this.#document, ref, { prev: null, node }), type);
+      this.#walk.track(this.#follow(this.#document, ref, { prev: null, node }), node, type);
     }
   }
 
-  #reportKey(key: string, absolutePointer: string): void {
+  #placeOf(key: string, absolutePointer: string): UnsupportedKey {
     const source = this.#document.source.absoluteRef;
-    const pointer = shownPointer(absolutePointer.slice(source.length));
-    this.#walk.addUnsupportedKey({ key, pointer, source });
+    return { key, pointer: shownPointer(absolutePointer.slice(source.length)), source };
+  }
+
+  #readNull(node: object, name: string, type: WalkType, propType: PropType): void {
+    if (type.name === PATH_ITEM_TYPE) {
+      this.#walk.emptyOperations.add(null);
+    }
+    if (isNamedType(propType) && propType.name === MAPPING_TYPE) {
+      throw invalidValueAt(node, name, EXPECTED.MAP);
+    }
   }
 
   #walkItems(items: readonly unknown[], type: WalkType, absoluteRef: string): void {
@@ -268,6 +273,13 @@ function pushRef(head: RefStack, node: unknown): RefStack {
   return { prev: head, node };
 }
 
+/** What the walk found that the steps after it need. */
+export interface RefResolutionFindings {
+  readonly emptyOperations: EmptyOperations;
+  /** Keys that the walk could read and Redocly's lint or bundle may fail on. */
+  readonly suspectKeys: readonly UnsupportedKey[];
+}
+
 /**
  * Resolve every `$ref` the document reaches, as Redocly's lint and bundle do, and throw the first
  * failure only after all lookups have finished. Documents are loaded through the given resolver,
@@ -277,18 +289,8 @@ export async function checkRefsResolve(
   document: Document,
   resolver: BaseResolver,
   styleguide: RedoclyConfig["styleguide"],
-): Promise<void> {
-  const specVersion = detectSpec(document.parsed);
-  const types = normalizeTypes(
-    styleguide.extendTypes(getTypes(specVersion), specVersion),
-    styleguide,
-  );
-  const rootType = types.Root;
-  const specExtension = types.SpecExtension;
-  if (rootType === undefined || specExtension === undefined) {
-    // Redocly gives every spec version both types; a missing one is a Redocly change to port.
-    throw new Error(`Redocly has no Root or SpecExtension type for ${specVersion}`);
-  }
+): Promise<RefResolutionFindings> {
+  const { rootType, specExtension } = walkTypesOf(document, styleguide);
   const walk = new RefResolutionWalk(document, resolver, specExtension);
   let rootFailure: PromiseRejectedResult | undefined;
   try {
@@ -302,5 +304,6 @@ export async function checkRefsResolve(
   if (failure !== undefined) {
     throw failure.reason;
   }
-  walk.assertKeysSupported();
+  walk.keys.assertNone();
+  return { emptyOperations: walk.emptyOperations, suspectKeys: walk.keys.suspects() };
 }

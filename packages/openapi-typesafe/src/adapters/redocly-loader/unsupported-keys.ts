@@ -1,44 +1,6 @@
 import { ERROR_CODES, OpenAPITypesafeError } from "../../domain/errors.js";
 import { redactLocationSecrets } from "../../domain/url-secrets.js";
 
-/**
- * Keys Redocly 1.34 cannot walk in a value it has no type for (an `x-` key, an example, a field
- * OpenAPI does not define). It looks up the type of every key with `type.properties[key]`, which
- * finds inherited `Object.prototype` members in the types it makes for such values; it then calls
- * a found function with no `this`, and these methods throw a `TypeError` for that. The types of
- * all other nodes are ours and have no such members (`node-types.ts`). `toString` does not throw.
- */
-const UNSUPPORTED_KEYS: ReadonlySet<string> = new Set([
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toLocaleString",
-  "valueOf",
-  "__defineGetter__",
-  "__defineSetter__",
-  "__lookupGetter__",
-  "__lookupSetter__",
-]);
-
-/**
- * `constructor` finds `Object`, which returns the value it is called with. Redocly then takes the
- * value for a node type when it has a string `name`, and fails reading the type's fields. Any
- * other `constructor` key loads.
- */
-const CONSTRUCTOR_KEY = "constructor";
-
-/** Whether Redocly fails on a key of a node whose type has these properties. */
-export function isUnsupportedKey(properties: object, key: string, value: unknown): boolean {
-  if (Object.hasOwn(properties, key) || !(key in properties)) {
-    return false;
-  }
-  const name = (value as { name?: unknown } | null | undefined)?.name;
-  return (
-    UNSUPPORTED_KEYS.has(key) ||
-    (key === CONSTRUCTOR_KEY && typeof value === "object" && typeof name === "string")
-  );
-}
-
 /** Enough found keys in the message to act on; `details.keys` has all of them. */
 const KEYS_IN_MESSAGE = 5;
 
@@ -76,4 +38,88 @@ export function unsupportedKeysError(keys: readonly UnsupportedKey[]): OpenAPITy
       `here. Rename it: ${listed.join(", ")}${more}.`,
     details: { keys: shown },
   });
+}
+
+/** Whether looking up `key` in the properties of a type finds the member of `Object.prototype`. */
+function isInheritedMember(properties: object, key: string): boolean {
+  const member: unknown = Reflect.get(Object.prototype, key);
+  return typeof member === "function" && Reflect.get(properties, key) === member;
+}
+
+/**
+ * The keys Redocly 1.34 cannot walk in a value it has no type for (an `x-` key, an example, a field
+ * OpenAPI does not define). It looks up the type of every key with `type.properties[key]`, which
+ * finds inherited `Object.prototype` members in the types it makes for such values, and calls the
+ * member with no `this`: `valueOf` throws a `TypeError`, `constructor` gives the value itself,
+ * which Redocly takes for a node type when it has a string `name`. The types of all other nodes
+ * are ours and have no such members (`node-types.ts`).
+ *
+ * Which of these keys fail depends on their values, so no rule here says it: the walk takes the
+ * step Redocly takes (`typeOf`), and a step that fails names its key.
+ */
+export class UnsupportedKeys {
+  /** The types Redocly makes itself, which a step may give too. */
+  readonly #ownTypes: ReadonlySet<object>;
+  /** The keys whose step failed, by document and pointer. */
+  readonly #failed = new Map<string, UnsupportedKey>();
+  /** The types that are values of the document, with the key that made each one a type. */
+  readonly #valueTypes = new Map<object, UnsupportedKey>();
+
+  constructor(ownTypes: ReadonlySet<object>) {
+    this.#ownTypes = ownTypes;
+  }
+
+  /** Fail when a step failed. */
+  assertNone(): void {
+    if (this.#failed.size > 0) {
+      throw unsupportedKeysError([...this.#failed.values()]);
+    }
+  }
+
+  /** The keys that Redocly may fail on in a later step: their value stands for a type. */
+  suspects(): readonly UnsupportedKey[] {
+    return [...new Set(this.#valueTypes.values())];
+  }
+
+  isValueType(type: object): boolean {
+    return this.#valueTypes.has(type);
+  }
+
+  /**
+   * The type `read` gives the value at `key` in a node of the type `holder`; undefined where
+   * reading it fails as it does in Redocly. A type function of the user's config is not a member
+   * of `Object.prototype`, so its errors reach the user as they are.
+   */
+  typeOf<T extends readonly [unknown, unknown]>(
+    holder: { readonly properties: object },
+    key: string,
+    placeOf: (key: string) => UnsupportedKey,
+    read: () => T,
+  ): T | undefined {
+    const origin = this.#valueTypes.get(holder);
+    if (origin === undefined && !isInheritedMember(holder.properties, key)) {
+      return read();
+    }
+    const cause = origin ?? placeOf(key);
+    try {
+      const step = read();
+      this.#addValueType(step[0], cause);
+      return step;
+    } catch (error) {
+      if (!(error instanceof TypeError)) {
+        throw error;
+      }
+      this.#failed.set(cause.source + cause.pointer, cause);
+      return undefined;
+    }
+  }
+
+  #addValueType(type: unknown, cause: UnsupportedKey): void {
+    if (typeof type !== "object" || type === null || this.#ownTypes.has(type)) {
+      return;
+    }
+    if (!this.#valueTypes.has(type)) {
+      this.#valueTypes.set(type, cause);
+    }
+  }
 }

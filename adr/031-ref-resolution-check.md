@@ -64,14 +64,22 @@ was taken for a scalar and replaced by a copy of its target, without end when a 
 itself there (the process ran out of memory), and `valueOf` and most others threw a `TypeError`.
 
 1. The check, the lint and the bundle get one set of node types (`node-types.ts`), made from Redocly's
-   after the user's config extended them. Each type's `properties` has an own `__proto__` entry with
-   the value `null`; Redocly copies the entries by assignment, which leaves its lookup table without
-   a prototype. No list of names is needed, and neither `Object.prototype` nor an object the user's
-   code shares is changed.
+   after the user's config extended them. Each type's `properties` has an own `__proto__` entry, a
+   prototype of ours; Redocly copies the entries by assignment, which gives its lookup table that
+   prototype. A member found there and called with no `this`, as Redocly calls a type function, gives
+   the type of a key that the type does not list; called on the properties by a user's rule
+   (`type.properties.hasOwnProperty("get")`) it does what the member of an object does. Neither
+   `Object.prototype` nor an object the user's code shares is changed. A field that a user's type
+   leaves out stays missing, and an own type for an operation stays the operation's type; only an
+   operation without a value (ADR-011) gets a type that no rule visits by its name.
 2. Redocly makes the types of values it does not know (`x-` keys, examples, undefined keywords)
-   itself, and they cannot be replaced. A key that throws there is `SCHEMA_KEY_UNSUPPORTED`. The walk
-   of this check reports it where it meets it; the search of the documents after a `TypeError` is
-   gone.
+   itself, and they cannot be replaced. Which keys fail there depends on their values, so no list
+   says it: the walk of this check takes the step Redocly takes, and a step that throws a `TypeError`
+   is `SCHEMA_KEY_UNSUPPORTED` (`unsupported-keys.ts`). A value that Redocly takes for a type can also
+   fail in the lint or the bundle only. After a `TypeError` there, and only if such a value was met,
+   Redocly's walk is run once more without any rule (`visitorless-walk.ts`): if it fails too, the
+   error names the keys, else it came from the user's code and passes through. A test compares the
+   refusals with Redocly's own for each name, 14 values and four places.
 3. A `$ref` to a missing schema with such a name still resolves to the inherited member, as in
    Redocly: the same text in an example is data and must not fail.
 

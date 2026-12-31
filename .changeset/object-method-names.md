@@ -12,5 +12,7 @@ it is now the reference (`constructor?: components["schemas"]["Maker"]`) and no 
 schema. The type is the same. With `--enum` the extra enum of that copy is gone: import the enum of the
 schema the `$ref` names.
 
-Such a key still fails with `SCHEMA_KEY_UNSUPPORTED` inside an `x-` extension, an example or a keyword
-that OpenAPI does not define, where 7.13 failed too.
+Inside an `x-` extension, an example or a keyword that OpenAPI does not define, some of these keys
+still cannot be read, depending on their value (`valueOf` with any value, `constructor` with some
+objects that have a `name`). 7.13 failed there with a `TypeError`; the error is now `SCHEMA_KEY_UNSUPPORTED` and
+names each key.

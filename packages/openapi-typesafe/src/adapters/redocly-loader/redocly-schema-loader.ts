@@ -24,7 +24,7 @@ import { withLoadedPlaceNamed } from "./invalid-value-places.js";
 import { loadedDocuments, localFilesRead } from "./loaded-documents.js";
 import { findMalformedRefs, malformedRefsError } from "./malformed-refs.js";
 import { pointMappingNamesAtSchemas } from "./mapping-schema-names.js";
-import { documentConfigOf } from "./node-types.js";
+import { documentConfigOf, withoutEmptyTypeNames } from "./node-types.js";
 import { assertOpenAPI3 } from "./openapi-version.js";
 import {
   type ComponentRenaming,
@@ -32,7 +32,7 @@ import {
   renameQueryNamedComponents,
 } from "./query-named-components.js";
 import { RefAccessResolver } from "./ref-access.js";
-import { checkRefsResolve } from "./ref-resolution-check.js";
+import { checkRefsResolve, type RefResolutionFindings } from "./ref-resolution-check.js";
 import { REF_CYCLE_MESSAGE } from "./ref-resolution-steps.js";
 import {
   RedirectedUrls,
@@ -47,6 +47,8 @@ import {
 } from "./resolved-source.js";
 import { refCycleError, schemaInvalidError } from "./schema-load-errors.js";
 import { parseSchema, resolveSchemaSource } from "./schema-source.js";
+import { unsupportedKeysError } from "./unsupported-keys.js";
+import { isWalkFailing } from "./visitorless-walk.js";
 
 /**
  * The SchemaLoader port on Redocly 1.34 (ADR-005): parse any inherited source type, then lint and
@@ -80,14 +82,35 @@ async function rethrowDocumentError(
   throw error;
 }
 
+/** One document in a load: its resolver, and the user's config with the document's node types. */
+interface LoadStep {
+  readonly document: Document;
+  readonly resolver: BaseResolver;
+  readonly redoc: RedoclyConfig;
+}
+
+/**
+ * Report a `TypeError` of the lint or the bundle as the keys it comes from, where the walk itself
+ * fails on them. An error of a user's rule or decorator is not from the walk and passes through.
+ */
+async function rethrowStepError(
+  error: unknown,
+  step: LoadStep,
+  { suspectKeys }: RefResolutionFindings,
+): Promise<never> {
+  if (error instanceof TypeError && suspectKeys.length > 0) {
+    if (await isWalkFailing(step.document, step.resolver, step.redoc.styleguide)) {
+      throw unsupportedKeysError(suspectKeys);
+    }
+  }
+  return rethrowDocumentError(error, step.document, step.resolver);
+}
+
 class RedoclySchemaLoader implements SchemaLoader {
   readonly #options: RedoclySchemaLoaderOptions;
-  /** The Redocly config of the options, with the node types the loader needs. */
-  readonly #redoc: RedoclyConfig;
 
   constructor(options: RedoclySchemaLoaderOptions) {
     this.#options = options;
-    this.#redoc = documentConfigOf(options.redoc);
   }
 
   async load(request: SchemaLoadRequest): Promise<LoadedSchema> {
@@ -157,33 +180,38 @@ class RedoclySchemaLoader implements SchemaLoader {
     resolver: BaseResolver,
     shouldLint: boolean,
   ): Promise<OpenAPI3> {
-    const rethrow = (error: unknown) => rethrowDocumentError(error, document, resolver);
+    const { styleguide } = documentConfigOf(this.#options.redoc);
     // Redocly leaves unhandled rejections behind when a `$ref` fails in two documents (ADR-031).
-    await checkRefsResolve(document, resolver, this.#redoc.styleguide).catch(rethrow);
+    const findings = await checkRefsResolve(document, resolver, styleguide).catch(
+      (error: unknown) => rethrowDocumentError(error, document, resolver),
+    );
+    const redoc = documentConfigOf(this.#options.redoc, findings.emptyOperations);
+    const step: LoadStep = { document, resolver, redoc };
+    const rethrow = (error: unknown) => rethrowStepError(error, step, findings);
     if (shouldLint) {
-      await this.#lint(document, resolver).catch(rethrow);
+      await this.#lint(step).catch(rethrow);
     }
-    return this.#bundle(document, resolver).catch(rethrow);
+    return this.#bundle(step).catch(rethrow);
   }
 
-  async #lint(document: Document, resolver: BaseResolver): Promise<void> {
+  async #lint({ document, resolver, redoc }: LoadStep): Promise<void> {
     const startedAt = this.#options.now();
     const problems = await lintDocument({
       document,
-      config: this.#redoc.styleguide,
+      config: redoc.styleguide,
       externalRefResolver: resolver,
     });
     this.#report(problems, document.source.absoluteRef);
     this.#options.logger.debug("Linted schema", "lint", this.#options.now() - startedAt);
   }
 
-  async #bundle(document: Document, resolver: BaseResolver): Promise<OpenAPI3> {
+  async #bundle({ document, resolver, redoc }: LoadStep): Promise<OpenAPI3> {
     const startedAt = this.#options.now();
     const schemaKeys = schemaKeysOf(document.parsed);
     const componentKeys = componentKeysOf(document.parsed);
     // The lint resolver: documents it already loaded are not fetched again.
     const bundled = await bundle({
-      config: this.#redoc,
+      config: redoc,
       dereference: false,
       doc: document,
       externalRefResolver: resolver,
@@ -260,7 +288,7 @@ function problemMessage(
   rootRef: string,
 ): string {
   const location = problem.location?.[0];
-  const message = renaming.text(problem.message);
+  const message = renaming.text(withoutEmptyTypeNames(problem.message));
   return location?.pointer ? `${message} at ${locationText(location, renaming, rootRef)}` : message;
 }
 

@@ -81,6 +81,32 @@ function documentWithSchemas(schemas: string): string {
   return `${DOCUMENT_START}paths: {}\ncomponents:\n  schemas:\n${schemas}`;
 }
 
+/** Values with, and without, what Redocly reads in a node type (`name`, `properties`, …). */
+const KEY_VALUES = [
+  "3",
+  "a",
+  "null",
+  "[]",
+  "[{a: 1}]",
+  "{}",
+  "{a: {b: 1}}",
+  "{name: Ferrari}",
+  "{name: Ferrari, a: 1}",
+  "{name: Ferrari, properties: {}, a: {b: 1}}",
+  "{name: Ferrari, properties: {a: text}, a: {b: {c: 1}}}",
+  "{name: Ferrari, properties: 3, items: 3, additionalProperties: 3, a: [1, {b: 1}]}",
+  "{name: DiscriminatorMapping, properties: {}, a: 1}",
+  "{$ref: '#/components/schemas/B'}",
+];
+
+/** Places whose values Redocly has no type for, as the schemas of a document. */
+const UNTYPED_PLACES: Readonly<Record<string, (value: string) => string>> = {
+  extension: (value) => `    B: {type: string}\n    A: {x-a: ${value}}\n`,
+  "extension list": (value) => `    B: {type: string}\n    A: {x-a: {b: [${value}]}}\n`,
+  example: (value) => `    B: {type: string}\n    A: {example: ${value}}\n`,
+  "unknown keyword": (value) => `    B: {type: string}\n    A: {foo: ${value}}\n`,
+};
+
 describe("checkRefsResolve", () => {
   it.each([
     [
@@ -142,6 +168,22 @@ describe("checkRefsResolve", () => {
       '"valueOf" at #/components/schemas/A/x-a%23/b~1c%25/valueOf in /api/openapi.yaml',
     );
   });
+
+  it.each(Object.getOwnPropertyNames(Object.prototype))(
+    "checkRefsResolve refuses a key %s exactly where Redocly throws a TypeError",
+    async (key) => {
+      for (const value of KEY_VALUES) {
+        for (const [place, schemaOf] of Object.entries(UNTYPED_PLACES)) {
+          const text = `{${JSON.stringify(key)}: ${value}}`;
+          const { check, redocly } = await outcomes(documentWithSchemas(schemaOf(text)));
+
+          const isRefused = check.startsWith("OpenAPITypesafeError: The schema loader");
+          expect([place, value, isRefused]).toEqual([place, value, redocly.includes("TypeError")]);
+          expect(isRefused || check === redocly).toBe(true);
+        }
+      }
+    },
+  );
 
   it("checkRefsResolve with an example whose externalValue is missing resolves, as Redocly does", async () => {
     const root = `${DOCUMENT_START}paths: {}\ncomponents:\n  examples:\n    E: {externalValue: ./missing.json}\n`;
