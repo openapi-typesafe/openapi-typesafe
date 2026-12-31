@@ -3620,6 +3620,14 @@ a step there no longer covers the other commands of the block. It still covers t
 around the block, such as the name of the CI step, and elsewhere in the file a step covers the whole item
 around its line, since readers name a container or a CI step by one line of it.
 
+#### Credentials in what the tool prints (amendment, 2026-12-31)
+
+A step quotes the project, and a quoted URL may hold a login (`https://user:password@host/a.yaml`).
+Hiding it was left to each step that thought of it, and the word that blocks a rename (`blockedBy`)
+did not. The findings now quote the project as written, and the three ways out (the report, the log, the
+message of a run that failed) hide the part before the `@` in everything they write
+(url-credentials.ts), so a new kind of step cannot forget it.
+
 #### Words of a step in a host file (amendment, 2026-12-30)
 
 A reader of another language puts a stand-in where the language fills a word (host-words.ts). Steps
@@ -3640,6 +3648,14 @@ This needs the right program word. `pnpm --package=x@7 dlx y` names a package be
 the reader of launchers took that package for the program; it now reads the options that stand before a
 subcommand, with the packages they name (`optionsBefore`, command-launchers.ts).
 
+A launch that installs the package of its program (`npx -p openapi-typescript openapi-typescript …`)
+changes both words or neither (pinned-launches.ts), each kept word with a step. So the package stays
+where the program is kept (`$FLAGS` after it, a quoted command line that `pnpm -c dlx` gives a
+shell), and the program stays where the package is pinned, also by a variable
+(`P=openapi-typescript@7; npx -p $P …`). *Limit:* the two may differ, with a step at the word that
+stays, where `npx -p <package> -c '<commands>'` runs the program inside a text of its own, and where a
+variable holds a package with no version and the program is kept.
+
 *Limit.* The words that a caller passes to a kept program (`"$@"`, `$1`) are not followed: the
 summaries of the call graph hold old flags of runs that the tool renames, and no other word. So a
 second schema or a value of an unknown option that a caller passes has no step at any run, and an
@@ -3652,11 +3668,14 @@ old flag that a caller passes to a pinned run has none.
   is `--enum false` and gets no step. A group of short options is one option per letter.
 - *A word with several known values* (the branches of a conditional in a Makefile) is read once for
   each value, through a set of states, up to 64.
-- *A brace list* gives bash one word for each alternative (`{a,b}.yaml`).
+- *A brace list* gives bash one word for each alternative (`{a,b}.yaml`), and the step names the one
+  that is too many, not the list: "remove {a,b}.yaml" would remove the only schema.
 - *A list the tool cannot count* gets a step that says so where it most likely is more than one file: an
-  unquoted `*` or `{1..3}`, `$(wildcard …*…)`, and `$^` in a rule with two prerequisites or more. `$^`
-  with one prerequisite is one file, and so are `?` and `[…]`, which mostly are a query or a folder of
-  a router. Any other open word (`$SPEC`) is read as one word, without a step.
+  unquoted `*` or `{1..3}`, `$(wildcard …*…)` as a word of its own (not `$(firstword …)` of it), and
+  `$^` in a rule with two prerequisites or more. `$^` with one prerequisite is one file (make runs each
+  `::` rule of a target apart, so their prerequisites do not add up), and so are `?` and `[…]`, which
+  mostly are a query or a folder of a router. Any other open word (`$SPEC`) is read as one word,
+  without a step.
 
 #### Repeated steps and recorded output (amendment, 2026-12-30)
 
@@ -3669,8 +3688,9 @@ same where a shell of the project names it or it has a shebang, and it keeps its
 of the project gives it to another program that runs its text: the file option of make, a container
 engine, Compose, just or task, and the input or the arguments of `xargs` and `parallel`
 (recorded-output-runs.ts). *Residual risk:* a `.log` file with no shebang gets no step when it is run
-by something outside the project, by a program that this list does not name, or by a name that only the
-run gives (`make -f "$f"`). A `.txt` file keeps its steps,
+by something outside the project, by a program that this list does not name, by its own path
+(`chmod +x x.log && ./x.log`), through a variable (`F=x.log; sh "$F"`, `make -f "$f"`), or by a loop that
+reads it (`while read … done < x.log`). A `.txt` file keeps its steps,
 since command lists have that name too.
 
 ### Build or reuse

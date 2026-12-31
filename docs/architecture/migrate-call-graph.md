@@ -608,12 +608,16 @@ passes an old flag.
 
 Stage 4 was to put make targets and image entrypoints into the graph. It is not built:
 
-- *Reason.* No case of it is silent. A Makefile that reads a name its command line may set keeps the
-  generator's name, with a step there and one at the call. Where the make call reaches the target
-  through a sub-make, and where a Dockerfile `RUN` calls a script over two lines, the generator is
+- *Reason.* Almost no case of it is silent (the limits are below). A Makefile that reads a name its
+  command line may set keeps the generator's name, with a step there and one at the call. Where the
+  make call reaches the target through a sub-make, and where a Dockerfile `RUN` calls a script over two lines, the generator is
   renamed and the exit check gives the call a step that says which flag to rename
   (`test/application/call-graph-acceptance.test.ts` holds the step, its line and the texts). The
   graph would only make some of these renames itself.
+- *Limits, silent.* Where a make call reaches the target through a sub-make and the sub-make's Makefile
+  sets the variable too, nothing is said of a value from the environment (`export F=-it` and `make -e
+  gen`) or of one the tool does not know (`make gen F=$X`): the exit check reads only the flags that
+  the call writes (`make F='-it --enum' gen`).
 - *What stays.* `make-command-line-callers.ts`, `passed-on-calls.ts`, `image-run-callers.ts` and the
   make half of the exit check, which other parts of this document call "until stage 4".
 - *What would change it.* A real project with a mixed run through make or an image and no step.
