@@ -71,6 +71,8 @@ describe("migrateProject and old names in the configs of tools", () => {
       }),
     ],
     ["a comment", ".toolrc", "# openapi-fetch\na: 1\n"],
+    ["an item in a comment", ".toolrc.yaml", "# - openapi-fetch\na: 1\n"],
+    ["a value of several words", ".toolrc.yaml", "note: openapi-fetch is great\n"],
     ["a TypeScript config", "tsconfig.json", json({ $schema: SCHEMA, include: ["openapi-fetch"] })],
   ])("migrateProject gives %s no such step", async (_, path, text) => {
     expect(await configSteps(path, text)).toEqual([]);
@@ -93,6 +95,14 @@ describe("migrateProject and old names in the configs of tools", () => {
     "Import[source.value='openapi-fetch']",
   ])("migrateProject finds the name in the pattern %s", async (pattern) => {
     expect(await configSteps(".toolrc.json", json({ a: [pattern] }))).toHaveLength(1);
+  });
+
+  it("migrateProject finds a name with a comment after it", async () => {
+    const text = "ignores:\n  - openapi-typescript # generated\n";
+
+    expect(await configSteps(".depcheckrc.yml", text)).toMatchObject([
+      { names: ["openapi-typescript"], location: ".depcheckrc.yml:2" },
+    ]);
   });
 
   it("migrateProject names the other lines and packages of a config in one step", async () => {

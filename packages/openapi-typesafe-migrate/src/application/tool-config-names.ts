@@ -99,8 +99,8 @@ const OLD_NAMES_RE = /openapi-(?:typescript(?:-helpers)?|fetch|react-query)/g;
 const NAME_START_RE = /["'`(|^!*=:[{,]$|node_modules\/$/;
 /** What stands before the blanks before a value with no quotes, as YAML and INI write it. */
 const PLAIN_START_RE = /[-:=[{,]$/;
-/** What ends a package name: the end of its value, a path, a version or a pattern. */
-const NAME_END_RE = /^(?:["'`\]},/@$*)|\\]|:?\s*$|:\s)/;
+/** What ends a package name: the end of its value, a comment, a path, a version or a pattern. */
+const NAME_END_RE = /^(?:["'`\]},/@$*)|\\]|:?\s*$|:\s|\s+#)/;
 
 /** Whether the text at `at` is a package name of its own, not a word of prose or another name. */
 function isPackageAt(line: string, at: number, name: string): boolean {
