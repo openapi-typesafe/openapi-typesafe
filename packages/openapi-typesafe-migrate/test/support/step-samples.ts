@@ -64,6 +64,11 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
     name: "openapi-fetch",
     to: "openapi-typesafe-fetch",
   },
+  "api-settings-apply": {
+    kind: "api-settings-apply",
+    location: "redocly.yaml:5",
+    settings: ["enum"],
+  },
   "config-names-package": {
     kind: "config-names-package",
     location: "biome.json:3",

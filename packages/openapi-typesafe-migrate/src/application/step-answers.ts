@@ -84,6 +84,7 @@ const ANSWER_RULES: AnswerRules = {
   "import-map-not-editable": field,
   "old-peer-needed": field,
   "pattern-names-package": ({ name }) => names(name),
+  "api-settings-apply": nothing,
   "config-names-package": (step) => names(...step.names),
   "versioned-command": (step) => keptGenerator(step.flags ?? []),
   "pinned-package": (step) => ({

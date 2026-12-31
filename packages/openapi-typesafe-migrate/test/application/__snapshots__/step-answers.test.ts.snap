@@ -2,6 +2,7 @@
 
 exports[`stepAnswers > the samples hold every kind of step 1`] = `
 [
+  "api-settings-apply",
   "build-argument",
   "caller-arguments",
   "catalog-entry-in-use",
