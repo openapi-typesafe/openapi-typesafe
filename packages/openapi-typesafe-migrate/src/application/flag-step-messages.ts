@@ -157,6 +157,12 @@ function extraSchemaMessage({ location, word, reason }: ExtraSchemaStep): string
         `${location}: ${word} was the value of ${reason.option}, an option that openapi-typesafe ` +
         `does not have; ${EXTRA_SCHEMA_NOTE} remove ${reason.option} and ${word}`
       );
+    case "schema-after-unknown-option":
+      return (
+        `${location}: ${word} was the value of ${reason.option}, an option that openapi-typesafe ` +
+        `does not have; openapi-typesafe reads it as the schema: where it is the schema, remove ` +
+        `only ${reason.option}, else remove both`
+      );
     case "value-of-boolean-option":
       return (
         `${location}: openapi-typescript 7 took ${word} as the value of ${reason.option}, which ` +

@@ -7,12 +7,10 @@ import {
   isListOfWords,
   isOpenWord,
   type KnowledgeSources,
-  knownFields,
   knownWord,
   openPrefix,
-  type WordKnowledge,
+  wordFields,
 } from "./word-knowledge.js";
-import { braceFields } from "./word-lists.js";
 
 /**
  * The words of the generator's argv that openapi-typescript 7 left out and openapi-typesafe reads
@@ -148,12 +146,6 @@ function afterList(state: SchemaState, read: ReadWord): SchemaState {
   return isFirst ? { ...next, list: { ...read, reason: LIST_OF_SCHEMAS } } : next;
 }
 
-/** The words that a word of the argv gives, for each combination of its values. */
-function fieldsOf(knowledge: WordKnowledge, isBraceShell: boolean) {
-  const braces = isBraceShell ? braceFields(knowledge.word.raw) : [];
-  return braces.length > 0 ? [braces] : knownFields(knowledge);
-}
-
 /** The states after one word, from each state before it. */
 function statesAfter(
   states: readonly SchemaState[],
@@ -171,7 +163,7 @@ function statesAfter(
   if (isOpenWord(knowledge)) {
     return states.map((state) => afterOpen(state, written, openPrefix(knowledge)));
   }
-  const fields = fieldsOf(knowledge, sources.isBraceShell);
+  const fields = wordFields(knowledge, sources.isBraceShell);
   if (fields === undefined) {
     return states.map(settled);
   }
@@ -216,6 +208,12 @@ function lostWords({ lost }: SchemaState): ExtraSchemaWord[] {
   return found.reverse();
 }
 
+/** The only schema of a command, where openapi-typescript 7 took it as the value of an option. */
+const onlySchema = (one: ExtraSchemaWord): ExtraSchemaWord[] =>
+  one.reason.kind === "value-of-unknown-option"
+    ? [{ ...one, reason: { kind: "schema-after-unknown-option", option: one.reason.option } }]
+    : [];
+
 /**
  * The words that stop openapi-typesafe at the end of one reading. The only schema of a command
  * counts just after an option openapi-typesafe does not know: after a boolean
@@ -223,9 +221,8 @@ function lostWords({ lost }: SchemaState): ExtraSchemaWord[] {
  */
 function stoppingWords(state: SchemaState): ExtraSchemaWord[] {
   const isOnly = state.schemas < SEVERAL;
-  const lost = lostWords(state).filter(
-    ({ reason }) => !isOnly || reason.kind === "value-of-unknown-option",
-  );
+  const all = lostWords(state);
+  const lost = isOnly ? all.flatMap(onlySchema) : all;
   const others = (isOnly ? [] : [state.second]).concat(state.list);
   return lost.length > 0 ? lost : others.flatMap((word) => word ?? []).slice(0, 1);
 }

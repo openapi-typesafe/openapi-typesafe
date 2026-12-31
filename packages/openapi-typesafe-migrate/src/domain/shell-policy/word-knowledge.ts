@@ -12,7 +12,7 @@ import type { ShellWord } from "../shell-word-parts.js";
 import { writtenOffset, writtenSpanOf } from "../word-places.js";
 import { type GluedPiece, gluedPieces } from "./glued-pieces.js";
 import type { KnowledgePiece } from "./knowledge-pieces.js";
-import { isFileList } from "./word-lists.js";
+import { braceFields, isFileList } from "./word-lists.js";
 
 /**
  * What the tool knows of a word of the generator's argv (ADR-048, "Fail closed"): a list of
@@ -257,6 +257,12 @@ export function knownFields(knowledge: WordKnowledge): (readonly string[])[] | u
     const unquoted = text.replace(QUOTES_RE, "");
     return isSplit ? unquoted.split(BLANKS_RE).filter((field) => field !== "") : [unquoted];
   });
+}
+
+/** The words that a word with no open piece gives, those of a brace list too (`knownFields`). */
+export function wordFields(knowledge: WordKnowledge, isBraceShell: boolean) {
+  const braces = isBraceShell ? braceFields(knowledge.word.raw) : [];
+  return braces.length > 0 ? [braces] : knownFields(knowledge);
 }
 
 /** A word's text before its first open piece, without quotes: `--output=` of `--output=$O`. */

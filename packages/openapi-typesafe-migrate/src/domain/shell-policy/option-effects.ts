@@ -1,4 +1,3 @@
-import type { ExtraSchemaReason } from "../extra-schema-step.js";
 import { REMOVED_OPTIONS, TYPESAFE_OPTIONS } from "../generator-options.js";
 import { FLAG_RENAMES } from "../package-names.js";
 
@@ -23,7 +22,7 @@ export interface OptionEffect {
    */
   readonly takes: "any" | "true-or-false" | "none" | "unread";
   /** Why openapi-typescript 7 took the word all the same, where it did. */
-  readonly lost?: Extract<ExtraSchemaReason, { option: string }>["kind"];
+  readonly lost?: "value-of-unknown-option" | "value-of-boolean-option";
 }
 
 const TAKES_VALUE: OptionEffect = { takes: "any" };

@@ -19,6 +19,10 @@ const unknown = (option: string): ExtraSchemaReason => ({
   kind: "value-of-unknown-option",
   option,
 });
+const only = (option: string): ExtraSchemaReason => ({
+  kind: "schema-after-unknown-option",
+  option,
+});
 const boolean = (option: string): ExtraSchemaReason => ({
   kind: "value-of-boolean-option",
   option,
@@ -30,7 +34,10 @@ describe("migrateCommandLines and words read as one schema too many", () => {
   it.each<readonly [string, string, ExtraSchemaReason]>([
     ["a.yaml --prettier-config .prettierrc -o x.ts", ".prettierrc", unknown("--prettier-config")],
     ["--prettier-config .prettierrc a.yaml", ".prettierrc", unknown("--prettier-config")],
-    ["--prettier-config .prettierrc", ".prettierrc", unknown("--prettier-config")],
+    ["--prettier-config .prettierrc", ".prettierrc", only("--prettier-config")],
+    ["--silent a.yaml -o x.ts", "a.yaml", only("--silent")],
+    ["a.yaml https://h.io/b.yaml?v=1 -o x.ts", "https://h.io/b.yaml?v=1", SECOND],
+    ["a.yaml https://user:word@h.io/b.yaml", "https://user:word@h.io/b.yaml", SECOND],
     ["a.yaml -p .prettierrc", ".prettierrc", unknown("-p")],
     ["a.yaml --export-type type", "type", boolean("--export-type")],
     ["a.yaml --path-params-as-type true", "true", unknown("--path-params-as-type")],
