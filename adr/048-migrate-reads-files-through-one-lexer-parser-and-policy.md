@@ -3626,7 +3626,36 @@ A step quotes the project, and a quoted URL may hold a login (`https://user:pass
 Hiding it was left to each step that thought of it, and the word that blocks a rename (`blockedBy`)
 did not. The findings now quote the project as written, and the three ways out (the report, the log, the
 message of a run that failed) hide the part before the `@` in everything they write
-(url-credentials.ts), so a new kind of step cannot forget it.
+(url-secrets.ts), so a new kind of step cannot forget it.
+
+They hide the query of a URL as well, as the generator does (ADR-033): a signature or a key stands
+there, and no name tells which part is one. The end of the user info follows the generator's rule too. It
+is the last `@` before the path where the authority parses as a host; where it does not
+(`https://user:pa/ss@host`, a port that is no number), the `/` belongs to the password, and all up to the
+last `@` before the query is hidden. *Residual risk:* `https://user:12/ss@host` parses as a host with a
+port and a path, so it is shown. The README says so.
+
+#### Flags that the new generator refuses (amendment, 2026-12-31)
+
+openapi-typescript 7 took any value of any flag. openapi-typesafe checks them, and stops at `--enum=1`,
+`--no-output`, `-ct redocly.yaml`, an empty `-o` and a `--check` with nothing to compare. Such a run was
+renamed without a word. It gets a `refused-flag` step now, next to the steps for removed options and
+for schemas too many (new-generator-steps.ts), so it is given for a renamed and for a kept run. What each
+flag takes stands in the one table of generator-options.ts. The tool runs without the generator package,
+so `refused-flags.test.ts` passes every flag of the generator with every form of a value through the
+generator's own reader of the command line, and the two must agree. *Residual risk:* a flag at the
+end of the command with no value has no step, since a caller may add the value; `--check` has none
+where a word may hold flags that the tool does not see.
+
+#### What applies or is needed after the move (amendment, 2026-12-31)
+
+Two steps are about files that name no old package. A Redocly config with settings under
+`x-openapi-ts` other than `output` changes the types once openapi-typesafe reads it, so it gets one
+step where some file of the project moves the generator (api-setting-steps.ts); without that condition
+a project that already uses openapi-typesafe would get it at each run. A manifest that installs the
+generator gets one for a `typescript` or `engines.node` range with no version that fits
+(older-toolchain.ts). Only the ranges of that manifest are read: a lockfile, `.nvmrc`, a catalog or the
+`setup-node` of a CI job would each need a reader of its own.
 
 #### Words of a step in a host file (amendment, 2026-12-30)
 

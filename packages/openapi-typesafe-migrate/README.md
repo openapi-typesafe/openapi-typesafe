@@ -345,6 +345,16 @@ gets no step unless a command of the project runs it (`sh run.log`, `make -f run
   schema (`--prettier-config .prettierrc`, `--export-type type`), a second schema, and a word that may
   give several (`specs/*.yaml`, `$^` of a make rule): the new generator stops at them. A word that a
   script passes on from its caller (`"$@"`) is not listed;
+- a flag that openapi-typescript 7 took and openapi-typesafe refuses: a boolean flag with another value
+  than `true` or `false` (`--enum=1`, `-t=yes`), `--no-output`, an empty `-o ''`, a letter right after
+  `-o` or `-c` (`-ct redocly.yaml`), and `--check` of a schema with no `--output`. A flag at the end of
+  a command with its value missing is not listed, since a caller may add the value;
+- the settings under `x-openapi-ts` of an API in `redocly.yaml` other than `output`:
+  openapi-typescript 7 ignored them and openapi-typesafe applies them, so `enum: true` there changes
+  the types. One step per file, with the lines, where the project moves its generator;
+- a `package.json` that installs the generator with a `typescript` range that has no version from 5.4
+  on (`~5.2.0`), or an `engines.node` range that has none from 22.12 on (`^20`): openapi-typesafe
+  needs those. The tool does not look at a catalog, a lockfile, `.nvmrc` or the Node.js of a CI job;
 - a pnpm `package.json5` that names an old package: the tool does not read JSON5, so rename the
   packages and the command there by hand, or write it as `package.json` and run the tool again;
 - `npx openapi-typescript@<version>`, and pinned old packages in install commands
