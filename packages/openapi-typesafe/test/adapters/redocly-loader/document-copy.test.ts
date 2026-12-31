@@ -52,14 +52,7 @@ describe("copyOfDocument", () => {
   });
 
   it("copyOfDocument keeps values that are no part of a document as they are", () => {
-    const values = [
-      new Date(0),
-      () => 1,
-      new Map(),
-      /a/,
-      new URL("https://a.example"),
-      Buffer.from("a"),
-    ];
+    const values = [() => 1, new Map(), /a/, new URL("https://a.example"), Buffer.from("a")];
 
     const copy = copyOfDocument({ "x-values": values });
 

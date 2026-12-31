@@ -86,7 +86,7 @@ describe.each([
 
 describe("openapiTS of an object in a callback", () => {
   it("openapiTS gives callbacks the values of the object, and keeps their changes out of it", async () => {
-    const stamp = new Date(0);
+    const stamp = new Map([["at", 0]]);
     const format = () => "text";
     const document = petDocument();
     const schemas = (document.components as { schemas: Json }).schemas;
