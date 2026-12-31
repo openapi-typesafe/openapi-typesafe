@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { joinedSteps } from "../../src/application/repeated-steps.js";
+import { manualStepMessage } from "../../src/application/manual-step-messages.js";
+import { manualStepMessages } from "../../src/application/repeated-steps.js";
 import { renderReport } from "../../src/application/report.js";
 import type { ManualStep } from "../../src/domain/migration-findings.js";
 import { migrated } from "../support/makefile-projects.js";
@@ -10,27 +11,53 @@ const left = (location: string, word = "openapi-typescript"): ManualStep => ({
   word,
 });
 
-describe("joinedSteps", () => {
-  it("joinedSteps makes steps that differ only in their line one step with all lines", () => {
-    const steps = [left("a.go:8"), left("a.go:12", "./openapi-typescript"), left("a.go:10")];
+const inSource: ManualStep[] = [
+  { kind: "command-string", line: 3, to: "npx openapi-typesafe a.yaml" },
+  { kind: "options-not-inspected", line: 3 },
+  { kind: "options-spread-not-inspected", line: 3 },
+  { kind: "deep-import", line: 3, specifier: "b/x" },
+  { kind: "cli-path-kept", line: 3, specifier: "b/x", flags: ["-t"] },
+  { kind: "cli-path-open-words", line: 3, specifier: "b/x" },
+  { kind: "old-package-import", line: 3, specifier: "../b/x", name: "b", to: "c" },
+  { kind: "dynamic-specifier", line: 3, value: "b/", to: "c" },
+  { kind: "string-names-package", line: 3, value: "b", to: "c" },
+  { kind: "transform-not-rewritten", line: 3, reason: "not-a-function" },
+  { kind: "legacy-callback", line: 3, callback: "postTransform" },
+  { kind: "package-not-declared", line: 3, name: "b", installers: ["c"] },
+];
 
-    expect(joinedSteps(steps)).toEqual([
-      left("a.go:8, 10"),
-      left("a.go:12", "./openapi-typescript"),
+describe("manualStepMessages", () => {
+  it("manualStepMessages gives steps that differ only in their line one message", () => {
+    const other = left("a.go:12", "./openapi-typescript");
+    const steps = [left("a.go:8"), other, left("a.go:10"), left("a.go:10")];
+
+    expect(manualStepMessages(steps)).toEqual([
+      manualStepMessage(left("a.go:8, 10")),
+      manualStepMessage(other),
     ]);
   });
 
-  it("joinedSteps keeps steps at keys, and steps of another kind or file, apart", () => {
+  it.each(inSource)("manualStepMessages names all lines of repeated $kind steps", (step) => {
+    const message = manualStepMessage(step);
+
+    expect(manualStepMessages([step])).toEqual([message]);
+    expect(manualStepMessages([step, { ...step, line: 9 } as ManualStep])).toEqual([
+      message.replace("line 3:", "lines 3, 9:"),
+    ]);
+    expect(message.startsWith("line 3:")).toBe(true);
+  });
+
+  it("manualStepMessages keeps steps at keys, and steps of another kind or file, apart", () => {
     const steps: ManualStep[] = [
       left("scripts.a"),
-      left("scripts.b"),
+      left("scripts.a"),
       left("a.go:1"),
       left("b.go:1"),
       { kind: "versioned-command", location: "a.go:1" },
       { kind: "peer-dependency-renamed", name: "openapi-typesafe-fetch" },
     ];
 
-    expect(joinedSteps(steps)).toEqual(steps);
+    expect(manualStepMessages(steps)).toEqual(steps.map(manualStepMessage));
   });
 
   it("renderReport prints one line for the repeated steps of a file", () => {

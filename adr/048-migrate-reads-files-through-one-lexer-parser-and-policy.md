@@ -3605,7 +3605,7 @@ nothing above is read, since no boundary says where the project ends.
 #### Repeated steps and recorded output (amendment, 2026-12-30)
 
 *One line for one advice.* Steps of a file that differ in nothing but their line are one line of the
-report, with all their lines (repeated-steps.ts); the real corpus had 111 such lines more than it
+report, with all their lines (repeated-steps.ts); the real corpus had 116 such lines more than it
 needs, 12 of them for one Go test. The accounting and the log keep a step for each line.
 
 *Recorded output.* A `.log` file is a non-run file: it quotes commands that ran. It is read all the
