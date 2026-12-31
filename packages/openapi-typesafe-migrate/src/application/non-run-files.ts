@@ -4,9 +4,10 @@
  * `release_command`, a `devbox.json` script, a `.ps1` or an extension-less script), so an old
  * name in a command-like place of it gets a step (mention-accounting.ts). The list is a
  * deny-list of known kinds that only mention names: lockfiles, docs and prose, generated files,
- * issue and pull request templates and forms, spelling dictionaries, ignore files, TypeScript
- * configs, CODEOWNERS and test snapshots. Comment lines, and the word lists of a spelling config
- * inside another file (`"cSpell.words"` in a `devcontainer.json`), are no command places either.
+ * recorded output (`.log`), issue and pull request templates and forms, spelling dictionaries,
+ * ignore files, TypeScript configs, CODEOWNERS and test snapshots. Comment lines,
+ * and the word lists of a spelling config inside another file (`"cSpell.words"` in a
+ * `devcontainer.json`), are no command places either.
  */
 
 import { blockCommentLines } from "./comment-blocks.js";
@@ -31,6 +32,13 @@ const NON_RUN_EXTENSIONS: ReadonlySet<string> = new Set([
   ...[".md", ".mdx", ".markdown", ".rst", ".adoc", ".asciidoc", ".org", ".tex"],
   ...[".snap", ".dic", ".lock"],
 ]);
+
+/**
+ * The recorded output of a program. Its text quotes the commands that ran (`> openapi-typescript
+ * a.yaml`), but nothing reads it as commands: a shell that runs such a file names it, which the
+ * caller of `isNonRunFile` checks first, or it has a shebang.
+ */
+const OUTPUT_EXTENSION = ".log";
 
 /**
  * Non-run files by a name pattern: prose by its exact usual names (`NEWS`, `HISTORY.md`; a
@@ -117,6 +125,7 @@ export function isNonRunFile(path: string, text: string): boolean {
     NON_RUN_NAMES.has(name) ||
     NON_RUN_EXTENSIONS.has(extensionOf(name)) ||
     NON_RUN_NAME_RES.some((pattern) => pattern.test(name)) ||
+    (extensionOf(name) === OUTPUT_EXTENSION && !text.startsWith(SHEBANG)) ||
     parts.slice(0, -1).some((folder) => NON_RUN_FOLDERS.has(folder)) ||
     (isGenerated(text) && !isExecutableScript(path, text))
   );

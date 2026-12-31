@@ -17,6 +17,7 @@ import {
   writtenNote,
 } from "./messages.js";
 import type { FileReport, ProjectMigration, SkippedPath, WriteOutcome } from "./migrate-project.js";
+import { joinedSteps } from "./repeated-steps.js";
 
 function changesSection(reports: readonly FileReport[]): string[] {
   const changed = reports.filter((report) => report.changes.length > 0);
@@ -35,7 +36,7 @@ function changesSection(reports: readonly FileReport[]): string[] {
 
 function manualStepsSection(reports: readonly FileReport[]): string[] {
   const steps = reports.flatMap((report) =>
-    report.manualSteps.map((step) => `  ${report.path}: ${manualStepMessage(step)}`),
+    joinedSteps(report.manualSteps).map((step) => `  ${report.path}: ${manualStepMessage(step)}`),
   );
   return steps.length === 0 ? [] : ["Manual steps:", ...steps, ""];
 }

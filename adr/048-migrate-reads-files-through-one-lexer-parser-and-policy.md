@@ -3602,6 +3602,17 @@ for each that declares the package (outer-declarations.ts). They are read like f
 listing, and never written: a run changes only the folder it was given. Without a git repository
 nothing above is read, since no boundary says where the project ends.
 
+#### Repeated steps and recorded output (amendment, 2026-12-30)
+
+*One line for one advice.* Steps of a file that differ in nothing but their line are one line of the
+report, with all their lines (repeated-steps.ts); the real corpus had 111 such lines more than it
+needs, 12 of them for one Go test. The accounting and the log keep a step for each line.
+
+*Recorded output.* A `.log` file is a non-run file: it quotes commands that ran. It is read all the
+same where a shell of the project names it or it has a shebang. *Residual risk:* a `.log` file with
+no shebang that something outside the project runs gets no step. A `.txt` file keeps its steps,
+since command lists have that name too.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500
