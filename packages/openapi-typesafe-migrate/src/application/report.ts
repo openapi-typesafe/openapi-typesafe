@@ -15,8 +15,9 @@ import {
   writeFailedMessage,
   writtenNote,
 } from "./messages.js";
-import type { FileReport, ProjectMigration, SkippedPath, WriteOutcome } from "./migrate-project.js";
+import type { FileReport, ProjectMigration, WriteOutcome } from "./migrate-project.js";
 import { manualStepMessages } from "./repeated-steps.js";
+import type { SkippedPath } from "./skipped-paths.js";
 
 function changesSection(reports: readonly FileReport[]): string[] {
   const changed = reports.filter((report) => report.changes.length > 0);

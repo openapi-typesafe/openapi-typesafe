@@ -14,13 +14,15 @@ import { type FolderListing, folderEntriesOf } from "../../src/domain/make-wildc
 /**
  * Files the fake cannot read or write, each with the problem it gives; `special` paths are on
  * disk but are no regular file (a pipe, a link), so a read outside the listing is "unknown";
- * `tooLarge` paths are regular files past the size a read outside the listing takes.
+ * `tooLarge` paths are regular files past the size a read outside the listing takes; `unfinished`
+ * are the temporary files of other runs that every write finds.
  */
 export interface FileProblems {
   readonly unreadable?: Readonly<Record<string, FileProblem>>;
   readonly unwritable?: Readonly<Record<string, FileProblem>>;
   readonly special?: readonly string[];
   readonly tooLarge?: readonly string[];
+  readonly unfinished?: readonly string[];
 }
 
 /** The folder part of a path that leads above the project: `../../` of `../../package.json`. */
@@ -121,6 +123,7 @@ export class InMemoryProjectFiles implements ProjectFiles {
     }
     this.files.set(path, text);
     this.written.push(path);
-    return Promise.resolve({ kind: "written" });
+    const { unfinished = [] } = this.#problems;
+    return Promise.resolve({ kind: "written", unfinished });
   }
 }

@@ -18,7 +18,14 @@ import type { GitFileList } from "../git-file-list/git-file-list.js";
 import type { FileReplacer } from "./file-replacement.js";
 import { decodeUtf8, errorCode } from "./file-text.js";
 import { readFilesAbove } from "./outer-files.js";
-import { entryAt, type ListedEntry, pathOfFailure, realPathInRoot } from "./paths-in-root.js";
+import {
+  entryAt,
+  type ListedEntry,
+  pathInRoot,
+  placeOfFailure,
+  realPathInRoot,
+} from "./paths-in-root.js";
+import { isTemporaryName } from "./temporary-names.js";
 import { listFolderEntries, readUnlistedFile } from "./unlisted-files.js";
 
 /**
@@ -42,6 +49,7 @@ const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
 
 const CURRENT_DIRECTORY = ".";
 const OUTSIDE_ROOT: FileProblem = { kind: "outside-root" };
+const UNFINISHED_WRITE: FileProblem = { kind: "unfinished-write" };
 /** The error codes that say no file is at a path: none there, or a file where a folder is. */
 const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
@@ -132,7 +140,20 @@ class NodeProjectFiles implements ProjectFiles {
 
   /** Git's view of the project when it is in a git repository, so ignored files stay out. */
   async listFiles(): Promise<ProjectFileList> {
-    return this.#listDirectory(await realpath(this.#root), "");
+    const { files, skipped } = await this.#listDirectory(await realpath(this.#root), "");
+    const isTemporary = (path: string): boolean => isTemporaryName(baseName(path));
+    // A write removes those of finished runs (file-replacement.ts); the others may be in use.
+    const unfinished = files.filter(
+      (path) => isTemporary(path) && !this.#options.replacer.isFinished(baseName(path)),
+    );
+    const left = unfinished.map((path): SkippedFile => ({ path, reason: UNFINISHED_WRITE }));
+    for (const file of left) {
+      this.#options.logger.warn("file_skipped", { ...file });
+    }
+    return {
+      files: files.filter((path) => !isTemporary(path)),
+      skipped: [...skipped, ...left],
+    };
   }
 
   /**
@@ -196,17 +217,19 @@ class NodeProjectFiles implements ProjectFiles {
       if (target === undefined) {
         return { kind: "failed", reason: OUTSIDE_ROOT };
       }
+      const realRoot = await realpath(this.#root);
       // A hard link to a file outside the root keeps its old text, and is reported in the log.
-      const { linkCount } = await this.#options.replacer.replace(target, text);
+      const { linkCount, unsureFiles } = await this.#options.replacer.replace(target, text);
       if (linkCount > 1) {
         this.#options.logger.warn("hard_link_separated", { path, linkCount });
       }
-      return { kind: "written" };
+      const unfinished = unsureFiles.map((file) => pathInRoot(realRoot, file));
+      return unfinished.length === 0 ? { kind: "written" } : { kind: "written", unfinished };
     } catch (error) {
-      const blockedBy = await pathOfFailure(this.#root, error);
+      const place = await placeOfFailure(this.#root, error);
       const problem = ioProblem(error);
-      const isOtherFile = blockedBy !== undefined && blockedBy !== path;
-      return { kind: "failed", reason: isOtherFile ? { ...problem, blockedBy } : problem };
+      const isTheFile = place !== undefined && "blockedBy" in place && place.blockedBy === path;
+      return { kind: "failed", reason: isTheFile ? problem : { ...problem, ...place } };
     }
   }
 }

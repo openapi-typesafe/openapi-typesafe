@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { readFileSync, readlinkSync } from "node:fs";
+import { hostname, tmpdir, uptime } from "node:os";
 import { resolve } from "node:path";
 import { createGitFileList } from "../adapters/git-file-list/git-file-list.js";
 import { createNodeGitFileSystem } from "../adapters/git-file-list/git-locations.js";
@@ -16,7 +17,9 @@ import {
   createNodeProjectFiles,
   inspectProjectRoot,
 } from "../adapters/node-project-files/node-project-files.js";
+import { TemporaryNames } from "../adapters/node-project-files/temporary-names.js";
 import { createPipeSafeWriter } from "../adapters/pipe-safe-writer/pipe-safe-writer.js";
+import { createRunIdentity } from "../adapters/run-identity/run-identity.js";
 import { createStopSignals } from "../adapters/stop-signals/stop-signals.js";
 import { createTypescriptCallbackRewriter } from "../adapters/typescript-parser/rewriter.js";
 import { createTypescriptStringScanner } from "../adapters/typescript-parser/source-strings.js";
@@ -57,7 +60,24 @@ const createGit = (root: string) =>
     projectRoot: root,
   });
 
-const replacer = new FileReplacer(NODE_REPLACEMENT_FILE_SYSTEM, createStopSignals(process));
+const RANDOM_BYTE_COUNT = 6;
+
+const identity = createRunIdentity({
+  platform: process.platform,
+  pid: process.pid,
+  hostname,
+  uptime,
+  now,
+  readFile: (path) => readFileSync(path, "utf8"),
+  readLink: (path) => readlinkSync(path),
+  kill: (pid, signal) => process.kill(pid, signal),
+  randomText: () => randomBytes(RANDOM_BYTE_COUNT).toString("hex"),
+});
+const replacer = new FileReplacer(
+  NODE_REPLACEMENT_FILE_SYSTEM,
+  createStopSignals(process),
+  new TemporaryNames(identity),
+);
 
 const dependencies: CliDependencies = {
   version: readVersion(),

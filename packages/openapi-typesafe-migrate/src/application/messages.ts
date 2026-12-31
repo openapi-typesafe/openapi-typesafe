@@ -1,7 +1,7 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { Change } from "../domain/migration-findings.js";
-import type { SkipReason } from "./migrate-project.js";
 import type { FileProblem } from "./ports.js";
+import type { SkipReason } from "./skipped-paths.js";
 
 /**
  * The user-facing text of the report (CODING_PRINCIPLES 7.8: kept apart from the logic); the
@@ -41,6 +41,10 @@ export function changeMessage(change: Change): string {
 
 export const SKIPPED_HEADING = "Skipped (not migrated, not written):";
 
+const UNFINISHED_WRITE_NOTE =
+  "it is a temporary file of another run of this tool, which may still be going on (also on " +
+  "another machine or in a container), so it was left: delete it when no other run is going on";
+
 /** Why a file was left as it was, after its path in the "Skipped" section. */
 export function skippedMessage(reason: SkipReason): string {
   switch (reason.kind) {
@@ -50,6 +54,8 @@ export function skippedMessage(reason: SkipReason): string {
       return "it is not UTF-8 text, so it was not changed; check it by hand";
     case "io-error":
       return `it could not be read (${reason.code})`;
+    case "unfinished-write":
+      return UNFINISHED_WRITE_NOTE;
     case "migration-bug":
       return (
         `the tool could not migrate it (${reason.message}), a bug of the tool: it was not ` +
@@ -71,6 +77,21 @@ const unlistedTooLargeMessage = (limitBytes: number): string =>
   "a command that may read one has a step of its own; migrate the file by hand if it runs " +
   "the generator";
 
+const PROJECT_FOLDER = ".";
+
+/** The error code of a failed write, and what stood in its way. */
+function ioProblemText(reason: Extract<FileProblem, { kind: "io-error" }>): string {
+  const { code, blockedBy, folder } = reason;
+  if (blockedBy !== undefined) {
+    return `${code} at ${blockedBy}`;
+  }
+  if (folder === undefined) {
+    return code;
+  }
+  const name = folder === PROJECT_FOLDER ? "the project folder" : `the folder ${folder}`;
+  return `${code}: ${name} takes no new file`;
+}
+
 function writeProblemMessage(reason: FileProblem): string {
   switch (reason.kind) {
     case "outside-root":
@@ -78,7 +99,9 @@ function writeProblemMessage(reason: FileProblem): string {
     case "not-utf-8":
       return "its text is not UTF-8";
     case "io-error":
-      return reason.blockedBy === undefined ? reason.code : `${reason.code} at ${reason.blockedBy}`;
+      return ioProblemText(reason);
+    case "unfinished-write":
+      return UNFINISHED_WRITE_NOTE;
     default:
       return assertNever(reason);
   }

@@ -16,6 +16,12 @@ export type WriteOutcome =
       readonly notWritten: readonly string[];
     };
 
+/** What the writing did, and the temporary files it found that another run may still use. */
+export interface WrittenFiles {
+  readonly outcome: WriteOutcome;
+  readonly unfinished: readonly string[];
+}
+
 /** A changed file's path and the text to write. */
 export interface ChangedFile {
   readonly path: string;
@@ -41,7 +47,13 @@ export interface WriteRequest {
  * and the files make reads with it. Which ends the skipped file holds is what the bug hid, so
  * the whole rename is kept rather than written half. The report still shows every change.
  */
-export async function writeFiles(request: WriteRequest): Promise<WriteOutcome> {
+export async function writeFiles(request: WriteRequest): Promise<WrittenFiles> {
+  const unfinished: string[] = [];
+  return { outcome: await outcomeOf(request, unfinished), unfinished };
+}
+
+/** Writes the files (above), and adds the temporary files that another run may still use. */
+async function outcomeOf(request: WriteRequest, unfinished: string[]): Promise<WriteOutcome> {
   const { changed, files, logger } = request;
   if (request.hasBug) {
     const notWritten = changed.map((file) => file.path);
@@ -60,6 +72,7 @@ export async function writeFiles(request: WriteRequest): Promise<WriteOutcome> {
       return { kind: "failed", written, failed: { path, reason: result.reason }, notWritten };
     }
     written.push(path);
+    unfinished.push(...(result.unfinished ?? []));
   }
   return { kind: "written", paths: written };
 }

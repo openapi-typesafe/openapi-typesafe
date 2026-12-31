@@ -143,6 +143,22 @@ describe("migrateProject", () => {
     });
   });
 
+  it("migrateProject names each temporary file of another run once, also one git ignores", async () => {
+    const reason = { kind: "unfinished-write" } as const;
+    const listed = { path: "src/.one.tmp", reason };
+    const problems = { unfinished: ["src/.one.tmp", "scripts/.two.tmp"] };
+    const dependencies = setUp({ "src/api.ts": PROJECT["src/api.ts"] }, [listed], problems);
+
+    const migration = await migrateProject(dependencies, { version: "1.0.0", isWrite: true });
+
+    expect(migration.skipped).toEqual([listed, { path: "scripts/.two.tmp", reason }]);
+    expect(dependencies.logger.events).toContainEqual({
+      level: "warn",
+      event: "file_skipped",
+      fields: { path: "scripts/.two.tmp", reason },
+    });
+  });
+
   it("migrateProject skips a file that a bug would corrupt, reports the others and holds every write", async () => {
     const dependencies = { ...setUp(), scanner: new CrossingStringScanner() };
 

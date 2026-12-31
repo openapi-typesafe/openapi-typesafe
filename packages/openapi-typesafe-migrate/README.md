@@ -287,10 +287,13 @@ leave the project half renamed. A bug in a reader of the whole project stops the
 anything is written, and the message names the file it was reading. Please report such a bug.
 Every file is read and migrated before the first one is written. If a write fails, the writing
 stops, the command exits with `1`, and the report names the files written before it, the ones that
-were not, and the file that stands in the way when it is another one. A run that was stopped
-midway (Ctrl+C, a killed CI job) leaves each file with its old text or its new one: run the command
-again to finish. It writes each new text under a temporary name next to the file
-(`.<name>.openapi-typesafe-migrate.tmp`) and removes such a file that a killed run left.
+were not, and what stands in the way when it is another file or a folder that takes no new file. A
+run that was stopped midway (Ctrl+C, a killed CI job) leaves each file with its old text or its new
+one: run the command again to finish. It writes each new text under a temporary name next to the
+file, a name of its own for each run (`.<run>.openapi-typesafe-migrate.tmp`). The next run with
+`--write` removes such a file that a killed run left, when it is certain that the run is over. It is
+not where the file comes from another machine, container or start of the system, or where its process
+id is in use again: then the file stays, blocks nothing, and the report names it under "Skipped".
 The report and the log show a spec with credentials (`git+https://<token>@…`) as
 `git+https://***@…`; the file keeps it as written.
 

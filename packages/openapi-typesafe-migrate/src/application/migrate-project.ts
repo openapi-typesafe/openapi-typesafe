@@ -8,7 +8,6 @@ import { withPinnedVersions } from "./pinned-versions.js";
 import type {
   CallbackRewriter,
   DocumentReaders,
-  FileProblem,
   Logger,
   ProjectFiles,
   SourceStringScanner,
@@ -21,8 +20,14 @@ import {
   withAccountedText,
 } from "./project-accounting.js";
 import { type ProjectTarget, planProjectTarget } from "./project-target.js";
-import { type ChangedFile, type WriteOutcome, writeFiles } from "./project-writes.js";
+import {
+  type ChangedFile,
+  type WriteOutcome,
+  type WrittenFiles,
+  writeFiles,
+} from "./project-writes.js";
 import { noCallees } from "./reached-callees.js";
+import { type SkippedPath, type SkipReason, skip, withUnfinished } from "./skipped-paths.js";
 import { bugText } from "./tool-bugs.js";
 import { UnlistedReads } from "./unlisted-reads.js";
 
@@ -44,19 +49,6 @@ export interface MigrateProjectInput {
 }
 
 export type { WriteOutcome } from "./project-writes.js";
-
-/** Why a file was left as it was: it was not read, or a bug of the tool stopped its migration. */
-export type SkipReason =
-  | FileProblem
-  | { readonly kind: "migration-bug"; readonly message: string }
-  /** A file the project does not list that a reader needed, larger than the tool reads. */
-  | { readonly kind: "unlisted-too-large"; readonly limitBytes: number };
-
-/** A listed file that the migration left as it was, and why. */
-export interface SkippedPath {
-  readonly path: string;
-  readonly reason: SkipReason;
-}
 
 /**
  * What the migration found: the files with changes or manual steps, the paths that were not
@@ -226,12 +218,6 @@ interface ProjectPlan {
   readonly skipped: readonly SkippedPath[];
 }
 
-/** A skipped file, reported and logged. */
-function skip(skipped: SkippedPath[], found: SkippedPath, logger: Logger): void {
-  skipped.push(found);
-  logger.warn("file_skipped", { path: found.path, reason: found.reason });
-}
-
 /** The planned files with their steps accounted for; a file the accounting fails is skipped. */
 function accountedFiles(
   planned: readonly UnaccountedFile[],
@@ -308,13 +294,14 @@ export async function migrateProject(
     dependencies.logger.warn("unlisted_file_too_large", { path, limitBytes });
     return { path, reason };
   });
-  const skipped = [...listing.skipped, ...plan.skipped, ...unread];
+  const unchanged = [...listing.skipped, ...plan.skipped, ...unread];
   const hasBug = plan.skipped.some(({ reason }) => reason.kind === "migration-bug");
   const changed = changedFiles(plan.files);
   const { logger } = dependencies;
-  const write: WriteOutcome = isWrite
+  const { outcome: write, unfinished }: WrittenFiles = isWrite
     ? await writeFiles({ changed, hasBug, files: dependencies.files, beforeWrite, logger })
-    : { kind: "dry-run" };
+    : { outcome: { kind: "dry-run" }, unfinished: [] };
+  const skipped = withUnfinished(unchanged, unfinished, logger);
   dependencies.logger.info("migration_finished", {
     changedFiles: plan.files.length,
     skippedFiles: skipped.length,

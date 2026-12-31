@@ -8,12 +8,20 @@ import type { SourceString } from "../domain/source-migration.js";
  * Why a file is not read or not written. "outside-root": it resolves to a place outside the
  * project folder. "not-utf-8": its bytes are not UTF-8, so its text cannot be changed without
  * changing other characters. "io-error": the file system refused, with the error code it gave, and
- * for a write the path of the file that stands in the way when it is not the file itself.
+ * for a write what stands in the way when it is not the file itself: another file, or the folder
+ * that takes no new file (`.` is the project folder). "unfinished-write": a temporary file of
+ * another run of the tool, which may still use it.
  */
 export type FileProblem =
   | { readonly kind: "outside-root" }
   | { readonly kind: "not-utf-8" }
-  | { readonly kind: "io-error"; readonly code: string; readonly blockedBy?: string };
+  | {
+      readonly kind: "io-error";
+      readonly code: string;
+      readonly blockedBy?: string;
+      readonly folder?: string;
+    }
+  | { readonly kind: "unfinished-write" };
 
 /** A path that a listing named but the migration does not read or write. */
 export interface SkippedFile {
@@ -45,9 +53,13 @@ export type UnlistedRead =
   | { readonly kind: "too-large"; readonly limitBytes: number }
   | { readonly kind: "unknown" };
 
-/** Whether a file was written, or why not. */
+/**
+ * Whether a file was written, or why not; with the temporary files found in its folder that
+ * another run of the tool may still use.
+ */
 export type FileWrite =
-  { readonly kind: "written" } | { readonly kind: "failed"; readonly reason: FileProblem };
+  | { readonly kind: "written"; readonly unfinished?: readonly string[] }
+  | { readonly kind: "failed"; readonly reason: FileProblem };
 
 /** What the path given as the project folder is. */
 export type ProjectRootState = "directory" | "missing" | "not-a-directory";

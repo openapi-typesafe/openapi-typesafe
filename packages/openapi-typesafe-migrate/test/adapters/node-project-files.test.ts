@@ -26,16 +26,26 @@ import {
   createNodeProjectFiles,
   inspectProjectRoot,
 } from "../../src/adapters/node-project-files/node-project-files.js";
+import { TemporaryNames } from "../../src/adapters/node-project-files/temporary-names.js";
 import { FixedGitFileList } from "../fakes/fixed-git-file-list.js";
+import {
+  fixedRunIdentity,
+  GONE_PID,
+  RUNNING_PID,
+  temporaryNameOf,
+} from "../fakes/fixed-run-identity.js";
 import { ManualStopSignals } from "../fakes/manual-stop-signals.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { createRealGitFileList } from "./real-git.js";
 
 const NOT_A_REPOSITORY: GitListing = { kind: "unavailable", reason: "not a git repository" };
 
-const TEMPORARY = "src/.a.ts.openapi-typesafe-migrate.tmp";
-
-const newReplacer = () => new FileReplacer(NODE_REPLACEMENT_FILE_SYSTEM, new ManualStopSignals());
+const newReplacer = () =>
+  new FileReplacer(
+    NODE_REPLACEMENT_FILE_SYSTEM,
+    new ManualStopSignals(),
+    new TemporaryNames(fixedRunIdentity()),
+  );
 
 /** How long a read of a named pipe may take before the test takes it as waiting for a writer. */
 const PIPE_WAIT_MS = 2000;
@@ -395,7 +405,7 @@ describe("NodeProjectFiles", () => {
 
   it("write goes on past a leftover temporary file of a killed run", async () => {
     await put("src/a.ts", "old");
-    await put(TEMPORARY, "leftover");
+    await put(`src/${temporaryNameOf(GONE_PID)}`, "leftover");
     const { files } = filesWith(NOT_A_REPOSITORY);
 
     expect(await files.write("src/a.ts", "new")).toEqual({ kind: "written" });
@@ -403,16 +413,48 @@ describe("NodeProjectFiles", () => {
     expect(await readdir(join(root, "src"))).toEqual(["a.ts"]);
   });
 
-  it("write that fails names the file that stands in the way", async () => {
+  it("write names the temporary files that another run may still use", async () => {
+    const theirs = `src/${temporaryNameOf(RUNNING_PID)}`;
     await put("src/a.ts", "old");
-    await mkdir(join(root, TEMPORARY));
+    await put(theirs, "theirs");
     const { files } = filesWith(NOT_A_REPOSITORY);
 
-    expect(await files.write("src/a.ts", "new")).toMatchObject({
-      kind: "failed",
-      reason: { kind: "io-error", blockedBy: TEMPORARY },
+    expect(await files.write("src/a.ts", "new")).toEqual({ kind: "written", unfinished: [theirs] });
+  });
+
+  it("listFiles leaves temporary files out and names those that may be in use", async () => {
+    const theirs = `src/${temporaryNameOf(RUNNING_PID)}`;
+    await put("src/a.ts", "");
+    await put(theirs, "theirs");
+    await put(`src/${temporaryNameOf(GONE_PID)}`, "leftover");
+    const { files, logger } = filesWith(NOT_A_REPOSITORY);
+    const skipped = [{ path: theirs, reason: { kind: "unfinished-write" } }];
+
+    expect(await files.listFiles()).toEqual({ files: ["src/a.ts"], skipped });
+    expect(logger.events).toContainEqual({
+      level: "warn",
+      event: "file_skipped",
+      fields: skipped[0],
     });
-    expect(await readFile(join(root, "src/a.ts"), "utf8")).toBe("old");
+  });
+
+  // Root may write to any folder, and Windows has no such permission bits.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0).each([
+    ["src/a.ts", "src"],
+    ["a.ts", "."],
+  ])("write to %s names the folder that takes no new file", async (path, folder) => {
+    await put(path, "old");
+    await chmod(join(root, folder), 0o500);
+    const { files } = filesWith(NOT_A_REPOSITORY);
+
+    const failed = await files.write(path, "new");
+    await chmod(join(root, folder), 0o700);
+
+    expect(failed).toEqual({
+      kind: "failed",
+      reason: { kind: "io-error", code: "EACCES", folder },
+    });
+    expect(await readFile(join(root, path), "utf8")).toBe("old");
   });
 
   it("write removes the temporary file when the rename fails", async () => {
