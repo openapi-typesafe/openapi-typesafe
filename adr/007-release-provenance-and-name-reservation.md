@@ -184,3 +184,25 @@ only for unpublished versions. `list-untagged.sh` now finds prereleases on npm t
 too: the publish step skips every version on npm and checks its provenance again, and
 `tag-latest.sh` moves the tag. It still waits for the `npm-publish` approval, like any job that can
 change what `npm install` gets.
+
+## Amendment (2026-12-30): what the first stable release needs
+
+The audit before 1.0.0 rehearsed the release and found four gaps. Each would have shown only after
+the packages were on npm, where nothing can be corrected.
+
+- **Texts.** The READMEs still called the packages release candidates; a README on npm cannot
+  change without a new version. `pack-release.sh` now fails for a stable version whose README
+  speaks of a release candidate (`scripts/release/check-release-texts.mjs`).
+- **Length of the notes.** GitHub refuses a release body of more than 125,000 characters. The
+  release job runs after the publish job, so a longer changelog section would leave the packages on
+  npm without tags, releases and docs. The same script checks the length before anything is
+  published.
+- **The `next` tag.** A stable version was tagged `latest` only, so `next` would have stayed on
+  the last release candidate, and its users with it. `next` now names the newest version: a stable
+  version takes it, unless it is a prerelease of a higher version (`1.5.1` leaves `2.0.0-rc.0`
+  there). `tag-latest.sh` does both moves now and is called `move-dist-tags.sh`.
+- **"Latest" on GitHub.** GitHub chooses the "Latest" release itself when five releases are created
+  in one run. `create-github-releases.sh` now names it: the generator, `openapi-typesafe`.
+
+Alternative for `next`: remove the tag after a stable release. `npm install <name>@next` would then
+fail for people who have it in a script, which is worse than getting the stable version.

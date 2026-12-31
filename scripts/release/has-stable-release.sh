@@ -3,7 +3,7 @@
 # `false`. The reserved-name placeholder (`0.0.0`, deprecated, ADR-007) does not count.
 #
 # Usage: scripts/release/has-stable-release.sh <name>
-#        Used by tag-latest.sh: until a stable release exists, a prerelease also takes the
+#        Used by move-dist-tags.sh: until a stable release exists, a prerelease also takes the
 #        `latest` tag, so `npm install <name>` gets working code instead of the placeholder.
 #
 # The versions are read from the registry document, not with `npm view <name>@*`: once `latest`

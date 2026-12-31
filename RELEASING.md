@@ -15,8 +15,8 @@ does not generate provenance for private repositories.
    maintainer, deployment branches = `main` only.
 3. **Add a trusted publisher** to each of the five packages on npmjs.com (package settings →
    Trusted publisher → GitHub Actions): owner and repository of this repository, workflow
-   `release.yml`, environment `npm-publish`. Turn on **Allow npm dist-tag** for it: until the
-   first stable release, the workflow also tags each prerelease `latest` (ADR-007). A publisher
+   `release.yml`, environment `npm-publish`. Turn on **Allow npm dist-tag** for it: the
+   workflow also moves the tags `latest` and `next` (ADR-007). A publisher
    that has not published within 48 hours expires, so do this just before step 5.
 4. **Turn off tokens**: package settings → Publishing access → "Require two-factor authentication
    and disallow tokens". Trusted publishing keeps working.
@@ -71,14 +71,25 @@ The beta runs while the repository is private, so nothing goes to npm.
 7. Link `docs/compatibility.md` from the GitHub release notes of a release candidate or a minor or
    major release. The page is refreshed before the release, as below.
 
-Prereleases (a version with `-`) go to the `next` tag and are marked as prereleases on GitHub.
-Until a stable release exists, each prerelease also takes `latest` (ADR-007): the last step of the
-`publish` job (`scripts/release/tag-latest.sh`). If it fails (for example, "Allow npm dist-tag" is
+Prereleases (a version with `-`) go to the `next` tag and are marked as prereleases on GitHub; a
+stable version goes to `latest`. The last step of the `publish` job
+(`scripts/release/move-dist-tags.sh`, ADR-007) adds the other tag where it is due: until a stable
+release exists, a prerelease also takes `latest`, and a stable version also takes `next`, unless
+`next` is a prerelease of a higher version. If the step fails (for example, "Allow npm dist-tag" is
 off), the `release` job still runs. Turn the permission on and re-run the failed jobs, or run
-`npm dist-tag add <name>@<version> latest` for each package, logged in with 2FA.
-`pnpm exec changeset pre exit` before 1.0.0. The changesets in `.changeset/pre/` become the 1.0.0
-changelog, so they describe the change from the stable upstream versions, not from the last rc
-(ADR-040).
+`npm dist-tag add <name>@<version> <tag>` for each package, logged in with 2FA.
+
+### From release candidates to a stable release
+
+1. Take every sentence that calls the packages a release candidate out of the READMEs, the docs and
+   the examples. The packing step fails for a stable version whose README has one, but it does not
+   read the docs.
+2. Read the changesets in `.changeset/pre/`: they become the changelog of the stable version, so
+   they describe the change from the stable upstream versions, not from the last release candidate
+   (ADR-040).
+3. Refresh the compatibility report for the stable version, as below.
+4. Run `pnpm exec changeset pre exit` and merge it in its own pull request. The version pull
+   request then names the stable version. Read its changelogs once more before you merge it.
 
 ### Refresh the compatibility report
 

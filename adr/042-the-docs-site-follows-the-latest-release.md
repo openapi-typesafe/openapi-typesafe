@@ -13,7 +13,7 @@ rc.4: new `CLI_OUTPUT_*` error codes, ISO 8601 date parameters and the TypeScrip
 have.
 
 The npm `latest` tag says which version a reader most likely has: `npm install <name>` installs
-it. Until the first stable release, `tag-latest.sh` moves `latest` to each prerelease (ADR-007);
+it. Until the first stable release, `move-dist-tags.sh` moves `latest` to each prerelease (ADR-007);
 after it, a prerelease goes to `next` only.
 
 The `github-pages` environment deploys from the default branch only, and events made with the
@@ -27,7 +27,7 @@ workflow token start no workflows, except `workflow_dispatch` and `repository_di
    `.changeset/config.json`), and its tag covers the whole repository.
 2. **`release.yml` starts the deployment.** A new `docs` job runs after the `release` job, when
    the tags exist. When the released `openapi-typesafe` version takes `latest` (a stable version,
-   or a prerelease while the package has no stable release, the same rule as `tag-latest.sh`), it
+   or a prerelease while the package has no stable release, the same rule as `move-dist-tags.sh`), it
    runs `gh workflow run docs.yml -f tag=openapi-typesafe@<version>` on `main`. Its only right is
    `actions: write`.
 3. **`docs.yml` has only `workflow_dispatch`**, with an optional `tag` input. Empty, it reads the

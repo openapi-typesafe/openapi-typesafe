@@ -60,6 +60,12 @@ openapi-typesafe 2.0 starts; the harness shows a 1.34.x patch changing generated
   only to match a URL against the `resolve.http.headers[].matches` patterns of the Redocly config, which
   is a trusted input (threat model T7); a document controls only the URL. The advisory is not reachable
   from a document, so the decision stands. It is listed in `docs/internal/research/backlog.md`, item 2.
+- 2026-12-30: GHSA-2xrw-5p2q-h55j (js-yaml 4 below 4.3.3) is reachable: a list of aliases used as a
+  mapping key is joined into one string while the document is parsed, before our alias limit runs. A
+  1.2 MB file ended the CLI with an out-of-memory crash on 1.34.22 (measured with a 512 MB heap).
+  Redocly pins `js-yaml` exactly, and 1.34.25 (2026-12-08) is the first version with 4.3.3; its own code
+  is the same as in 1.34.22. The range now starts at `^1.34.25`. The version is older than the 7 days
+  of a minimum release age that kept the floor low before (`.github/dependabot.yml`).
 
 ## Amendment (2026-11-08): the `redocly` option keeps Redocly 1's `Config` type in 1.x
 

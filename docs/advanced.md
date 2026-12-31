@@ -584,11 +584,10 @@ Known limits, with Node API callbacks:
 - A legacy (TypeScript node) callback that changes a node in place and hands it back, such as a
   `postTransform` that adds a comment with `ts.addSyntheticLeadingComment`, counts as a
   replacement, and the generator cannot read the TypeScript node: the place keeps the whole base
-  enum (`mode?: PetMode`), which admits more values than the document. rc.16 printed the same;
-  rc.15 printed `"a"`, which is `never` next to `PetMode`.
+  enum (`mode?: PetMode`), which admits more values than the document.
 - A callback that types the narrowing property itself (`transformProperty` returning
   `inl?: "a"` for `Cat`, while `Pet.inl` prints `PetInl`) makes the place `never`; the generator
-  does not change a type a callback returned. rc.15 and rc.16 printed the same.
+  does not change a type a callback returned.
 
 ## JSONSchema $defs caveats
 

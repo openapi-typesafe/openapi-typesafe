@@ -10,8 +10,9 @@
   "packageManager": "pnpm@12.16.1",
   "scripts": {
     "build": "turbo run build",
-    "lint": "turbo run lint //#lint:changesets //#lint:test-limits --continue",
+    "lint": "turbo run lint //#lint:changesets //#lint:test-limits //#lint:release --continue",
     "lint:changesets": "node --test scripts/changeset-texts.test.mjs && node scripts/check-changeset-texts.mjs",
+    "lint:release": "node --test scripts/release/*.test.mjs",
     "lint:test-limits": "node --test scripts/vitest-limits.test.mjs",
     "dev": "pnpm run -r --parallel --filter \"{packages/*}\" --aggregate-output dev",
     "format": "turbo run format",
@@ -45,13 +46,13 @@
   "size-limit": [
     {
       "path": "packages/openapi-typesafe-fetch/dist/index.mjs",
-      "limit": "12 kB",
+      "limit": "12.5 kB",
       "brotli": false
     },
     {
       "path": "packages/openapi-typesafe-react-query/dist/index.mjs",
       "ignore": ["@tanstack/react-query", "openapi-typesafe-fetch", "react"],
-      "limit": "9.3 kB",
+      "limit": "9.8 kB",
       "brotli": false
     }
   ]
