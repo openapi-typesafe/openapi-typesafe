@@ -1,7 +1,12 @@
 import { irKeyword, irRecord } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
 import { derivedFrom } from "../../../domain/openapi/derived-object.js";
-import { EXPECTED, objectListAt, refOfReference } from "../../../domain/openapi/document-reads.js";
+import {
+  EXPECTED,
+  isAbsent,
+  objectListAt,
+  refOfReference,
+} from "../../../domain/openapi/document-reads.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { requirableRefType } from "../ref-pointer/pointer-type.js";
@@ -34,7 +39,7 @@ function isRefItem(item: Schema): item is { readonly $ref: string } {
 /** Whether the type of the target has the property: `--exclude-deprecated` may leave it out. */
 function hasTypedProperty(target: SchemaObject, key: string, request: SchemaRequest): boolean {
   const { properties } = target;
-  if (properties === undefined || !Object.hasOwn(properties, key)) {
+  if (isAbsent(properties) || !Object.hasOwn(properties, key)) {
     return false;
   }
   return Boolean(properties[key]) && !isExcludedProperty(properties[key], request.context);

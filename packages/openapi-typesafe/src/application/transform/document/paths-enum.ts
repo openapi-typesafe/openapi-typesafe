@@ -1,4 +1,5 @@
 import type { IrEnumDeclaration } from "../../../domain/ir/nodes.js";
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import type { OperationObject } from "../../../domain/openapi/operation-object.js";
 import {
   ADDITIONAL_OPERATIONS_KEY,
@@ -107,7 +108,7 @@ function uniqueNames(operations: readonly PathOperation[]): string[] {
   const counts = countOf(keys);
   const named = operations.map((op, index) => {
     const isCollidingUrlKey =
-      op.operationId === undefined && (counts.get(keys[index] as string) ?? 0) > 1;
+      isAbsent(op.operationId) && (counts.get(keys[index] as string) ?? 0) > 1;
     return isCollidingUrlKey ? keyWithParameters(op.method, op.url) : (keys[index] as string);
   });
   return withNumberedRepeats(named, (name, count) => `${name}${count}`);

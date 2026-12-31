@@ -94,6 +94,10 @@ is no object does: `Expected a string, received number at #/paths/~1a/get/operat
    absent, and openapi-typescript 7.13 types the method as `never` from its CLI. Redocly's rules for
    operations read fields of it, so the lint gives it a type of its own that they do not visit
    (`node-types.ts`), for the default config and the user's.
+   The same holds for every optional field (`properties:`, `items:`, a `mapping` that is no object):
+   the types of the document objects allow `null` there, so the compiler asks each reader to use
+   `isAbsent`, and a test sets each field of a complete document to `null` in turn and compares the
+   types with those of openapi-typescript (`test/print-parity/null-fields.test.ts`).
 5. **Before the document is bundled the place is in the file that has the value**, which the message
    names (`at #/get/... in path.yaml`). After that it is the place that the `$ref`s lead to.
 

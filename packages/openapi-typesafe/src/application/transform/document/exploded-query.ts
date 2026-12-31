@@ -1,4 +1,4 @@
-import { refOfReference } from "../../../domain/openapi/document-reads.js";
+import { isAbsent, refOfReference } from "../../../domain/openapi/document-reads.js";
 import type { ParameterObject } from "../../../domain/openapi/parameter-object.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { RefResolver } from "../schema/schema-context.js";
@@ -33,18 +33,18 @@ function resolvedSchema(schema: Schema, refs: RefResolver, seen: SeenRefs): Reso
     return null;
   }
   const target = refs.resolve(ref) as Schema | undefined;
-  return target === undefined ? null : resolvedSchema(target, refs, new Set([...seen, ref]));
+  return isAbsent(target) ? null : resolvedSchema(target, refs, new Set([...seen, ref]));
 }
 
 /** The types of a `type` keyword other than `null`; empty when it has none. */
 function nonNullTypes(schema: SchemaObject): readonly unknown[] {
   const types = Array.isArray(schema.type) ? schema.type : [schema.type];
-  return types.filter((type) => type !== undefined && type !== null && type !== "null");
+  return types.filter((type) => !isAbsent(type) && type !== "null");
 }
 
 /** Whether every member of a composition is an object schema; false for an empty list. */
 function isObjectComposition(
-  members: readonly Schema[] | undefined,
+  members: readonly Schema[] | null | undefined,
   refs: RefResolver,
   seen: SeenRefs,
 ): boolean {
@@ -67,9 +67,9 @@ function isObjectSchemaWith(start: Schema, refs: RefResolver, seenBefore: SeenRe
     return types.every((type) => type === "object");
   }
   return (
-    schema.properties !== undefined ||
-    schema.additionalProperties !== undefined ||
-    schema.patternProperties !== undefined ||
+    !isAbsent(schema.properties) ||
+    !isAbsent(schema.additionalProperties) ||
+    !isAbsent(schema.patternProperties) ||
     isObjectComposition(schema.allOf, refs, seen) ||
     isObjectComposition(schema.oneOf, refs, seen) ||
     isObjectComposition(schema.anyOf, refs, seen)
@@ -92,7 +92,7 @@ export function isExplodedQueryObject(parameter: ParameterObject, refs: RefResol
     parameter.in === "query" &&
     style === FORM_STYLE &&
     explode &&
-    parameter.schema !== undefined &&
+    !isAbsent(parameter.schema) &&
     isObjectSchema(parameter.schema, refs)
   );
 }

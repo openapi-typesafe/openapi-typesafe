@@ -6,7 +6,7 @@ import {
   irTupleElement,
 } from "../../../domain/ir/constructors.js";
 import type { IrTupleElement, IrType } from "../../../domain/ir/nodes.js";
-import { listAt, schemaAt } from "../../../domain/openapi/document-reads.js";
+import { isAbsent, listAt, schemaAt } from "../../../domain/openapi/document-reads.js";
 import type { ValuePlace } from "../../../domain/openapi/invalid-value-error.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
@@ -83,14 +83,14 @@ function restItemType(
  */
 function prefixRestType(schema: SchemaObject, request: SchemaRequest): IrType | null {
   const { items, unevaluatedItems, contains } = schema;
-  if (items !== undefined && !Array.isArray(items)) {
+  if (!isAbsent(items) && !Array.isArray(items)) {
     return restItemType(schema, "items", request);
   }
-  if (unevaluatedItems === undefined || items !== undefined) {
+  if (isAbsent(unevaluatedItems) || !isAbsent(items)) {
     return UNKNOWN_TYPE;
   }
   const unevaluated = restItemType(schema, "unevaluatedItems", request);
-  const matched = contains === undefined ? null : restItemType(schema, "contains", request);
+  const matched = isAbsent(contains) ? null : restItemType(schema, "contains", request);
   const types = [unevaluated, matched].filter((type): type is IrType => type !== null);
   return types.length === 0 ? null : unionOf(types);
 }
@@ -110,7 +110,7 @@ function prefixItemsTupleType(schema: SchemaObject, request: SchemaRequest): IrT
 }
 
 function isPrefixItemsFixed(schema: SchemaObject, request: SchemaRequest): boolean {
-  return schema.prefixItems !== undefined && request.context.options.fixes.has(FIX.PREFIX_ITEMS);
+  return !isAbsent(schema.prefixItems) && request.context.options.fixes.has(FIX.PREFIX_ITEMS);
 }
 
 /** The type of one item; `unknown` without `items`. */

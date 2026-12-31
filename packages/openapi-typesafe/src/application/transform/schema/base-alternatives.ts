@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { generatedLocationOf } from "../ref-pointer/generated-location.js";
@@ -53,7 +54,7 @@ export function valueTypeOf(value: unknown): string {
 function anyValueTypes(schema: SchemaObject): ReadonlySet<string> | null {
   const names = Array.isArray(schema.type) ? schema.type : [schema.type];
   const types = names.map((name) => (typeof name === "string" ? VALUE_TYPES[name] : NULL_TYPE));
-  if (schema.type === undefined || types.some((type) => type === undefined)) {
+  if (isAbsent(schema.type) || types.some((type) => type === undefined)) {
     return null;
   }
   return new Set([...(types as string[]), ...(schema.nullable === true ? [NULL_TYPE] : [])]);
@@ -165,9 +166,9 @@ function commonValueTypes(parts: readonly BaseSchema[]): ReadonlySet<string> | n
 
 function unionAlternatives(base: BaseSchema, request: SchemaRequest): Alternative[] | null {
   const schema = base.node as SchemaObject;
-  const keyword = schema.anyOf === undefined ? "oneOf" : "anyOf";
+  const keyword = isAbsent(schema.anyOf) ? "oneOf" : "anyOf";
   const variants = schema.anyOf ?? schema.oneOf;
-  if (!Array.isArray(variants) || (schema.anyOf !== undefined && schema.oneOf !== undefined)) {
+  if (!Array.isArray(variants) || (!isAbsent(schema.anyOf) && !isAbsent(schema.oneOf))) {
     return null;
   }
   const alternatives = variants.flatMap((variant, index) =>

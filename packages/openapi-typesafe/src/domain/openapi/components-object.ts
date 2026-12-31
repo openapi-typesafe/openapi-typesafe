@@ -24,7 +24,7 @@ export type ComponentKind =
 
 /** Components by kind and name; entries are read by each kind's transformer. */
 export type ComponentsObject = {
-  readonly [kind in ComponentKind]?: Readonly<Record<string, unknown>>;
+  readonly [kind in ComponentKind]?: Readonly<Record<string, unknown>> | null;
 };
 
 /** `requestBodies` → `requestBody`; other kinds drop the final `s`. */

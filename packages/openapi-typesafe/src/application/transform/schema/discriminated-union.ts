@@ -1,5 +1,6 @@
 import { derivedFrom } from "../../../domain/openapi/derived-object.js";
 import { unionAt, unionMaps, unionReaches } from "../../../domain/openapi/discriminated-union.js";
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { requiredKeysOf } from "./required-keys.js";
 import type { SchemaRequest } from "./schema-rule.js";
@@ -52,7 +53,7 @@ export function unionOwnKeywords(
   const ownRequired = (requiredKeysOf(union) ?? []).filter((key) => key !== propertyName);
   return derivedFrom(union, {
     ...own,
-    ...(union.properties === undefined
+    ...(isAbsent(union.properties)
       ? {}
       : { properties: withoutKey(union.properties, propertyName) }),
     required: [...required, ...ownRequired],

@@ -85,9 +85,9 @@ export function variantsType(
   request: SchemaRequest,
 ): IrType | null {
   const type =
-    requiredVariantsType(previous, schema, schema.anyOf ?? [], request) ??
+    requiredVariantsType(previous, schema, "anyOf", request) ??
     anyOfType(previous, schema, request);
-  const oneOfRequired = requiredVariantsType(type, schema, schema.oneOf ?? [], request);
+  const oneOfRequired = requiredVariantsType(type, schema, "oneOf", request);
   if (oneOfRequired !== null) {
     return oneOfRequired;
   }

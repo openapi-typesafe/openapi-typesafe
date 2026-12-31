@@ -16,40 +16,40 @@ export type SchemaTypeName =
 
 export interface SchemaDiscriminator {
   /** Optional since OpenAPI 3.2; a discriminator without it adds no property type. */
-  readonly propertyName?: string;
-  readonly mapping?: Readonly<Record<string, string>>;
+  readonly propertyName?: string | null;
+  readonly mapping?: Readonly<Record<string, string>> | null;
 }
 
 export interface SchemaObject {
-  readonly type?: SchemaTypeName | readonly (SchemaTypeName | null)[];
+  readonly type?: SchemaTypeName | readonly (SchemaTypeName | null)[] | null;
   readonly const?: unknown;
-  readonly enum?: readonly unknown[];
-  readonly nullable?: boolean;
-  readonly format?: string;
-  readonly contentMediaType?: string;
-  readonly contentEncoding?: string;
-  readonly properties?: Readonly<Record<string, Schema>>;
-  readonly required?: readonly string[];
-  readonly additionalProperties?: Schema | Readonly<Record<string, never>>;
-  readonly patternProperties?: Readonly<Record<string, Schema>>;
-  readonly unevaluatedProperties?: Schema | Readonly<Record<string, never>>;
-  readonly $defs?: Readonly<Record<string, SchemaObject>>;
-  readonly items?: Schema | readonly Schema[];
-  readonly prefixItems?: readonly Schema[];
-  readonly unevaluatedItems?: Schema;
-  readonly contains?: Schema;
-  readonly minItems?: number;
-  readonly maxItems?: number;
-  readonly allOf?: readonly Schema[];
-  readonly anyOf?: readonly Schema[];
-  readonly oneOf?: readonly Schema[];
-  readonly discriminator?: SchemaDiscriminator;
-  readonly readOnly?: boolean;
-  readonly writeOnly?: boolean;
+  readonly enum?: readonly unknown[] | null;
+  readonly nullable?: boolean | null;
+  readonly format?: string | null;
+  readonly contentMediaType?: string | null;
+  readonly contentEncoding?: string | null;
+  readonly properties?: Readonly<Record<string, Schema>> | null;
+  readonly required?: readonly string[] | null;
+  readonly additionalProperties?: Schema | Readonly<Record<string, never>> | null;
+  readonly patternProperties?: Readonly<Record<string, Schema>> | null;
+  readonly unevaluatedProperties?: Schema | Readonly<Record<string, never>> | null;
+  readonly $defs?: Readonly<Record<string, SchemaObject>> | null;
+  readonly items?: Schema | readonly Schema[] | null;
+  readonly prefixItems?: readonly Schema[] | null;
+  readonly unevaluatedItems?: Schema | null;
+  readonly contains?: Schema | null;
+  readonly minItems?: number | null;
+  readonly maxItems?: number | null;
+  readonly allOf?: readonly Schema[] | null;
+  readonly anyOf?: readonly Schema[] | null;
+  readonly oneOf?: readonly Schema[] | null;
+  readonly discriminator?: SchemaDiscriminator | null;
+  readonly readOnly?: boolean | null;
+  readonly writeOnly?: boolean | null;
   readonly default?: unknown;
-  readonly deprecated?: boolean;
-  readonly "x-enum-varnames"?: readonly string[];
-  readonly "x-enumNames"?: readonly string[];
-  readonly "x-enum-descriptions"?: readonly string[];
-  readonly "x-enumDescriptions"?: readonly string[];
+  readonly deprecated?: boolean | null;
+  readonly "x-enum-varnames"?: readonly string[] | null;
+  readonly "x-enumNames"?: readonly string[] | null;
+  readonly "x-enum-descriptions"?: readonly string[] | null;
+  readonly "x-enumDescriptions"?: readonly string[] | null;
 }

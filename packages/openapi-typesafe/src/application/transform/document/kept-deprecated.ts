@@ -113,7 +113,7 @@ function visitContents(node: Readonly<Record<string, unknown>>, scan: Scan): voi
 }
 
 /** The kept (not deprecated) entries of the typed component kinds. */
-function keptComponentEntries(components: ComponentsObject | undefined): unknown[] {
+function keptComponentEntries(components: ComponentsObject | null | undefined): unknown[] {
   const kinds = [...COMPONENT_KINDS, ...DECLARED_COMPONENT_KINDS];
   return kinds.flatMap((kind) =>
     Object.values(components?.[kind] ?? {}).filter((item) => !isDeprecated(item)),

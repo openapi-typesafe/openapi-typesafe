@@ -1,7 +1,8 @@
-import { textAt } from "../../../domain/openapi/document-reads.js";
+import { isAbsent, textAt } from "../../../domain/openapi/document-reads.js";
 import { parseRefPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
+import { NUMBER_PREFIX } from "../footer/enum-naming.js";
 import type {
   EnumDeclarationRequest,
   EnumMemberMetadata,
@@ -66,24 +67,39 @@ export function isTsEnum(schema: SchemaObject, options: SchemaOptions): boolean 
 
 type MetadataKey = Extract<keyof SchemaObject, `x-enum${string}`>;
 
+/** The lists of member names, and of descriptions: the first with a value for a member counts. */
+const NAME_KEYS: readonly MetadataKey[] = ["x-enum-varnames", "x-enumNames"];
+const DESCRIPTION_KEYS: readonly MetadataKey[] = ["x-enum-descriptions", "x-enumDescriptions"];
+
 /**
- * The text of the member at `index` in the first of the lists that has one. YAML reads a name such
- * as `404` or `true` as a number or a boolean, so such a value is its text; an object has none.
+ * The value of the member at `index` in the first of the lists that has one. YAML reads a name
+ * such as `404` or `true` as a number or a boolean, so any value is read as its text; an object
+ * has none.
  */
-function metadataText(
-  schema: SchemaObject,
-  keys: readonly MetadataKey[],
-  index: number,
-): string | undefined {
+function metadataValue(schema: SchemaObject, keys: readonly MetadataKey[], index: number): unknown {
   for (const key of keys) {
     const list: readonly unknown[] = schema[key] ?? [];
-    const text = list[index] ?? undefined;
-    if (text !== undefined) {
-      const isObject = typeof text === "object" && !Array.isArray(text);
-      return isObject ? textAt(list, index) : String(text);
+    const value = list[index];
+    if (!isAbsent(value)) {
+      const isObject = typeof value === "object" && !Array.isArray(value);
+      return isObject ? textAt(list, index) : value;
     }
   }
   return undefined;
+}
+
+/** The text of a metadata value; undefined for none. */
+function metadataText(value: unknown): string | undefined {
+  return value === undefined ? undefined : String(value);
+}
+
+/**
+ * The name a metadata value gives. A list is read by its first item, and one without text
+ * (`[null]`) counts as the number 0, as in the original: its name starts like that of a number.
+ */
+function metadataName(value: unknown): string | undefined {
+  const isNumberLike = Array.isArray(value) && String(value[0] ?? "") === "";
+  return isNumberLike ? `${NUMBER_PREFIX}${String(value)}` : metadataText(value);
 }
 
 function enumMetadata(
@@ -91,8 +107,8 @@ function enumMetadata(
   entries: readonly [unknown, number][],
 ): EnumMemberMetadata[] {
   return entries.map(([, index]) => ({
-    name: metadataText(schema, ["x-enum-varnames", "x-enumNames"], index),
-    description: metadataText(schema, ["x-enum-descriptions", "x-enumDescriptions"], index),
+    name: metadataName(metadataValue(schema, NAME_KEYS, index)),
+    description: metadataText(metadataValue(schema, DESCRIPTION_KEYS, index)),
   }));
 }
 

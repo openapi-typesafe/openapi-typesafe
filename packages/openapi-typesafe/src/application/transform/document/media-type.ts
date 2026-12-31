@@ -1,7 +1,7 @@
 import { irObject, irProperty } from "../../../domain/ir/constructors.js";
 import type { IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
-import { refOfReference, schemaAt } from "../../../domain/openapi/document-reads.js";
+import { isAbsent, refOfReference, schemaAt } from "../../../domain/openapi/document-reads.js";
 import { appendPointer, createRef } from "../../../domain/openapi/json-pointer.js";
 import {
   type ContentMap,
@@ -71,7 +71,7 @@ export function itemContentMember(
   const members = documentEntries(content, context.options).flatMap(([mediaType, entry]) => {
     const contentPath = appendPointer(location.path, ["content", mediaType]);
     const item = itemSchemaAt(entry, contentPath, context);
-    if (item.schema === undefined) {
+    if (isAbsent(item.schema)) {
       return [];
     }
     const type = transformSchema(item.schema, { ...location, path: item.path }, context);

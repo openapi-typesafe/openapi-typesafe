@@ -7,7 +7,6 @@ import {
   anyMapAt,
   EXPECTED,
   invalidValueAt,
-  presentMapAt,
   refOfReference,
   schemaAt,
 } from "../../../domain/openapi/document-reads.js";
@@ -162,7 +161,7 @@ function propertyMembers(schema: SchemaObject, request: SchemaRequest): IrMember
  */
 function defsMember(schema: SchemaObject, request: SchemaRequest): IrMember {
   const { options } = request.context;
-  const defs = presentMapAt<SchemaObject>(schema, "$defs", EXPECTED.SCHEMA);
+  const defs = anyMapAt<SchemaObject>(schema, "$defs");
   const members = Object.entries(defs).map(([key, value]) => {
     const path = appendPointer(request.location.path, ["$defs", key]);
     const flags = propertyAccessFlags(value, request.context);

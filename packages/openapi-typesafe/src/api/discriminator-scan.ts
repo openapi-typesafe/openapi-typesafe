@@ -1,5 +1,5 @@
 import type { Logger } from "../application/ports/logger.js";
-import { isUnionMember, unionAt } from "../domain/openapi/discriminated-union.js";
+import { isUnionMember, mappingOf, unionAt } from "../domain/openapi/discriminated-union.js";
 import {
   EXPECTED,
   objectAt,
@@ -114,9 +114,7 @@ function collectDiscriminator(
     return;
   }
   const mapping = inferredMapping(value);
-  if (discriminator.mapping) {
-    addDefinedMapping(mapping, discriminator.mapping);
-  }
+  addDefinedMapping(mapping, mappingOf(discriminator) ?? {});
   patchMappedSchemas(state, mapping, { discriminator, discriminatorRef });
 }
 

@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import { isJsonObject, type JsonObject } from "./located-node.js";
 
 /**
@@ -58,7 +59,7 @@ export function isDiscriminatorKey(node: JsonObject, key: string): boolean {
 export function isIgnoredUnevaluatedKey(node: JsonObject, key: string): boolean {
   const value = node[UNEVALUATED_PROPERTIES];
   const properties = isJsonObject(node.properties) ? node.properties : {};
-  const isIgnoredSchema = value !== undefined && value !== false;
+  const isIgnoredSchema = !isAbsent(value) && value !== false;
   return key === UNEVALUATED_PROPERTIES && isIgnoredSchema && !Object.hasOwn(properties, key);
 }
 

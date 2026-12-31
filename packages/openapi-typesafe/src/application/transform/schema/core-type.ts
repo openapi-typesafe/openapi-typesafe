@@ -38,7 +38,7 @@ function multipleTypes(schema: SchemaObject, request: SchemaRequest): IrType {
     }
     // With oneOf, the member drops it, so oneOf is not applied once per member. Variants that
     // only require properties (`anyof-oneof-required`) belong to the object member.
-    const isKept = typeName === "object" && hasRequiredVariants(schema, oneOf ?? [], request);
+    const isKept = typeName === "object" && hasRequiredVariants(schema, request);
     const variant =
       Array.isArray(oneOf) && !isKept
         ? { ...schema, type: typeName, oneOf: undefined }

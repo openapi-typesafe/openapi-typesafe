@@ -51,6 +51,7 @@ const BODIES: ReadonlyMap<string, string | undefined> = new Map([
   ["/my 'malformed.json", JSON.stringify({ properties: { a: { $ref: "#/properties/50%" } } })],
   ["/my 'invalid.json", JSON.stringify({ type: "string", minLength: "two" })],
   ["/my 'path-item.json", EXTENSION_NAMED_CONSTRUCTOR],
+  ["/my 'mapping.json", JSON.stringify({ discriminator: { mapping: { a: 3 } } })],
   ["/my 'slow.json", undefined],
 ]);
 
@@ -153,6 +154,12 @@ const refFailures: readonly Failure[] = [
     () => ({ source: { ...documentWith({}), paths: { "/a": { $ref: urlOf("path-item.json") } } } }),
     "SCHEMA_KEY_UNSUPPORTED",
     "constructor",
+  ],
+  [
+    "a value of a wrong kind in it",
+    () => ({ source: schemaRef("mapping.json") }),
+    "SCHEMA_OBJECT_INVALID",
+    "#/discriminator/mapping/a",
   ],
   [
     "a host not allowed",

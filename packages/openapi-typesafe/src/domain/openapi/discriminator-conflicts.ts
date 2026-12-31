@@ -1,6 +1,6 @@
 import { appendAll } from "../append-all.js";
 import { admittedPropertyValues, resolveLocalRef } from "./admitted-values.js";
-import { isUnionMember, unionAt } from "./discriminated-union.js";
+import { isUnionMember, mappingOf, unionAt } from "./discriminated-union.js";
 import {
   appendPointer,
   canonicalRef,
@@ -85,9 +85,7 @@ function ownerAt(node: JsonObject, pointer: () => string): Owner | null {
   if (!isObject(discriminator) || typeof discriminator.propertyName !== "string") {
     return null;
   }
-  const valuesByTarget = valuesByTargetOf(
-    isObject(discriminator.mapping) ? discriminator.mapping : {},
-  );
+  const valuesByTarget = valuesByTargetOf(mappingOf(discriminator) ?? {});
   // Each mapped target once, in mapping order: `membersOf` keeps only the first of equal refs.
   const memberRefs = [...refsOf(node.oneOf), ...refsOf(node.anyOf), ...valuesByTarget.keys()];
   const { propertyName } = discriminator;

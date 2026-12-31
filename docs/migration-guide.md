@@ -89,6 +89,10 @@ The generator does not need the `typescript` package. It prints types itself, so
 
 `transform`, `postTransform` and `transformProperty` that work with TypeScript nodes keep working in 1.x, with a deprecation warning, as long as a TypeScript JavaScript API can be loaded: `typescript` 6 or earlier, or `@typescript/typescript6` in a TypeScript 7 project. Move them to [IR callbacks](/node#ir-callbacks) (`irCallbacks: true`), which return IR or plain type text such as `"Date | null"`. The TypeScript-node forms are removed in 2.0.
 
+### Callbacks receive nodes of a copy
+
+When you pass an object to `openapiTS()`, it is no longer changed: the generator works on a copy. `transform`, `postTransform` and `transformProperty` receive nodes of that copy, so a comparison by identity with a schema of your object (`schemaObject === document.components.schemas.Pet`) is false now. Compare `options.path` (`#/components/schemas/Pet`) or a field of the schema instead.
+
 ### swr-openapi
 
 [swr-openapi](https://github.com/htunnicliff/swr-openapi) 5 has `openapi-fetch` (0.15 or newer) as a peer dependency and takes its client type from it. Alias `openapi-fetch` to `openapi-typesafe-fetch` with `overrides` or `resolutions`, as [Libraries built on openapi-fetch](/fetch/#libraries-built-on-openapi-fetch) shows; without the alias, passing it the `openapi-typesafe-fetch` client fails with TS2345. The tool's report reminds you of this when it finds swr-openapi, until the alias is in place (in that `package.json` or in the overrides of the workspace above it).
@@ -206,7 +210,7 @@ Where openapi-typescript’s output did not compile, was unsafe or had wrong typ
 - Names and URLs from the document are escaped where they reach code (`--root-types`, `--path-params-as-types`), so a document can no longer add code to the generated file.
 - An object with `properties` next to `additionalProperties` or `patternProperties`: the index signature also takes the types of the properties it does not admit (`{ total: number } & { [key: string]: string | number }`, was `[key: string]: string`). TypeScript checks the signature against the declared keys too, so the old type took no value that has them. Reading an unknown key gives the wider type: check it before you use it.
 - `const: null` is typed `null`; it was `unknown`.
-- A `required` that is not a list is ignored. The text `required: id` made the property `id` required, and also every property whose name is part of the text; write `required: [id]`.
+- A `required` that is not a list is ignored. The text `required: id` made the property `id` required, and also every property whose name is part of the text; write `required: [id]`. With `--properties-required-by-default`, a `required:` without a value counts as no `required`, so the option makes the properties of that schema required.
 - A `$ref` to a property of another schema has the type of that property's schema. It had the value that a `discriminator` gives the property there (`"dog"` for a `type: string`), or what an `allOf` next to it left of it.
 - `--enum`: properties of the same name in tuple elements and in record values (`additionalProperties`, `patternProperties`) that list other values get an enum of their own (`SettingsMode_2`); they were merged into the first one.
 - A webhook that is a `$ref` (often to `components/pathItems`) is typed as the path item it points at (`petAdded: components["pathItems"]["PetEvent"]`); every method of it was `never`.

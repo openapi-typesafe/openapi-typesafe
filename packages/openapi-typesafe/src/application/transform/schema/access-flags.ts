@@ -55,10 +55,10 @@ function appliedFlags(
  * apply (upstream #1938).
  */
 export function propertyAccessFlags(
-  value: Schema,
+  value: Schema | null | undefined,
   context: Pick<SchemaContext, "options" | "refs">,
 ): AccessFlags {
-  if (typeof value !== "object") {
+  if (typeof value !== "object" || value === null) {
     return NO_FLAGS;
   }
   if (!context.options.fixes.has(FIX.READ_WRITE_REFS)) {

@@ -13,7 +13,8 @@ const VALID_CHARACTER_RE = /[A-Za-z_$0-9]/;
 const STARTS_WITH_DIGIT_RE = /^[0-9]/;
 /** Invalid character runs with a readable replacement; any other run becomes `_`. */
 const SPECIAL_CHARACTERS: ReadonlyMap<string, string> = new Map([["+", "Plus"]]);
-const NUMBER_PREFIX = "Value";
+/** Starts the name of a member that is a number, which is no identifier. */
+export const NUMBER_PREFIX = "Value";
 const NEGATIVE_PREFIX = "ValueMinus";
 
 /** The name is empty; any other name gives an enum name. */

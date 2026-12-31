@@ -3,6 +3,7 @@ import type { IrType } from "../../../domain/ir/nodes.js";
 import {
   EXPECTED,
   invalidValueAt,
+  isAbsent,
   objectAt,
   schemaAt,
 } from "../../../domain/openapi/document-reads.js";
@@ -28,12 +29,12 @@ function contentParameterType(
   location: SchemaLocation,
   context: SchemaContext,
 ): IrType {
-  if (typeof parameter.content === "string") {
+  if (typeof parameter.content === "string" && parameter.content !== "") {
     throw invalidValueAt(parameter, "content", EXPECTED.MAP);
   }
   const content: ContentMap = parameter.content ?? {};
   const [mediaType, first] = Object.entries(content)[0] ?? [];
-  if (mediaType === undefined || first === undefined) {
+  if (mediaType === undefined || isAbsent(first)) {
     return irKeyword("string");
   }
   // The one media type that is read, so only this one is checked.
@@ -46,7 +47,7 @@ function isTypedByContent(parameter: ParameterObject, context: SchemaContext): b
   if (parameter.in === QUERYSTRING_LOCATION) {
     return true;
   }
-  const hasContent = parameter.schema === undefined && parameter.content !== undefined;
+  const hasContent = isAbsent(parameter.schema) && !isAbsent(parameter.content);
   return hasContent && context.options.fixes.has(FIX.PARAMETER_HEADER_CONTENT);
 }
 
