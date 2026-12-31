@@ -1,15 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  access,
-  mkdir,
-  mkdtemp,
-  realpath,
-  rename,
-  rm,
-  symlink,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { access, mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -148,10 +138,12 @@ describe("HardenedGitFileList uncommittedFiles", () => {
     expect(await files().uncommittedFiles(root, log())).toMatchObject({ kind: "unavailable" });
   });
 
-  it("uncommittedFiles counts a moved file as one deleted and one new", async () => {
-    await commit({ "a.ts": "the text of a file" });
-    git("config", "status.renames", "true");
-    await rename(join(root, "a.ts"), join(root, "b.ts"));
+  it("uncommittedFiles counts a copied file once, whatever the config says of copies", async () => {
+    const text = "the text of a file\n";
+    await commit({ "a.ts": text });
+    git("config", "status.renames", "copies");
+    await put("b.ts", text);
+    await put("a.ts", `${text}and more\n`);
     git("add", "--all");
 
     expect(await files().uncommittedFiles(root, log())).toEqual(counted(2));
