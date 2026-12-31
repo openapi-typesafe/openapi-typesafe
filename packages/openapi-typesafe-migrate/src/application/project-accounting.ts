@@ -1,6 +1,10 @@
 import type { ManifestDeclarations } from "../domain/declared-packages.js";
 import type { Change, ManualStep } from "../domain/migration-findings.js";
-import { mayNameGenerator, namesOriginalPackage } from "../domain/package-names.js";
+import {
+  GENERATOR_COMMAND,
+  mayNameGenerator,
+  namesOriginalPackage,
+} from "../domain/package-names.js";
 import { callFlagSteps } from "./call-flag-accounting.js";
 import { type IsKeptPlace, keptPlaces, withEarnedKeptAt } from "./kept-places.js";
 import { type AccountedFile, accountingSteps } from "./mention-accounting.js";
@@ -126,9 +130,12 @@ export function accountedSteps(
   const { covers, manifests } = accounting;
   const calls = accounting.callSteps.get(report.path) ?? [];
   const left = accountingSteps(accounted, readers, covers);
-  const leftAt = new Set(left.map((step) => ("location" in step ? step.location : undefined)));
-  const hasStep = (line: number): boolean =>
-    covers(report.path, line) || leftAt.has(`${report.path}:${line}`);
+  const leftAt = new Set(
+    left.flatMap((step) => (step.kind === "old-name-left" ? [step.location] : [])),
+  );
+  const hasStep = (line: number, word: string): boolean =>
+    covers(report.path, line, { kind: "name", word }) ||
+    (word === GENERATOR_COMMAND && leftAt.has(`${report.path}:${line}`));
   return [
     ...[...report.manualSteps, ...calls].map((step) => withEarnedKeptAt(step, accounting.isKept)),
     ...left,

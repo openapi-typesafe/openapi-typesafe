@@ -181,7 +181,8 @@ describe("stepCoverage and steps that name a line by its number", () => {
 
     const covers = stepCoverage(files, READERS);
 
-    expect([covers("tools/gen.js", 3), covers("tools/gen.js", 2)]).toEqual([true, false]);
+    const name = { kind: "name", word: "openapi-typescript" } as const;
+    expect([3, 2].map((line) => covers("tools/gen.js", line, name))).toEqual([true, false]);
   });
 });
 

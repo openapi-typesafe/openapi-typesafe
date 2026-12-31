@@ -38,11 +38,11 @@ export interface ConfigText {
   readonly text: string;
 }
 
-/** What tells the configs of a project, and the lines that have a step already. */
+/** What tells the configs of a project, and whether a line's name has a step already. */
 export interface ConfigNameContext {
   readonly readers: DocumentReaders;
   readonly manifests: readonly ManifestDeclarations[];
-  readonly hasStep: (line: number) => boolean;
+  readonly hasStep: (line: number, name: string) => boolean;
 }
 
 /** The files whose package names the migration itself renames or reports. */
@@ -151,8 +151,11 @@ export function configNameSteps(file: ConfigText, context: ConfigNameContext): C
     .flatMap((part) =>
       part.text.split(NEWLINE).map((text, index) => ({ line: part.line + index, text })),
     )
-    .filter(({ line }) => !comments.has(line - 1) && !context.hasStep(line))
-    .map(({ line, text }) => ({ line, names: namesIn(text) }))
+    .filter(({ line }) => !comments.has(line - 1))
+    .map(({ line, text }) => ({
+      line,
+      names: namesIn(text).filter((name) => !context.hasStep(line, name)),
+    }))
     .filter(({ names }) => names.length > 0);
   const [first, ...more] = [...new Set(found.map(({ line }) => line))];
   if (first === undefined) {

@@ -30,8 +30,8 @@ export const longOptionsOf = (line: string): Set<string> =>
 
 /**
  * The `old-flag-left` steps of a final text: one for each long option of the old generator it
- * still names outside prose (not in a document, non-run-files.ts, and not in a comment line), on
- * a line no step covers.
+ * still names outside prose (not in a document, non-run-files.ts, and not in a comment line) and
+ * no step there answers for.
  */
 export function longOptionSteps(file: DataFile, covers: CoversLine): ManualStep[] {
   if (!LONG_OPTION_HINTS.some((hint) => file.text.includes(hint))) {
@@ -44,11 +44,13 @@ export function longOptionSteps(file: DataFile, covers: CoversLine): ManualStep[
   const comments = nonCommandLines(file.path, lines);
   return lines.flatMap((text, index) => {
     const line = index + 1;
-    if (comments.has(index) || covers(file.path, line)) {
+    if (comments.has(index)) {
       return [];
     }
     const location = `${file.path}:${line}`;
-    const flags = [...longOptionsOf(text)];
+    const flags = [...longOptionsOf(text)].filter(
+      (word) => !covers(file.path, line, { kind: "flag", word }),
+    );
     return flags.map((flag): ManualStep => ({ kind: "old-flag-left", location, flag }));
   });
 }

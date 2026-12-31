@@ -3602,6 +3602,23 @@ for each that declares the package (outer-declarations.ts). They are read like f
 listing, and never written: a run changes only the folder it was given. Without a git repository
 nothing above is read, since no boundary says where the project ends.
 
+#### A step answers for the words it names (amendment, 2026-12-30)
+
+*What broke.* The accounting took a line with any step as answered. A new step about a word read as a
+schema (`extra-schema`) stood on the first line of a CI step, and hid the old flag two lines below it
+that had a step before. `removed-option` did the same on its own line.
+
+*Decision.* A step answers for the old names and the old flags that it names, and for nothing else on
+its lines (`step-answers.ts`). Every kind of step has its rule there, and the table is typed by the
+kinds, so a new kind does not compile without one. A step at a kept name answers for the flags it
+lists; one at a pinned `openapi-fetch` does not answer for `openapi-typescript`. Only the steps about
+a text or a value that the tool did not read (`script-not-shell`, `options-not-inspected`, a file it
+could not read) answer for any word there.
+
+A step also covers less of a YAML file: a line of a literal block (`run: |`) is a command of its own, so
+a step there no longer covers the other commands of the block. In the rest of the file a step still covers
+the item around its line, since readers name a container or a CI step by one line of it.
+
 #### Repeated steps and recorded output (amendment, 2026-12-30)
 
 *One line for one advice.* Steps of a file that differ in nothing but their line are one line of the

@@ -2,6 +2,7 @@ import type { TreeEntry, TreeNode } from "../domain/config-tree.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { lineLocator } from "../domain/text-lines.js";
 import type { DocumentReaders } from "./ports.js";
+import { type AnsweredWords, type LeftWord, stepAnswers } from "./step-answers.js";
 import { readingFile } from "./tool-bugs.js";
 import { itemLines } from "./yaml-item-lines.js";
 
@@ -11,7 +12,8 @@ import { itemLines } from "./yaml-item-lines.js";
  * line number of its own file, as a kept command string gives it), or a key of its own data file
  * (`scripts.gen`), which covers only the lines of that key's value. In a YAML file a line covers
  * the item around it (`coverLine`). A step about a file it could not read covers the whole file;
- * any other step without a location names no text, so it covers no line. Each file is indexed
+ * any other step without a location names no text, so it covers no line. There a step covers only
+ * the old names and flags that it answers for (step-answers.ts). Each file is indexed
  * once (its lines, documents, keys and items), and covered lines are kept as ranges, so the work
  * grows with the files and the steps, not with their product.
  */
@@ -23,8 +25,8 @@ export interface SteppedFile {
   readonly steps: readonly ManualStep[];
 }
 
-/** Whether a line of a file is covered by a step of the project. */
-export type CoversLine = (path: string, line: number) => boolean;
+/** Whether a step of the project answers for an old name or flag on a line of a file. */
+export type CoversLine = (path: string, line: number, left: LeftWord) => boolean;
 
 /** The steps that are about a whole file the tool could not read. */
 const WHOLE_FILE_STEPS: ReadonlySet<ManualStep["kind"]> = new Set([
@@ -45,6 +47,7 @@ interface FileCover {
   readonly ranges: [number, number][];
 }
 
+/** The covered lines of each file for one set of words. */
 type Covered = Map<string, FileCover>;
 
 const locationOf = (step: ManualStep): string | undefined =>
@@ -229,6 +232,21 @@ function coverPlaced(covered: Covered, file: Located, line: number, through: str
   }
 }
 
+const KEY_SEPARATOR_MARK = "\u0000";
+/** What stands for every word of a kind; it is no name and no flag. */
+const ANY_WORD = "";
+
+const answerKey = (kind: LeftWord["kind"], word: string): string =>
+  `${kind}${KEY_SEPARATOR_MARK}${word}`;
+
+/** The keys of the words that a step answers for. */
+function answeredKeys(step: ManualStep): string[] {
+  const answers = stepAnswers(step);
+  const keysOf = (kind: LeftWord["kind"], words: AnsweredWords): string[] =>
+    (words === "any" ? [ANY_WORD] : [...new Set(words)]).map((word) => answerKey(kind, word));
+  return [...keysOf("name", answers.names), ...keysOf("flag", answers.flags)];
+}
+
 /** The covered lines of a file as a lookup, built once from its ranges. */
 function coveredLines(found: FileCover): (line: number) => boolean {
   const last = found.ranges.reduce((most, [, end]) => Math.max(most, end), 0);
@@ -246,23 +264,8 @@ function coveredLines(found: FileCover): (line: number) => boolean {
   return (line) => found.isAll || lines[line] === 1;
 }
 
-/** The lines the steps of the planned files cover, for the whole project (above). */
-export function stepCoverage(files: readonly SteppedFile[], readers: DocumentReaders): CoversLine {
-  const covered: Covered = new Map();
-  const byPath = new Map(files.map((file) => [file.path, file]));
-  const located = new Map<string, Located>();
-  const locate: Locate = (path) => {
-    const made = located.get(path) ?? locatedFile(path, byPath.get(path), readers);
-    located.set(path, made);
-    return made;
-  };
-  for (const file of files) {
-    readingFile(file.path, () => {
-      for (const step of file.steps) {
-        coverStep(covered, locate(file.path), step, locate);
-      }
-    });
-  }
+/** The covered lines of all files for one set of words, each file's lookup built when asked. */
+function coveredLookup(covered: Covered): (path: string, line: number) => boolean {
   const lookups = new Map<string, (line: number) => boolean>();
   return (path, line) => {
     const found = covered.get(path);
@@ -273,4 +276,30 @@ export function stepCoverage(files: readonly SteppedFile[], readers: DocumentRea
     lookups.set(path, lookup);
     return lookup(line);
   };
+}
+
+/** The lines the steps of the planned files cover, for the whole project (above). */
+export function stepCoverage(files: readonly SteppedFile[], readers: DocumentReaders): CoversLine {
+  const coveredBy = new Map<string, Covered>();
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const located = new Map<string, Located>();
+  const locate: Locate = (path) => {
+    const made = located.get(path) ?? locatedFile(path, byPath.get(path), readers);
+    located.set(path, made);
+    return made;
+  };
+  for (const file of files) {
+    readingFile(file.path, () => {
+      for (const step of file.steps) {
+        for (const key of answeredKeys(step)) {
+          const covered: Covered = coveredBy.get(key) ?? new Map();
+          coveredBy.set(key, covered);
+          coverStep(covered, locate(file.path), step, locate);
+        }
+      }
+    });
+  }
+  const lookups = new Map([...coveredBy].map(([key, covered]) => [key, coveredLookup(covered)]));
+  return (path, line, { kind, word }) =>
+    [ANY_WORD, word].some((one) => lookups.get(answerKey(kind, one))?.(path, line) === true);
 }

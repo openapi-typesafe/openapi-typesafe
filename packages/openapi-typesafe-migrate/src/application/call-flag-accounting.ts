@@ -142,16 +142,20 @@ const seesFunction = ({ path, text = "" }: CallScanFile, { callee }: FlaggedCall
   callee.paths.has(path) ||
   [...callee.paths].some((one) => text.includes(lastSegment(one)));
 
-/** The owners of the renamed generators that one command gives old flags, with those flags. */
+/**
+ * The owners of the renamed generators that one command gives old flags, with those flags that no
+ * step at the command answers for.
+ */
 function commandCalls(file: CallScanFile, command: ScannedCommand, callees: Callees) {
   const { covers, names, targets } = callees;
-  if (command.lines.some((line) => covers(file.path, line))) {
-    return [];
-  }
+  const isLeft = (word: string): boolean =>
+    !command.lines.some((line) => covers(file.path, line, { kind: "flag", word }));
   const calls = names
     .callsIn(command, (call) => isUnanswered(file.path, command, call) && seesFunction(file, call))
     .map(({ callee, flags }): [string, readonly string[]] => [callee.owner, flags]);
-  return [...calls, ...targetCalls(command, targets)];
+  return [...calls, ...targetCalls(command, targets)]
+    .map(([owner, flags]): [string, readonly string[]] => [owner, flags.filter(isLeft)])
+    .filter(([, flags]) => flags.length > 0);
 }
 
 /** What the plan renamed and texts may call, and the lines its steps cover. */

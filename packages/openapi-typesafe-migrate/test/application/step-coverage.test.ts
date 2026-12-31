@@ -34,7 +34,7 @@ const kept = (location: string): ManualStep => ({
 function coveredOf(files: readonly SteppedFile[], path: string, count: number): number[] {
   const covers = stepCoverage(files, READERS);
   return Array.from({ length: count }, (_, index) => index + 1).filter((line) =>
-    covers(path, line),
+    covers(path, line, { kind: "name", word: NAME }),
   );
 }
 
@@ -83,6 +83,16 @@ describe("stepCoverage", () => {
     ];
 
     expect(coveredOf(files, "ci.sh", 4)).toEqual([1, 2, 3]);
+  });
+
+  it("stepCoverage covers the item around a line, but one command of a literal block", () => {
+    const folded = `- run: >\n    ${NAME}\n    a.yaml\n  name: x\n`;
+    const literal = `- run: |\n    ${NAME}\n    ln ${NAME}\n  name: x\n`;
+    const linesOf = (text: string) =>
+      coveredOf([{ path: "ci.yml", text, steps: [kept("ci.yml:2")] }], "ci.yml", 4);
+
+    expect(linesOf(folded)).toEqual([1, 2, 3, 4]);
+    expect(linesOf(literal)).toEqual([2]);
   });
 
   it("stepCoverage covers a line a step names in its own file by number", () => {
