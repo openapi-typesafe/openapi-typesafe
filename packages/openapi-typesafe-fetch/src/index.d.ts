@@ -447,8 +447,8 @@ type InitParam<Init> =
 type WithAnyKeys<Init> = Init & { [key: string]: unknown };
 
 /**
- * @internal Exported for openapi-typesafe-react-query only; not part of the API (ADR-034).
- * The operation of `Method` on `Path`. Not `Paths[Path][Method]`: `Paths` is only `{}`, because
+ * The operation of `Method` on `Path`, for the declared types of a wrapper that is generic in its
+ * path: `FetchResponse<PathOperation<paths, P, "get">, Init, MediaType>["data"]`. Not `Paths[Path][Method]`: `Paths` is only `{}`, because
  * the generated `interface paths` has no index signature and failed a `Record<string, …>`
  * constraint with TS2344 (upstream #2267), so TypeScript does not know `Method` is a key. For a
  * union of paths or methods, the union of their operations; a method a path lacks (`put?: never`)
