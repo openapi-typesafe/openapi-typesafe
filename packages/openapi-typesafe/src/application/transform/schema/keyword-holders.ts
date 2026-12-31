@@ -23,8 +23,14 @@ function addTo(siblings: Sibling[], sibling: Sibling): void {
   }
 }
 
+/** What a node has at a key; a key such as `constructor` finds no member of `Object.prototype`. */
+export function ownValueAt(node: unknown, key: string): unknown {
+  const isHolder = typeof node === "object" && node !== null && Object.hasOwn(node, key);
+  return isHolder ? (node as Readonly<Record<string, unknown>>)[key] : undefined;
+}
+
 function noteBase(holders: Holders, base: BaseSchema, keyword: string, sibling: Sibling): void {
-  const value = (base.node as Readonly<Record<string, unknown>> | null)?.[keyword];
+  const value = ownValueAt(base.node, keyword);
   if (value === undefined) {
     return;
   }

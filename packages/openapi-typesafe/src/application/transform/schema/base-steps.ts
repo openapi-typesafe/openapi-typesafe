@@ -1,5 +1,4 @@
 import { appendPointer, type PointerSegment } from "../../../domain/openapi/json-pointer.js";
-import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import {
   DeferredParts,
   expandedBases,
@@ -10,6 +9,7 @@ import {
 } from "./base-parts.js";
 import type { BaseContext } from "./base-schemas.js";
 import type { BasePart, BaseParts, BaseSchema, InlineLocation } from "./base-types.js";
+import { ownValueAt } from "./keyword-holders.js";
 import { OtherParts, type Step } from "./sibling-parts.js";
 import { isExcludedProperty } from "./value-schemas.js";
 
@@ -45,8 +45,7 @@ function steppedBase(
   let node = base.node;
   // Missing segments are skipped, as `appendPointer` skips them for a base in the document.
   for (const segment of segments.filter((part) => part !== undefined && part !== null)) {
-    const isHolder = typeof node === "object" && node !== null;
-    node = isHolder ? (node as Readonly<Record<string, unknown>>)[String(segment)] : undefined;
+    node = ownValueAt(node, String(segment));
   }
   if (node === undefined) {
     return null;
@@ -77,8 +76,7 @@ function isLeftOut(base: BaseSchema, key: string, context: BaseContext): boolean
   if (base.omitted.includes(key)) {
     return true;
   }
-  const properties = (base.node as SchemaObject | undefined)?.properties;
-  return isExcludedProperty(properties?.[key], context);
+  return isExcludedProperty(ownValueAt(ownValueAt(base.node, PROPERTIES), key), context);
 }
 
 /** The bases at `segments` below the bases of one list (`baseSchemasAt`). */
