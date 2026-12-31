@@ -1,1 +1,1 @@
-B: {type: object, properties: {valueOf: {type: string}}}
+B: {type: object, x-meta: {valueOf: {type: string}}}

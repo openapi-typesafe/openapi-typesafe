@@ -37,12 +37,8 @@ function aliasBombYaml(): string {
 }
 
 const ROOT = JSON.stringify(documentWith({ A: { type: "string" } }));
-const HEADER_NAMED_CONSTRUCTOR = JSON.stringify({
-  get: {
-    responses: {
-      200: { description: "OK", headers: { constructor: { name: "x", schema: { type: "string" } } } },
-    },
-  },
+const EXTENSION_NAMED_CONSTRUCTOR = JSON.stringify({
+  "x-meta": { constructor: { name: "x", schema: { type: "string" } } },
 });
 
 /** The body of each document by its decoded path; `undefined` never answers. */
@@ -54,7 +50,7 @@ const BODIES: ReadonlyMap<string, string | undefined> = new Map([
   ["/my 'file-ref.json", JSON.stringify({ $ref: "file:///specs/pet.yaml" })],
   ["/my 'malformed.json", JSON.stringify({ properties: { a: { $ref: "#/properties/50%" } } })],
   ["/my 'invalid.json", JSON.stringify({ type: "string", minLength: "two" })],
-  ["/my 'path-item.json", HEADER_NAMED_CONSTRUCTOR],
+  ["/my 'path-item.json", EXTENSION_NAMED_CONSTRUCTOR],
   ["/my 'slow.json", undefined],
 ]);
 

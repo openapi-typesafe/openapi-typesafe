@@ -7,4 +7,4 @@ paths:
         "200": {description: ok, content: {application/json: {schema: {$ref: "./b.yaml#/B"}}}}
 components:
   schemas:
-    A: {type: object, properties: {valueOf: {type: string}}}
+    A: {type: object, x-meta: {valueOf: {type: string}}}

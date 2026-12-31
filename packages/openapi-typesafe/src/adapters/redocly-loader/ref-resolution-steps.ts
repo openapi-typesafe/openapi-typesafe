@@ -1,5 +1,5 @@
 import type { Document, normalizeTypes } from "@redocly/openapi-core";
-import { parseRefPointer } from "../../domain/openapi/json-pointer.js";
+import { appendPointer, parseRefPointer, ROOT_POINTER } from "../../domain/openapi/json-pointer.js";
 
 /**
  * The pieces of Redocly 1.34's `$ref` resolution (`lib/resolve.js`, `lib/ref-utils.js`, MIT) that
@@ -49,6 +49,16 @@ export function escapePointer(fragment: string): string {
   return fragment.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
+/** A pointer as Redocly joins it (`#/a/b`), with the escapes that the generator's pointers have. */
+export function shownPointer(pointer: string): string {
+  return appendPointer(ROOT_POINTER, parseJoinedPointer(pointer));
+}
+
+function parseJoinedPointer(pointer: string): string[] {
+  const segments = pointer.slice(ROOT_POINTER.length).split("/");
+  return segments.map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+
 /** Redocly's `parseRef`: the document part (null for a local ref) and the unescaped segments. */
 export function parseRef(ref: string): { uri: string | null; pointer: string[] } {
   const [uri = ""] = ref.split("#/");
@@ -86,8 +96,8 @@ export function propertyType(
   value: unknown,
   specExtension: WalkType,
 ): [PropType, unknown] {
-  // `properties[name]` also finds `Object.prototype` members, as in Redocly; for `valueOf` and the
-  // like the call below throws the TypeError that the loader turns into SCHEMA_KEY_UNSUPPORTED.
+  // In a value of no known type, `properties[name]` also finds `Object.prototype` members, as in
+  // Redocly. The walk leaves out the ones that throw when they are called (`isUnsupportedKey`).
   let declared: PropTypeOrFunction = type.properties[name];
   if (declared === undefined) {
     declared = type.additionalProperties;

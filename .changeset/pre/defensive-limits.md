@@ -11,6 +11,6 @@ Limits for documents you did not write:
   remote documents, 256 MiB and 8,000,000 parsed nodes together. The largest real document we know
   is 71 MiB.
 - Nesting that is too deep (`SCHEMA_TOO_DEEP`), `$ref` cycles with no schema between
-  (`SCHEMA_REF_INVALID`), keys the loader cannot read such as `valueOf` or `constructor`
+  (`SCHEMA_REF_INVALID`), a key such as `valueOf` inside an `x-` extension or an example
   (`SCHEMA_KEY_UNSUPPORTED`) and YAML alias bombs (`SCHEMA_PARSE_FAILED`) fail with these typed
   errors instead of a crash or a hang.

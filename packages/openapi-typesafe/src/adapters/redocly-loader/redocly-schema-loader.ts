@@ -21,10 +21,10 @@ import type { OpenAPI3 } from "../../types.js";
 import { removeBundledMappingCopies, schemaKeysOf } from "./bundled-mapping-copies.js";
 import { repairBundledRefs } from "./bundled-ref-repair.js";
 import { withLoadedPlaceNamed } from "./invalid-value-places.js";
-import { lintTypesOf } from "./lint-types.js";
 import { loadedDocuments, localFilesRead } from "./loaded-documents.js";
 import { findMalformedRefs, malformedRefsError } from "./malformed-refs.js";
 import { pointMappingNamesAtSchemas } from "./mapping-schema-names.js";
+import { documentConfigOf } from "./node-types.js";
 import { assertOpenAPI3 } from "./openapi-version.js";
 import {
   type ComponentRenaming,
@@ -47,7 +47,6 @@ import {
 } from "./resolved-source.js";
 import { refCycleError, schemaInvalidError } from "./schema-load-errors.js";
 import { parseSchema, resolveSchemaSource } from "./schema-source.js";
-import { findUnsupportedKeys, unsupportedKeysError } from "./unsupported-keys.js";
 
 /**
  * The SchemaLoader port on Redocly 1.34 (ADR-005): parse any inherited source type, then lint and
@@ -78,18 +77,17 @@ async function rethrowDocumentError(
   if (error instanceof DocumentValueError) {
     throw withLoadedPlaceNamed(error, root, await loadedDocuments(root, resolver));
   }
-  if (error instanceof TypeError) {
-    const keys = findUnsupportedKeys(await loadedDocuments(root, resolver));
-    throw keys.length === 0 ? error : unsupportedKeysError(keys, error);
-  }
   throw error;
 }
 
 class RedoclySchemaLoader implements SchemaLoader {
   readonly #options: RedoclySchemaLoaderOptions;
+  /** The Redocly config of the options, with the node types the loader needs. */
+  readonly #redoc: RedoclyConfig;
 
   constructor(options: RedoclySchemaLoaderOptions) {
     this.#options = options;
+    this.#redoc = documentConfigOf(options.redoc);
   }
 
   async load(request: SchemaLoadRequest): Promise<LoadedSchema> {
@@ -161,7 +159,7 @@ class RedoclySchemaLoader implements SchemaLoader {
   ): Promise<OpenAPI3> {
     const rethrow = (error: unknown) => rethrowDocumentError(error, document, resolver);
     // Redocly leaves unhandled rejections behind when a `$ref` fails in two documents (ADR-031).
-    await checkRefsResolve(document, resolver, this.#options.redoc.styleguide).catch(rethrow);
+    await checkRefsResolve(document, resolver, this.#redoc.styleguide).catch(rethrow);
     if (shouldLint) {
       await this.#lint(document, resolver).catch(rethrow);
     }
@@ -172,9 +170,8 @@ class RedoclySchemaLoader implements SchemaLoader {
     const startedAt = this.#options.now();
     const problems = await lintDocument({
       document,
-      config: this.#options.redoc.styleguide,
+      config: this.#redoc.styleguide,
       externalRefResolver: resolver,
-      customTypes: lintTypesOf(document.parsed),
     });
     this.#report(problems, document.source.absoluteRef);
     this.#options.logger.debug("Linted schema", "lint", this.#options.now() - startedAt);
@@ -186,7 +183,7 @@ class RedoclySchemaLoader implements SchemaLoader {
     const componentKeys = componentKeysOf(document.parsed);
     // The lint resolver: documents it already loaded are not fetched again.
     const bundled = await bundle({
-      config: this.#options.redoc,
+      config: this.#redoc,
       dereference: false,
       doc: document,
       externalRefResolver: resolver,

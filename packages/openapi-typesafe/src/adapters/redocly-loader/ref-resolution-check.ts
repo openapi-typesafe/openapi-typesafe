@@ -8,8 +8,6 @@ import {
   type Config as RedoclyConfig,
 } from "@redocly/openapi-core";
 import { EXPECTED, invalidValueAt, textAt } from "../../domain/openapi/document-reads.js";
-import { InvalidValueError } from "../../domain/openapi/invalid-value-error.js";
-import { shownSource } from "./invalid-value-places.js";
 import {
   ANCHOR_REF,
   escapePointer,
@@ -24,9 +22,12 @@ import {
   type Ref,
   type RefStack,
   type ResolvedRef,
+  shownPointer,
   UNKNOWN_TYPE,
   type WalkType,
 } from "./ref-resolution-steps.js";
+import { segmentValue } from "./ref-targets.js";
+import { isUnsupportedKey, type UnsupportedKey, unsupportedKeysError } from "./unsupported-keys.js";
 
 /**
  * Redocly 1.34 resolves `$ref`s with `Promise.all` over the lookups it has started and stops at
@@ -38,9 +39,9 @@ import {
  * every lookup and then throws the first failure. The loader runs it before Redocly lints or
  * bundles, so Redocly only resolves documents in which no lookup fails. It walks the same nodes
  * with the same types and throws the same errors: the "Self-referencing circular pointer" Error,
- * the URIError of a malformed percent escape, and the TypeError of a key such as `valueOf`. Where
- * Redocly throws a TypeError for a value (`components:` without one, a number in a `mapping`), the
- * walk names the value instead.
+ * and the URIError of a malformed percent escape. Where Redocly throws a TypeError for a value
+ * (`components:` without one, a number in a `mapping`) or a key (`valueOf` under `x-`), the walk
+ * names the value or the key instead.
  */
 
 /** Redocly's type of `discriminator.mapping`, which reads each value as text. */
@@ -61,6 +62,8 @@ class RefResolutionWalk {
   /** Walked nodes per type name; a node walked again with the same type starts the same lookups. */
   readonly #seenNodes = new Map<string, WeakSet<object>>();
   readonly #lookups: Promise<void>[] = [];
+  /** The keys Redocly cannot walk, by document and pointer. */
+  readonly #unsupportedKeys = new Map<string, UnsupportedKey>();
 
   constructor(root: Document, resolver: BaseResolver, specExtension: WalkType) {
     this.root = root;
@@ -70,6 +73,17 @@ class RefResolutionWalk {
 
   isWalkedLikeUnknown(type: WalkType): boolean {
     return type === UNKNOWN_TYPE || type === this.specExtension;
+  }
+
+  addUnsupportedKey(found: UnsupportedKey): void {
+    this.#unsupportedKeys.set(found.source + found.pointer, found);
+  }
+
+  /** Fail when a walked document has a key that Redocly cannot walk. */
+  assertKeysSupported(): void {
+    if (this.#unsupportedKeys.size > 0) {
+      throw unsupportedKeysError([...this.#unsupportedKeys.values()]);
+    }
   }
 
   /** Wait for every lookup, including those started while waiting; return the first failure. */
@@ -147,12 +161,17 @@ class DocumentWalk {
     }
     for (const name of Object.keys(node)) {
       const value = (node as Record<string, unknown>)[name];
+      const pointer = joinPointer(absoluteRef, escapePointer(name));
+      if (isUnsupportedKey(type.properties, name, value)) {
+        this.#reportKey(name, pointer);
+        continue;
+      }
       const [propType, walked] = propertyType(type, name, value, this.#walk.specExtension);
       if (value === null && isNamedType(propType) && propType.name === MAPPING_TYPE) {
         throw invalidValueAt(node, name, EXPECTED.MAP);
       }
       if (isNamedType(propType) && typeof walked === "object") {
-        this.walk(walked, propType, joinPointer(absoluteRef, escapePointer(name)));
+        this.walk(walked, propType, pointer);
       }
     }
     if (isRef(node)) {
@@ -162,6 +181,12 @@ class DocumentWalk {
       const ref = { $ref: node.externalValue };
       this.#walk.track(this.#follow(this.#document, ref, { prev: null, node }), type);
     }
+  }
+
+  #reportKey(key: string, absolutePointer: string): void {
+    const source = this.#document.source.absoluteRef;
+    const pointer = shownPointer(absolutePointer.slice(source.length));
+    this.#walk.addUnsupportedKey({ key, pointer, source });
   }
 
   #walkItems(items: readonly unknown[], type: WalkType, absoluteRef: string): void {
@@ -199,15 +224,6 @@ class DocumentWalk {
     return found;
   }
 
-  /** The value a `$ref` pointer passes through: `null` has no members to read. */
-  #assertPassable(target: unknown, document: Document, nodePointer = "#/"): void {
-    if (target === null) {
-      const path = nodePointer.replace(/\/$/, "");
-      const source = shownSource(document.source.absoluteRef, this.#walk.root);
-      throw new InvalidValueError({ expected: EXPECTED.OBJECT, value: target }, { path, source });
-    }
-  }
-
   /** Follow the pointer segments; a `$ref` met on the way is resolved first. */
   async #followSegments(
     targetDocument: Document,
@@ -221,8 +237,8 @@ class DocumentWalk {
       if (typeof target !== "object") {
         return { resolved: true, node: undefined, document, nodePointer };
       }
-      this.#assertPassable(target, document, nodePointer);
-      const step = (target as Record<string, unknown>)[segment];
+      const { root } = this.#walk;
+      const step = segmentValue(target, segment, { document, nodePointer, root });
       if (step !== undefined) {
         target = step;
       } else if (isRef(target)) {
@@ -236,9 +252,9 @@ class DocumentWalk {
             nodePointer: resolved.nodePointer ?? nodePointer,
           };
         }
-        this.#assertPassable(resolved.node, document, resolved.nodePointer);
-        target = (resolved.node as Record<string, unknown>)[segment];
         nodePointer = resolved.nodePointer ?? nodePointer;
+        const node = resolved.node ?? null;
+        target = segmentValue(node, segment, { document, nodePointer, root });
       } else {
         return { resolved: true, node: undefined, document, nodePointer };
       }
@@ -286,4 +302,5 @@ export async function checkRefsResolve(
   if (failure !== undefined) {
     throw failure.reason;
   }
+  walk.assertKeysSupported();
 }

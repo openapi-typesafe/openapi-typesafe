@@ -56,6 +56,28 @@ resolver. A dependency patch (`pnpm patch`) does not reach users' installs. A pr
 - A Redocly config with preprocessors that add `$ref`s is checked as written, before the
   preprocessors run; Redocly resolves the added refs itself, as before.
 
+## Amendment (2026-12-30): node types without inherited members
+
+Redocly looks up the type of a key with `type.properties[key]` in a plain object. For a key named like
+a member of `Object.prototype` it finds that member. So a `$ref` under `constructor` or `toString`
+was taken for a scalar and replaced by a copy of its target, without end when a schema refers to
+itself there (the process ran out of memory), and `valueOf` and most others threw a `TypeError`.
+
+1. The check, the lint and the bundle get one set of node types (`node-types.ts`), made from Redocly's
+   after the user's config extended them. Each type's `properties` has an own `__proto__` entry with
+   the value `null`; Redocly copies the entries by assignment, which leaves its lookup table without
+   a prototype. No list of names is needed, and neither `Object.prototype` nor an object the user's
+   code shares is changed.
+2. Redocly makes the types of values it does not know (`x-` keys, examples, undefined keywords)
+   itself, and they cannot be replaced. A key that throws there is `SCHEMA_KEY_UNSUPPORTED`. The walk
+   of this check reports it where it meets it; the search of the documents after a `TypeError` is
+   gone.
+3. A `$ref` to a missing schema with such a name still resolves to the inherited member, as in
+   Redocly: the same text in an example is data and must not fail.
+
+Rejected: an own entry with the value `undefined` for each name. Redocly walks every listed property,
+so it would read the inherited member from each node.
+
 ## Review trigger
 
 A Redocly update changes `lib/resolve.js` (compare the port), the move to Redocly 2.x (ADR-005), or

@@ -93,7 +93,7 @@ is no object does: `Expected a string, received number at #/paths/~1a/get/operat
 4. **An operation without a value (`get:`) is no operation.** YAML's null means that the field is
    absent, and openapi-typescript 7.13 types the method as `never` from its CLI. Redocly's rules for
    operations read fields of it, so the lint gives it a type of its own that they do not visit
-   (`lint-types.ts`), for the default config and the user's.
+   (`node-types.ts`), for the default config and the user's.
 5. **Before the document is bundled the place is in the file that has the value**, which the message
    names (`at #/get/... in path.yaml`). After that it is the place that the `$ref`s lead to.
 

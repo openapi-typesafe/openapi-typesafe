@@ -98,6 +98,7 @@ describe("checkRefsResolve", () => {
       "a pointer through a ref to nothing",
       "    T: {$ref: '#/nope'}\n    A: {$ref: '#/components/schemas/T/x'}\n",
     ],
+    ["a pointer to an inherited member", "    A: {$ref: '#/components/schemas/constructor'}\n"],
     ["a missing file", "    A: {$ref: './missing.yaml#/A'}\n"],
     [
       "a ref through a missing file",
@@ -110,7 +111,6 @@ describe("checkRefsResolve", () => {
     ],
     ["a malformed escape", "    A: {$ref: '#/components/schemas/50%'}\n"],
     ["a malformed escape in an extension", "    A: {x-list: [{$ref: '#/a%'}]}\n"],
-    ["a key named like an Object method", "    A: {properties: {valueOf: {type: string}}}\n"],
   ])(
     "checkRefsResolve with %s has the outcome of Redocly's resolveDocument",
     async (_name, schemas) => {
@@ -129,6 +129,17 @@ describe("checkRefsResolve", () => {
     expect(redocly).toContain("TypeError");
     expect(check).toBe(
       "OpenAPITypesafeError: Expected an object, received null at #/components/schemas/N/properties/p",
+    );
+  });
+
+  it("checkRefsResolve with a key named like an Object method in an extension names the key", async () => {
+    const schemas = "    A: {x-a#: {'b/c%': {valueOf: 1}}}\n";
+
+    const { check, redocly } = await outcomes(documentWithSchemas(schemas));
+
+    expect(redocly).toContain("TypeError");
+    expect(check).toContain(
+      '"valueOf" at #/components/schemas/A/x-a%23/b~1c%25/valueOf in /api/openapi.yaml',
     );
   });
 

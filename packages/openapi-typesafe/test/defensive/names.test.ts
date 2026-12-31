@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { UNSUPPORTED_KEYS } from "../../src/adapters/redocly-loader/unsupported-keys.js";
 import { documentWith, generateCompiling, generationFailure } from "./defensive-helpers.js";
 
 /** Names that are special to JavaScript objects or reserved in TypeScript. */
@@ -108,15 +107,24 @@ describe("names", () => {
     await generateCompiling(documentWith({}, { "/名前/{class}/🚀": { get: operation } }));
   });
 
-  it.each([...UNSUPPORTED_KEYS])("%s as a property name fails with SCHEMA_KEY_UNSUPPORTED", async (key) => {
-    const error = await generationFailure(documentWith({ Holder: objectWith([key]) }));
+  it.each(["x-meta", "example", "unknownKeyword"])(
+    "a key named like an Object method under %s fails with SCHEMA_KEY_UNSUPPORTED, which lists each",
+    async (holder) => {
+      const value = { valueOf: { type: "string" }, inner: { hasOwnProperty: 1 } };
+      const error = await generationFailure(documentWith({ Holder: { type: "object", [holder]: value } }));
 
-    expect(error).toMatchObject({
-      code: "SCHEMA_KEY_UNSUPPORTED",
-      details: { keys: [{ key, pointer: `#/components/schemas/Holder/properties/${key}` }] },
-    });
-    expect(error.cause).toBeInstanceOf(TypeError);
-  });
+      const pointer = `#/components/schemas/Holder/${holder}`;
+      expect(error).toMatchObject({
+        code: "SCHEMA_KEY_UNSUPPORTED",
+        details: {
+          keys: [
+            { key: "valueOf", pointer: `${pointer}/valueOf` },
+            { key: "hasOwnProperty", pointer: `${pointer}/inner/hasOwnProperty` },
+          ],
+        },
+      });
+    },
+  );
 
   it("an unsupported key in a value Redocly does not walk generates", async () => {
     const holder = { type: "object", default: { valueOf: 1 }, const: { hasOwnProperty: 1 } };
