@@ -100,6 +100,18 @@ describe("schema $refs to optional properties with the ref-pointers fix", () => 
     expect(aliasOf(output, "Note")).toBe('components["schemas"]["Contact"]["note"]');
   });
 
+  it("openapiTS with the fix reads a property next to a $ref to a schema without properties", async () => {
+    const schemas = {
+      Target: { patternProperties: {} },
+      Owner: { ...ref("Target"), properties: { status: {} } },
+      R: ref("Owner/properties/status"),
+    };
+
+    const output = await generate(schemas, { fix: ["ref-pointers"] });
+
+    expect(aliasOf(output, "R")).toContain('components["schemas"]["Owner"]["status"]');
+  });
+
   it("openapiTS without the fix keeps the pointer of an optional property", async () => {
     const output = await generate(schemas);
 
