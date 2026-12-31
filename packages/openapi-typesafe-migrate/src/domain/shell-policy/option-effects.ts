@@ -1,6 +1,6 @@
-import type { ExtraSchemaReason } from "../extra-schema-step.js";
 import { REMOVED_OPTIONS, TYPESAFE_OPTIONS } from "../generator-options.js";
 import { FLAG_RENAMES } from "../package-names.js";
+import { optionsOfWord } from "./written-options.js";
 
 /** What the options of the generator do with the word after them, in both generators. */
 
@@ -23,7 +23,7 @@ export interface OptionEffect {
    */
   readonly takes: "any" | "true-or-false" | "none" | "unread";
   /** Why openapi-typescript 7 took the word all the same, where it did. */
-  readonly lost?: Extract<ExtraSchemaReason, { option: string }>["kind"];
+  readonly lost?: "value-of-unknown-option" | "value-of-boolean-option";
 }
 
 const TAKES_VALUE: OptionEffect = { takes: "any" };
@@ -58,6 +58,11 @@ function afterLongOption(option: string): OptionEffect {
 
 /** What a group of short options does: openapi-typesafe reads each letter as an option. */
 function afterLetters(letters: string): OptionEffect {
+  // openapi-typesafe stops at a letter after `-o` or `-c` (refused-flags.ts), and the word after
+  // such a group (`-ct redocly.yaml`) is the value of that letter, not a schema.
+  if (optionsOfWord(`${SHORT_PREFIX}${letters}`).beforeLetter !== undefined) {
+    return TAKES_VALUE;
+  }
   const options = Array.from(letters, (letter) => `${SHORT_PREFIX}${letter}`);
   const last = options.at(-1) ?? "";
   if (REMOVED_OPTIONS.has(last)) {

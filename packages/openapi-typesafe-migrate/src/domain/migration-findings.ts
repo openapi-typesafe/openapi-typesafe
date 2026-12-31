@@ -1,3 +1,4 @@
+import type { ApiSettingsStep } from "./api-settings-step.js";
 import type { CatalogStep } from "./catalog-step.js";
 import type { ConfigNameStep } from "./config-name-step.js";
 import type { ExtraSchemaStep } from "./extra-schema-step.js";
@@ -5,7 +6,9 @@ import type { GuardedRunStep } from "./guarded-run-step.js";
 import type { KeptPackageStep, KeptProgramStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { OlderPackagesStep } from "./older-packages.js";
+import type { OlderToolchainStep } from "./older-toolchain.js";
 import type { OuterDeclarationStep } from "./outer-declaration-step.js";
+import type { RefusedFlagStep } from "./refused-flag-step.js";
 import type { RemovedOptionStep } from "./removed-option-step.js";
 import type { ProvenRename } from "./rename-proof.js";
 import type { SourcePathStep } from "./source-path-steps.js";
@@ -14,8 +17,8 @@ import type { CallerFlags, VariableFlagStep } from "./variable-flag-steps.js";
 /**
  * What a migration found in one file: changes it made, and steps it leaves to the user. Both are
  * closed sets of facts, not text; the report turns them into messages (application/report.ts).
- * They quote the project as written; the report and the log hide the credentials of the URLs in
- * them (domain/url-credentials.ts).
+ * They quote the project as written; the report and the log hide the secrets of the URLs in
+ * them (domain/url-secrets.ts).
  */
 
 /** A place in a text, 1-based. */
@@ -118,6 +121,7 @@ export type ManualStep =
   | { readonly kind: "peer-dependency-renamed"; readonly name: string }
   | { readonly kind: "spec-kept"; readonly name: string; readonly spec: string }
   | OlderPackagesStep
+  | OlderToolchainStep
   | OuterDeclarationStep
   /** A dependency under an original name whose spec points at a local package. */
   | {
@@ -138,6 +142,7 @@ export type ManualStep =
   /** A package manager setting (not an override) that names an old package. */
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
   | ConfigNameStep
+  | ApiSettingsStep
   | KeptProgramStep
   | VariableFlagStep
   /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
@@ -178,6 +183,7 @@ export type ManualStep =
    */
   | { readonly kind: "old-flag-left"; readonly location: string; readonly flag: string }
   | RemovedOptionStep
+  | RefusedFlagStep
   | ExtraSchemaStep
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,

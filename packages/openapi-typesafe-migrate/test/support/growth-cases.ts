@@ -10,7 +10,7 @@ import { isGroupOrderFree } from "../../src/domain/make-include-order.js";
 import { readMakeLines } from "../../src/domain/make-lines.js";
 import { makefileMigrator, migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { migrateCommandLines } from "../../src/domain/script-migration.js";
-import { hideUrlCredentials } from "../../src/domain/url-credentials.js";
+import { hideUrlSecrets } from "../../src/domain/url-secrets.js";
 import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
@@ -556,11 +556,19 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "schemes without an authority end": {
     base: 5000,
-    run: (size) => hideUrlCredentials("a://".repeat(size)).length,
+    run: (size) => hideUrlSecrets("a://".repeat(size)).length,
   },
   "an authority with many @": {
     base: 5000,
-    run: (size) => hideUrlCredentials(`https://${"u@".repeat(size)}host/x`).length,
+    run: (size) => hideUrlSecrets(`https://${"u@".repeat(size)}host/x`).length,
+  },
+  "URLs in one word whose authorities do not parse": {
+    base: 5000,
+    run: (size) => hideUrlSecrets("a://b:c/".repeat(size)).length,
+  },
+  "URLs with a query and no user info": {
+    base: 5000,
+    run: (size) => hideUrlSecrets("a://b?c ".repeat(size)).length,
   },
   "script tags that are never closed": {
     base: 5000,

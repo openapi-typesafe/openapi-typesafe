@@ -91,6 +91,14 @@ const letterSpellings = (letter: string): string[] => [
   `${LONG_PREFIX}${letter}`,
 ];
 
+/** The options that name a file, as written, each with its long name. */
+export const LOCATION_OPTIONS: ReadonlyMap<string, "output" | "redocly"> = new Map([
+  ...[...longSpellings("output"), ...letterSpellings("o")].map((name) => [name, "output"] as const),
+  ...[...longSpellings("redocly"), ...letterSpellings("c")].map(
+    (name) => [name, "redocly"] as const,
+  ),
+]);
+
 const withArity = (names: readonly string[], arity: OptionArity) =>
   names.map((name) => [name, arity] as const);
 
@@ -147,6 +155,23 @@ export const REMOVED_OPTIONS: ReadonlyMap<string, RemovedOptionReplacement> = ne
   ),
   ...REMOVED_SHORT_OPTIONS,
 ]);
+
+/** The options of the command line that no API of a Redocly config sets, or that do nothing. */
+const COMMAND_ONLY_OPTIONS: ReadonlySet<string> = new Set([
+  ...["help", "version", "check", "content-never"],
+  // openapi-typescript 7 read `output` too, and the config cannot name itself.
+  ...["output", "redocly"],
+]);
+
+/**
+ * The settings of an API in a Redocly config (`x-openapi-ts`) that openapi-typesafe applies and
+ * openapi-typescript 7 ignored, in both spellings: its options, but for those above.
+ */
+export const API_SETTINGS: ReadonlySet<string> = new Set(
+  [...TYPESAFE_VALUE_OPTIONS, ...TYPESAFE_BOOLEAN_OPTIONS]
+    .filter((name) => !COMMAND_ONLY_OPTIONS.has(name))
+    .flatMap((name) => [name, camelCase(name)]),
+);
 
 /** The options that take the next word as their value: a variable there is a path or a header. */
 export const GENERATOR_VALUE_OPTIONS: ReadonlySet<string> = new Set(

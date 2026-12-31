@@ -148,7 +148,7 @@ const SHELL_CASES: readonly Case[] = [
   [
     "a value joined from references that branches set",
     {
-      "gen.sh": `B0=--alphabetize\n[ "$1" ] && B0=--redocly\nFLAGS="\${B0} -x"\n${RUN}\n`,
+      "gen.sh": `B0=--alphabetize\n[ "$1" ] && B0=--root-types\nFLAGS="\${B0} -x"\n${RUN}\n`,
     },
     "gen.sh",
     "renamed",

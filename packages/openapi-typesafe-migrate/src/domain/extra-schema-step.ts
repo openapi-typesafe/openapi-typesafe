@@ -2,6 +2,11 @@
 export type ExtraSchemaReason =
   /** It was the value of an option that openapi-typesafe does not know, which gets none. */
   | { readonly kind: "value-of-unknown-option"; readonly option: string }
+  /**
+   * The same, where the command has no other schema: openapi-typesafe runs with this one. It may
+   * be the schema that openapi-typescript 7 missed, or the value of the option.
+   */
+  | { readonly kind: "schema-after-unknown-option"; readonly option: string }
   /** It was the value of a boolean option, which takes only `true` or `false`. */
   | { readonly kind: "value-of-boolean-option"; readonly option: string }
   /** It stood after the first schema, the only one openapi-typescript 7 read. */

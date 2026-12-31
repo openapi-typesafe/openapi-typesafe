@@ -296,8 +296,12 @@ file, a name of its own for each run (`.<run>.openapi-typesafe-migrate.tmp`). Th
 that `.gitignore` ignores, only from a folder where it writes). It is not certain where the file
 comes from another machine, container or start of the system, or where its process id is in use
 again: then the file stays, blocks nothing, and the report names it under "Skipped".
-The report and the log show a URL with credentials (`git+https://<token>@…`) as
-`git+https://***@…`; the file keeps it as written.
+The report and the log hide what may be secret in a URL, and the file keeps it as written:
+`https://<user>:<password>@host/a.yaml?sig=<key>` is shown as `https://***@host/a.yaml?***`. They do
+not hide a password with an unescaped `/` after a part that reads as a port
+(`https://user:12/word@host`) or as a whole host (`https://to/ken@host`), because such a URL has no
+password for any program: write the `/` as `%2F`. A secret in the path or after `#`, or outside a
+URL, is shown too.
 
 ## What it leaves to you
 
@@ -342,6 +346,16 @@ gets no step unless a command of the project runs it (`sh run.log`, `make -f run
   schema (`--prettier-config .prettierrc`, `--export-type type`), a second schema, and a word that may
   give several (`specs/*.yaml`, `$^` of a make rule): the new generator stops at them. A word that a
   script passes on from its caller (`"$@"`) is not listed;
+- a flag that openapi-typescript 7 took and openapi-typesafe refuses: a boolean flag with another value
+  than `true` or `false` (`--enum=1`, `-t=yes`), `--no-output`, an empty `-o ''`, a letter right after
+  `-o` or `-c` (`-ct redocly.yaml`), and `--check` of a schema with no `--output`. A flag at the end of
+  a command with its value missing is not listed, since a caller may add the value;
+- the settings under `x-openapi-ts` of an API in `redocly.yaml` other than `output`:
+  openapi-typescript 7 ignored them and openapi-typesafe applies them, so `enum: true` there changes
+  the types. One step per file, with the lines, where the project moves its generator;
+- a `package.json` that installs the generator with a `typescript` range that has no version from 5.4
+  on (`~5.2.0`), or an `engines.node` range that has none from 22.12 on (`^20`): openapi-typesafe
+  needs those. The tool does not look at a catalog, a lockfile, `.nvmrc` or the Node.js of a CI job;
 - a pnpm `package.json5` that names an old package: the tool does not read JSON5, so rename the
   packages and the command there by hand, or write it as `package.json` and run the tool again;
 - `npx openapi-typescript@<version>`, and pinned old packages in install commands

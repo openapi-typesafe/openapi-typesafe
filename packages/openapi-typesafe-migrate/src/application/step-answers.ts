@@ -76,6 +76,7 @@ const ANSWER_RULES: AnswerRules = {
   "peer-dependency-renamed": field,
   "spec-kept": field,
   "older-packages": field,
+  "older-toolchain": field,
   "outer-manifest-declares": field,
   "local-package": field,
   "override-names-package": field,
@@ -84,6 +85,7 @@ const ANSWER_RULES: AnswerRules = {
   "import-map-not-editable": field,
   "old-peer-needed": field,
   "pattern-names-package": ({ name }) => names(name),
+  "api-settings-apply": nothing,
   "config-names-package": (step) => names(...step.names),
   "versioned-command": (step) => keptGenerator(step.flags ?? []),
   "pinned-package": (step) => ({
@@ -107,6 +109,7 @@ const ANSWER_RULES: AnswerRules = {
   "split-flag": ({ flag }) => flags([flag]),
   "old-flag-left": ({ flag }) => flags([flag]),
   "removed-option": nothing,
+  "refused-flag": nothing,
   "extra-schema": nothing,
   "shared-container-text": renamed,
   "included-text-differs": renamed,

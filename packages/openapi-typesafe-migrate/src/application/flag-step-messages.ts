@@ -5,6 +5,7 @@ import type { RemovedOptionReplacement } from "../domain/generator-options.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../domain/package-names.js";
 import type { VariableFlagStep } from "../domain/variable-flag-steps.js";
+import { refusedFlagMessage } from "./refused-flag-message.js";
 import { splitFlagNote } from "./written-pieces-text.js";
 
 /** The messages of the steps about old flags that the tool kept where they are written. */
@@ -157,6 +158,12 @@ function extraSchemaMessage({ location, word, reason }: ExtraSchemaStep): string
         `${location}: ${word} was the value of ${reason.option}, an option that openapi-typesafe ` +
         `does not have; ${EXTRA_SCHEMA_NOTE} remove ${reason.option} and ${word}`
       );
+    case "schema-after-unknown-option":
+      return (
+        `${location}: ${word} was the value of ${reason.option}, an option that openapi-typesafe ` +
+        `does not have; openapi-typesafe reads it as the schema: where it is the schema, remove ` +
+        `only ${reason.option}, else remove both`
+      );
     case "value-of-boolean-option":
       return (
         `${location}: openapi-typescript 7 took ${word} as the value of ${reason.option}, which ` +
@@ -182,11 +189,12 @@ type FlagStep =
   | VariableFlagStep
   | Extract<
       ManualStep,
-      { kind: "split-flag" | "old-flag-left" | "removed-option" | "extra-schema" }
+      { kind: "split-flag" | "old-flag-left" | "removed-option" | "refused-flag" | "extra-schema" }
     >;
 
 const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "removed-option",
+  "refused-flag",
   "extra-schema",
   "flags-in-variable",
   "variable-not-only-generator",
@@ -275,6 +283,9 @@ export function flagStepMessage(step: FlagStep): string {
   if (step.kind === "removed-option") {
     const replacement = REPLACEMENT_NOTES[step.replacement];
     return `${step.location}: ${step.option} ${REMOVED_OPTION_NOTE} ${replacement}`;
+  }
+  if (step.kind === "refused-flag") {
+    return refusedFlagMessage(step);
   }
   if (step.kind === "extra-schema") {
     return extraSchemaMessage(step);

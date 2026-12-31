@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { manualStepMessage } from "../../src/application/manual-step-messages.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import type { ManualStep } from "../../src/domain/migration-findings.js";
+import type { FlagRefusal } from "../../src/domain/refused-flag-step.js";
 
 /**
  * The full text of each variant of the steps about old flags and kept old names: a removed
@@ -33,6 +34,14 @@ const KEPT_FLAGS =
 const UNSEEN =
   "may hold old flags that the tool cannot see, so the new generator could get one: rename " +
   "the name together with the old flags it holds";
+
+const REFUSED = "openapi-typescript 7 took it, openapi-typesafe stops with an error at it";
+const refused = (flag: string, reason: FlagRefusal): ManualStep => ({
+  kind: "refused-flag",
+  location: "gen.sh:1",
+  flag,
+  reason,
+});
 
 const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
   [
@@ -66,6 +75,51 @@ const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
     "gen.sh:1: .prettierrc was the value of --prettier-config, an option that openapi-typesafe " +
       "does not have; openapi-typesafe reads it as a schema, so the command fails: remove " +
       "--prettier-config and .prettierrc",
+  ],
+  [
+    "the only schema, after an option the new generator does not know",
+    {
+      kind: "extra-schema",
+      location: "gen.sh:1",
+      word: "a.yaml",
+      reason: { kind: "schema-after-unknown-option", option: "--silent" },
+    },
+    "gen.sh:1: a.yaml was the value of --silent, an option that openapi-typesafe does not have; " +
+      "openapi-typesafe reads it as the schema: where it is the schema, remove only --silent, " +
+      "else remove both",
+  ],
+  [
+    "a boolean flag with a value",
+    refused("--enum=1", { kind: "boolean-value", option: "--enum" }),
+    `gen.sh:1: --enum=1: ${REFUSED}; a boolean flag takes no value, or =true or =false: write ` +
+      "--enum to turn it on, or --enum=false to turn it off",
+  ],
+  [
+    "a negated flag with a value",
+    refused("--no-enum=true", { kind: "negated-with-value", option: "--enum" }),
+    `gen.sh:1: --no-enum=true: ${REFUSED}; a --no- form takes no value: remove the value`,
+  ],
+  [
+    "a negated flag that takes a value",
+    refused("--no-output", { kind: "negated-value-flag", option: "--output" }),
+    `gen.sh:1: --no-output: ${REFUSED}; --output takes a value and has no --no- form: remove the flag`,
+  ],
+  [
+    "a letter after a flag that takes a value",
+    refused("-ct", { kind: "letter-after-value-flag", option: "-c" }),
+    `gen.sh:1: -ct: ${REFUSED}; -c takes a value, so no letter may stand right after it: write -c, ` +
+      "a space and its value, and the other short flags apart from it",
+  ],
+  [
+    "a file flag with no value",
+    refused("-o", { kind: "empty-location", option: "-o" }),
+    `gen.sh:1: -o: ${REFUSED}; -o has no value: give it a file, or remove it`,
+  ],
+  [
+    "a check with nothing to compare",
+    refused("--check", { kind: "check-without-output" }),
+    `gen.sh:1: --check: ${REFUSED}; it needs the file to compare the types with: add --output ` +
+      "<file>, unless the apis of redocly.yaml name their outputs",
   ],
   [
     "the value openapi-typescript 7 gave a boolean option",
