@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import createFetchClient from "openapi-typesafe-fetch";
 import type { ReactNode } from "react";
@@ -56,6 +56,28 @@ describe("useInfiniteQuery edge cases", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(urls[0]?.search).toBe("?cursor=0");
+    expect(result.current.data?.pages).toEqual([{ items: [1] }]);
+  });
+
+  it("useInfiniteQuery keeps the default placeholderData of the QueryClient", async () => {
+    const { client } = createRecordingClient(() => Response.json({ items: [1] }));
+    const queries = { retry: false, placeholderData: keepPreviousData };
+    const queryClient = new QueryClient({ defaultOptions: { queries } });
+    const { result, rerender } = renderHook(
+      ({ pageParamName }) =>
+        client.useInfiniteQuery("get", "/items", {}, { ...PAGE_OPTIONS, pageParamName }),
+      {
+        initialProps: { pageParamName: "cursor" },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    rerender({ pageParamName: "offset" });
+
+    expect(result.current.isPlaceholderData).toBe(true);
     expect(result.current.data?.pages).toEqual([{ items: [1] }]);
   });
 
