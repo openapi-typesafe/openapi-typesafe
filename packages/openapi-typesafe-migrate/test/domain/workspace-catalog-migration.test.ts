@@ -139,7 +139,7 @@ describe("migrateWorkspaceCatalogs", () => {
     ]);
   });
 
-  it("migrateWorkspaceCatalogs hides URL credentials in the findings, not in the file", () => {
+  it("migrateWorkspaceCatalogs keeps the credentials of a URL in the file", () => {
     const text = "catalog:\n  openapi-fetch: https://u:SECRET@npm.acme/x.tgz\n";
 
     const migrated = migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE);
@@ -148,7 +148,11 @@ describe("migrateWorkspaceCatalogs", () => {
       "catalog:\n  openapi-typesafe-fetch: https://u:SECRET@npm.acme/x.tgz\n",
     );
     expect(migrated.manualSteps).toEqual([
-      { kind: "spec-kept", name: "openapi-typesafe-fetch", spec: "https://***@npm.acme/x.tgz" },
+      {
+        kind: "spec-kept",
+        name: "openapi-typesafe-fetch",
+        spec: "https://u:SECRET@npm.acme/x.tgz",
+      },
     ]);
   });
 

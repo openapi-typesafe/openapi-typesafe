@@ -11,6 +11,7 @@ import type {
 import { renderReport } from "../application/report.js";
 import { FileReadingBugError } from "../application/tool-bugs.js";
 import { terminalSafeText } from "../domain/terminal-text.js";
+import { hideUrlCredentials } from "../domain/url-credentials.js";
 import { type CliRequest, parseCliArguments } from "./cli-arguments.js";
 import {
   HELP_TEXT,
@@ -146,7 +147,7 @@ async function runMigration(
     const message = errorMessage(error);
     logger.warn("migration_failed", { root, message });
     // The message of a failed read or parse quotes a file name or text of the project.
-    dependencies.writeStderr(`${terminalSafeText(failureText(error))}\n`);
+    dependencies.writeStderr(`${terminalSafeText(hideUrlCredentials(failureText(error)))}\n`);
     return EXIT_CODES.failure;
   } finally {
     dependencies.writeStdout(logNote(path));

@@ -14,8 +14,8 @@ import type { CallerFlags, VariableFlagStep } from "./variable-flag-steps.js";
 /**
  * What a migration found in one file: changes it made, and steps it leaves to the user. Both are
  * closed sets of facts, not text; the report turns them into messages (application/report.ts).
- * They go to the report and the log, so a version spec in them has its URL credentials hidden
- * (domain/url-credentials.ts).
+ * They quote the project as written; the report and the log hide the credentials of the URLs in
+ * them (domain/url-credentials.ts).
  */
 
 /** A place in a text, 1-based. */

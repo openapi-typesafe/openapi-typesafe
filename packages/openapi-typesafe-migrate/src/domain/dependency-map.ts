@@ -5,7 +5,6 @@ import { migrateNpmSpec } from "./npm-alias.js";
 import { type OlderPackage, olderPackage, olderPackagesSteps } from "./older-packages.js";
 import { PACKAGE_RENAMES, renamedSpecifier } from "./package-names.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
-import { hideUrlCredentials } from "./url-credentials.js";
 import { isLocalPackageSpec, migrateVersionSpec } from "./version-spec.js";
 
 /**
@@ -143,7 +142,7 @@ function migrateAlias(entry: SpecEntry, { map, version, findings }: MapContext):
   }
   findings.edits.push(entry.spec.replace(migrated.spec));
   noteOlderPackage(entry.name, entry.spec.value, findings);
-  const spec = hideUrlCredentials(migrated.spec);
+  const { spec } = migrated;
   findings.changes.push({ kind: "alias-renamed", field: mapLabel(map), name: entry.name, spec });
   if (migrated.isReported) {
     findings.manualSteps.push({ kind: "spec-kept", name: entry.name, spec });
@@ -176,9 +175,9 @@ function migrateEntry(
   if (migrated.spec !== old) {
     findings.edits.push(spec.replace(migrated.spec));
   }
-  findings.changes.push(renamedChange(map, entry.name, to, hideUrlCredentials(migrated.spec)));
+  findings.changes.push(renamedChange(map, entry.name, to, migrated.spec));
   if (migrated.isReported) {
-    findings.manualSteps.push({ kind: "spec-kept", name: to, spec: hideUrlCredentials(old) });
+    findings.manualSteps.push({ kind: "spec-kept", name: to, spec: old });
   }
   if (map.kind === "dependencies" && map.field === PEER_FIELD) {
     findings.manualSteps.push({ kind: "peer-dependency-renamed", name: to });

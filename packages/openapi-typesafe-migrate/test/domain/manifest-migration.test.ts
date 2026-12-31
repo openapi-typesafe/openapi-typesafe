@@ -264,17 +264,16 @@ describe("migratePackageManifest", () => {
     ]);
   });
 
-  it("migratePackageManifest hides URL credentials in the findings, not in the file", () => {
+  it("migratePackageManifest keeps the credentials of a URL in the file", () => {
     const spec = "git+https://ghp_SECRET@github.com/acme/openapi-fetch.git";
     const text = manifest({ dependencies: { "openapi-fetch": spec } });
 
     const migrated = migratePackageManifest(text, "1.0.0");
 
     expect(migrated.text).toBe(manifest({ dependencies: { "openapi-typesafe-fetch": spec } }));
-    const hidden = "git+https://***@github.com/acme/openapi-fetch.git";
-    expect(migrated.changes).toEqual([expect.objectContaining({ spec: hidden })]);
+    expect(migrated.changes).toEqual([expect.objectContaining({ spec })]);
     expect(migrated.manualSteps).toEqual([
-      { kind: "spec-kept", name: "openapi-typesafe-fetch", spec: hidden },
+      { kind: "spec-kept", name: "openapi-typesafe-fetch", spec },
     ]);
   });
 

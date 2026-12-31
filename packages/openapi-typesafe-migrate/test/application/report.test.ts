@@ -57,6 +57,26 @@ describe("renderReport", () => {
     expect(report.split("\n").some((line) => line.startsWith("::error"))).toBe(false);
   });
 
+  it("renderReport hides the credentials of URLs in changes, steps and paths", () => {
+    const url = "https://user:SECRET@h.io/a.yaml";
+    const file: FileReport = {
+      path: url,
+      isChanged: true,
+      changes: [{ kind: "alias-renamed", field: "dependencies", name: "client", spec: url }],
+      manualSteps: [
+        { kind: "old-name-in-command", location: "ci.sh:1", word: url, blockedBy: url },
+        { kind: "import-map-not-editable", reference: url },
+      ],
+    };
+
+    const report = renderReport(
+      migration([file], [{ path: url, reason: { kind: "outside-root" } }]),
+    );
+
+    expect(report).not.toContain("SECRET");
+    expect(report.split("https://***@h.io/a.yaml").length).toBeGreaterThan(6);
+  });
+
   it("renderReport lists changes, manual steps and next steps of a dry run", () => {
     expect(renderReport(migration(REPORTS))).toMatchSnapshot();
   });
