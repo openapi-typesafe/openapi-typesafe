@@ -1,5 +1,6 @@
 import {
   createGitFileList,
+  type GitChanges,
   type GitEnvironment,
   type GitFileList,
 } from "../../src/adapters/git-file-list/git-file-list.js";
@@ -11,7 +12,7 @@ export function createRealGitFileList(
   projectRoot: string,
   environment: GitEnvironment = process.env,
   gitProcess?: GitProcess,
-): GitFileList {
+): GitFileList & GitChanges {
   return createGitFileList({
     environment,
     platform: process.platform,

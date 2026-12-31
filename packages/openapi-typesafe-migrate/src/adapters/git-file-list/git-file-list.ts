@@ -1,3 +1,4 @@
+import type { UncommittedFiles } from "../../application/ports.js";
 import {
   findGitExecutable,
   findWorkTree,
@@ -13,6 +14,7 @@ import {
   hardenedInvocation,
   spawnGitProcess,
 } from "./git-process.js";
+import { uncommittedFiles } from "./git-status.js";
 
 export type { GitEnvironment } from "./git-process.js";
 
@@ -29,6 +31,12 @@ export interface GitFileList {
   list(directory: string): Promise<GitListing>;
   /** The root folder of the repository that `directory` is in, or undefined for none. */
   workTree(directory: string): Promise<string | undefined>;
+}
+
+/** Counts the files of a directory with uncommitted changes. */
+export interface GitChanges {
+  /** The log of the tool at `logPath` does not count; a directory in no repository has none. */
+  uncommittedFiles(directory: string, logPath: string): Promise<UncommittedFiles>;
 }
 
 /**
@@ -100,7 +108,7 @@ export interface GitFileListOptions {
   readonly process?: GitProcess;
 }
 
-class HardenedGitFileList implements GitFileList {
+class HardenedGitFileList implements GitFileList, GitChanges {
   readonly #host: GitHost;
   readonly #process: GitProcess;
   /** PATH is searched once, on the first listing. */
@@ -126,6 +134,21 @@ class HardenedGitFileList implements GitFileList {
     return executable === undefined ? undefined : this.#workTreeOf(directory, executable);
   }
 
+  async uncommittedFiles(directory: string, logPath: string): Promise<UncommittedFiles> {
+    const executable = await this.#git();
+    const workTree =
+      executable === undefined ? undefined : await this.#workTreeOf(directory, executable);
+    if (executable === undefined || workTree === undefined) {
+      return { kind: "counted", count: 0 };
+    }
+    const { environment } = this.#host;
+    return uncommittedFiles(
+      { executable, directory, environment, workTree },
+      this.#process,
+      logPath,
+    );
+  }
+
   #git(): Promise<string | undefined> {
     this.#executable ??= findGitExecutable(this.#host);
     return this.#executable;
@@ -147,6 +170,6 @@ class HardenedGitFileList implements GitFileList {
  * hardening): git by its absolute path from a PATH folder outside the project, with the folder
  * whose `.git` git takes as the repository of the listed directory as the work tree.
  */
-export function createGitFileList(options: GitFileListOptions): GitFileList {
+export function createGitFileList(options: GitFileListOptions): GitFileList & GitChanges {
   return new HardenedGitFileList(options);
 }

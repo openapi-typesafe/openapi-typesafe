@@ -39,6 +39,8 @@ export interface MigrateProjectInput {
   readonly version: string;
   /** Write the changed files; without it the migration only reports (dry run). */
   readonly isWrite: boolean;
+  /** Called once before the first file is written, and not when none is. */
+  readonly beforeWrite?: () => Promise<void>;
 }
 
 export type { WriteOutcome } from "./project-writes.js";
@@ -297,9 +299,10 @@ export async function migrateProject(
 ): Promise<ProjectMigration> {
   const listing = await dependencies.files.listFiles();
   const paths = [...listing.files].sort();
-  dependencies.logger.info("migration_started", { fileCount: paths.length, ...input });
+  const { version, isWrite, beforeWrite } = input;
+  dependencies.logger.info("migration_started", { fileCount: paths.length, version, isWrite });
   const files = new UnlistedReads(dependencies.files);
-  const plan = await planProject(paths, { ...dependencies, files }, input.version);
+  const plan = await planProject(paths, { ...dependencies, files }, version);
   const unread = files.tooLargeFiles().map(({ path, limitBytes }) => {
     const reason: SkipReason = { kind: "unlisted-too-large", limitBytes };
     dependencies.logger.warn("unlisted_file_too_large", { path, limitBytes });
@@ -309,8 +312,8 @@ export async function migrateProject(
   const hasBug = plan.skipped.some(({ reason }) => reason.kind === "migration-bug");
   const changed = changedFiles(plan.files);
   const { logger } = dependencies;
-  const write: WriteOutcome = input.isWrite
-    ? await writeFiles({ changed, hasBug, files: dependencies.files, logger })
+  const write: WriteOutcome = isWrite
+    ? await writeFiles({ changed, hasBug, files: dependencies.files, beforeWrite, logger })
     : { kind: "dry-run" };
   dependencies.logger.info("migration_finished", {
     changedFiles: plan.files.length,

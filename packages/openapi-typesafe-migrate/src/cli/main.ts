@@ -67,6 +67,7 @@ const dependencies: CliDependencies = {
   inspectRoot: inspectProjectRoot,
   createFiles: (root, logger) =>
     createNodeProjectFiles(root, { git: createGit(root), logger, replacer }),
+  uncommittedFiles: (root, logPath) => createGit(root).uncommittedFiles(root, logPath),
   createLogger,
   rewriter: createTypescriptCallbackRewriter(),
   scanner: createTypescriptStringScanner(),

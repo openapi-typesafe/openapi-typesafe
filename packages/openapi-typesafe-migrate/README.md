@@ -8,7 +8,8 @@ npx openapi-typesafe-migrate          # report what would change
 npx openapi-typesafe-migrate --write  # change the files
 ```
 
-Run it in the project root, with a clean git tree, so you can review the diff.
+Run it in the project root, with a clean git tree, so you can review the diff. With `--write` in a git
+tree that has uncommitted changes, it says so once on stderr before it writes, and goes on.
 
 > **Release candidate.** The current version is a 1.0.0 release candidate (`1.0.0-rc.N`);
 > names and output can still change before 1.0.0.

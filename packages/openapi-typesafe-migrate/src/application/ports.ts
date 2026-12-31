@@ -52,6 +52,14 @@ export type FileWrite =
 /** What the path given as the project folder is. */
 export type ProjectRootState = "directory" | "missing" | "not-a-directory";
 
+/**
+ * How many files of the project have changes that git does not hold in a commit, untracked files
+ * too; none outside a git repository.
+ */
+export type UncommittedFiles =
+  | { readonly kind: "counted"; readonly count: number }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
 /** A file in a folder above the project, by its path from the project root (`../package.json`). */
 export interface OuterFile {
   readonly path: string;

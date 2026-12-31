@@ -28,6 +28,8 @@ export interface WriteRequest {
   /** Whether a bug of the tool left a file of the project as it was (migrate-project.ts). */
   readonly hasBug: boolean;
   readonly files: ProjectFiles;
+  /** Called once before the first file is written, and not when none is. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
   readonly logger: Logger;
 }
 
@@ -45,6 +47,9 @@ export async function writeFiles(request: WriteRequest): Promise<WriteOutcome> {
     const notWritten = changed.map((file) => file.path);
     logger.warn("writes_held", { notWritten });
     return { kind: "held", notWritten };
+  }
+  if (changed.length > 0) {
+    await request.beforeWrite?.();
   }
   const written: string[] = [];
   for (const [index, { path, text }] of changed.entries()) {
