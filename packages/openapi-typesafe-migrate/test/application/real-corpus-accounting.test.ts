@@ -90,6 +90,7 @@ describe("migrateProject and the forms of the real corpus that must get a step",
       kind: "pinned-package",
       location: "scripts.gen",
       name: "openapi-typescript",
+      newVersion: "1.0.0",
       program: "openapi-typescript",
     });
   });
@@ -202,6 +203,7 @@ describe("migrateProject and one step for one command", () => {
         kind: "pinned-package",
         location: "gen.sh:2",
         name: "openapi-typescript",
+        newVersion: "1.0.0",
         program: "openapi-typescript",
         through: "gen.sh:3",
       },

@@ -6,6 +6,8 @@ export interface KeptPackageStep {
   readonly kind: "pinned-package" | "removed-package-kept";
   readonly location: string;
   readonly name: string;
+  /** The version to pin the new package to (application/pinned-versions.ts). */
+  readonly newVersion?: string;
   /** The old program that a launch of the pinned package runs (`npx -p x@7 x spec`). */
   readonly program?: string;
   /**

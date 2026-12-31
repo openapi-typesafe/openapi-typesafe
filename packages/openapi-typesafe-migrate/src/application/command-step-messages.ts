@@ -5,13 +5,13 @@ import { composeStepMessage } from "./container-step-messages.js";
 import { flagStepMessage, isFlagStep } from "./flag-step-messages.js";
 import { guardedRunMessage } from "./guarded-run-messages.js";
 import { oldNameNote } from "./kept-name-messages.js";
-import { keptPackageMessage } from "./kept-package-messages.js";
+import { keptPackageMessage, UNKNOWN_VERSION } from "./kept-package-messages.js";
 import { UNCERTAIN_MAKE_TEXT_NOTES } from "./uncertain-make-notes.js";
 import { namedWord } from "./written-pieces-text.js";
 
 /** The user-facing text of the manual steps found in commands (CODING_PRINCIPLES 7.8). */
 
-const PINNED_NOTE = "change it to openapi-typesafe@<version>";
+const PINNED_NOTE = "runs a pinned openapi-typescript@<version>: change it to openapi-typesafe";
 const OLD_FILE_NOTE =
   "is a file of openapi-typescript, which is no longer installed: run openapi-typesafe instead";
 const IGNORED_FILE_NOTE =
@@ -142,7 +142,7 @@ function commandTextMessage(
   step: Extract<ManualStep, { kind: "versioned-command" | "command-string" }>,
 ): string {
   return step.kind === "versioned-command"
-    ? `${step.location} runs a pinned openapi-typescript@<version>: ${PINNED_NOTE}`
+    ? `${step.location} ${PINNED_NOTE}@${step.newVersion ?? UNKNOWN_VERSION}`
     : `line ${step.line}: ${COMMAND_STRING_NOTE} "${step.to}"`;
 }
 

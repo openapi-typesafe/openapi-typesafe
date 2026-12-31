@@ -137,7 +137,12 @@ export type ManualStep =
   /** A package manager setting (not an override) that names an old package. */
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
   | ConfigNameStep
-  | { readonly kind: "versioned-command"; readonly location: string }
+  /** `npx openapi-typescript@7`; `newVersion` as in kept-package-step.ts. */
+  | {
+      readonly kind: "versioned-command";
+      readonly location: string;
+      readonly newVersion?: string;
+    }
   | VariableFlagStep
   /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
   | KeptPackageStep

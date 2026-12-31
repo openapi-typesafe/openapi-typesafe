@@ -11,6 +11,9 @@ const PINNED_PROGRAM_NOTE =
   "no version of the new package matches the pinned one, so the tool renamed neither; " +
   "change both together, the package to";
 
+/** The place of a version where a step does not carry one. */
+export const UNKNOWN_VERSION = "<version>";
+
 /**
  * A package command that the tool kept: a pinned old package (with the old program a launch of
  * it runs, `npx -p openapi-typescript@7 openapi-typescript spec`), or a removal of one.
@@ -18,13 +21,14 @@ const PINNED_PROGRAM_NOTE =
 export function keptPackageMessage(
   step: Extract<ManualStep, { kind: "pinned-package" | "removed-package-kept" }>,
 ): string {
-  const successor = PACKAGE_RENAMES.get(step.name) ?? step.name;
   if (step.kind === "removed-package-kept") {
     return `${step.location} removes ${step.name}, kept as it is: ${REMOVED_PACKAGE_NOTE}`;
   }
+  const newVersion = step.newVersion ?? UNKNOWN_VERSION;
+  const successor = `${PACKAGE_RENAMES.get(step.name) ?? step.name}@${newVersion}`;
   const pinned = `${step.location} names a pinned ${step.name}@<version>`;
   return step.program === undefined
-    ? `${pinned}: change it to ${successor}@<version>`
+    ? `${pinned}: change it to ${successor}`
     : `${pinned} and runs its program ${step.program}: ${PINNED_PROGRAM_NOTE} ` +
-        `${successor}@<version> and the program to ${MIGRATED_GENERATOR_COMMAND}`;
+        `${successor} and the program to ${MIGRATED_GENERATOR_COMMAND}`;
 }

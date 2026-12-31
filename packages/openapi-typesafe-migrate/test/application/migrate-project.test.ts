@@ -85,7 +85,7 @@ describe("migrateProject", () => {
         path: "ci.yml",
         isChanged: false,
         changes: [],
-        manualSteps: [{ kind: "versioned-command", location: "ci.yml:1" }],
+        manualSteps: [{ kind: "versioned-command", location: "ci.yml:1", newVersion: "1.0.0" }],
       },
     ]);
     expect(dependencies.files.written).toEqual([]);

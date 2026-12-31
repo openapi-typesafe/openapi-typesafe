@@ -4,6 +4,7 @@ import { fileMigrationFor, shellTextKindOf } from "./file-migrations.js";
 import type { AccountedFile } from "./mention-accounting.js";
 import { isNonRunFile } from "./non-run-files.js";
 import { withOuterDeclarations } from "./outer-declarations.js";
+import { withPinnedVersions } from "./pinned-versions.js";
 import type {
   CallbackRewriter,
   DocumentReaders,
@@ -273,7 +274,8 @@ async function planProject(
     }
   }
   const stepped = await withOuterDeclarations(planned, target.manifests, dependencies);
-  const files = accountedFiles(stepped, dependencies, target, skipped);
+  const versioned = withPinnedVersions(stepped, version);
+  const files = accountedFiles(versioned, dependencies, target, skipped);
   return { files, skipped: [...skipped].sort((left, right) => compare(left.path, right.path)) };
 }
 
