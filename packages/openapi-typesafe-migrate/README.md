@@ -9,7 +9,8 @@ npx openapi-typesafe-migrate --write  # change the files
 ```
 
 Run it in the project root, with a clean git tree, so you can review the diff. With `--write` in a git
-tree that has uncommitted changes, it says so once on stderr before it writes, and goes on.
+tree that has uncommitted changes, also in a submodule, it says so once on stderr before it writes, and
+goes on.
 
 Run it with `npx` (or `pnpm dlx`, `yarn dlx`, `bunx`), not as a dependency: it uses TypeScript 6
 (`@typescript/typescript6`), and an npm install of it links the project's `tsc` to TypeScript 6.
@@ -301,7 +302,7 @@ The report and the log show a spec with credentials (`git+https://<token>@…`) 
 
 The report lists each of these with the file and line. A step that repeats in a file is one line with
 all its lines, and the log file has an entry for each. A `.log` file quotes commands that ran, so it
-gets no step unless a script runs it.
+gets no step unless a command of the project runs it (`sh run.log`, `make -f run.log`).
 
 - a version spec it cannot replace (`latest`, a URL, a file, an npm alias of another package;
   Yarn's `npm:^0.13.0` is a range and gets the new version), and `overrides` /
