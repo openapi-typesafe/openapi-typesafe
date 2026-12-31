@@ -13,6 +13,7 @@ import { assertNever } from "../../domain/assert-never.js";
 import { isReadScheme, locationInText, parseUrlLocation } from "../../domain/location-text.js";
 import { redactLocationSecrets } from "../../domain/url-secrets.js";
 import { aliasExpansionFailure } from "./alias-limit.js";
+import { copyOfDocument } from "./document-copy.js";
 import { inlineAbsoluteRef, type ResolvedSource } from "./resolved-source.js";
 import {
   loadFailedError,
@@ -215,16 +216,16 @@ function fileParseFailedError(absoluteRef: string, error: YamlParseError): Error
 }
 
 function parseSchemaObject(schema: unknown, absoluteRef: string): Document {
-  if (typeof schema === "object" && !Array.isArray(schema)) {
+  if (typeof schema === "object" && schema !== null && !Array.isArray(schema)) {
     return {
       source: new Source(absoluteRef, JSON.stringify(schema), "application/json"),
-      parsed: schema,
+      parsed: copyOfDocument(schema),
     };
   }
   throw sourceInvalidError(schema);
 }
 
-/** Parse a resolved source: load the URL, parse the text, or take the object as it is. */
+/** Parse a resolved source: load the URL, parse the text, or copy the object. */
 export async function parseSchema(
   source: ResolvedSource,
   options: ParseSchemaOptions,

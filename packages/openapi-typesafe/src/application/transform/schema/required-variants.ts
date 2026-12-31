@@ -1,4 +1,5 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
+import { isAbsent, listAt } from "../../../domain/openapi/document-reads.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { unionOf, withRequiredKeys } from "../type-combinators.js";
@@ -14,20 +15,22 @@ import type { SchemaRequest } from "./schema-rule.js";
  * `WithRequired<Props, "a"> | WithRequired<Props, "b">`.
  */
 
+type UnionKeyword = "anyOf" | "oneOf";
+
 /** Whether the schema's type is an object: no `type`, `object`, or a list with `object`. */
 function isObjectTyped(schema: SchemaObject): boolean {
   const { type } = schema;
-  return (
-    type === undefined || type === "object" || (Array.isArray(type) && type.includes("object"))
-  );
+  return isAbsent(type) || type === "object" || (Array.isArray(type) && type.includes("object"));
 }
 
 /** The variants' key lists, or null unless each requires only properties the type keeps. */
 function requiredKeyLists(
   schema: SchemaObject,
-  variants: readonly Schema[],
+  keyword: UnionKeyword,
   request: SchemaRequest,
 ): (readonly string[])[] | null {
+  // An `anyOf: false` stands for none, as the types read it.
+  const variants = schema[keyword] ? (listAt(schema, keyword) as readonly Schema[]) : [];
   const keyLists = variants.map(requiredOnlyKeys);
   // A key of a property the type leaves out (`--exclude-deprecated`) is no key of `WithRequired`.
   const isApplicable =
@@ -36,16 +39,12 @@ function requiredKeyLists(
   return isApplicable ? (keyLists as (readonly string[])[]) : null;
 }
 
-/** Whether the fix gives `variants` of the schema their keys of its properties. */
-export function hasRequiredVariants(
-  schema: SchemaObject,
-  variants: readonly Schema[],
-  request: SchemaRequest,
-): boolean {
+/** Whether the fix gives the `oneOf` variants of the schema their keys of its properties. */
+export function hasRequiredVariants(schema: SchemaObject, request: SchemaRequest): boolean {
   return (
     request.context.options.fixes.has(FIX.ANYOF_ONEOF_REQUIRED) &&
     isObjectTyped(schema) &&
-    requiredKeyLists(schema, variants, request) !== null
+    requiredKeyLists(schema, "oneOf", request) !== null
   );
 }
 
@@ -58,13 +57,13 @@ export function hasRequiredVariants(
 export function requiredVariantsType(
   previous: IrType | null,
   schema: SchemaObject,
-  variants: readonly Schema[],
+  keyword: UnionKeyword,
   request: SchemaRequest,
 ): IrType | null {
   if (!request.context.options.fixes.has(FIX.ANYOF_ONEOF_REQUIRED) || previous === null) {
     return null;
   }
-  const keyLists = isObjectTyped(schema) ? requiredKeyLists(schema, variants, request) : null;
+  const keyLists = isObjectTyped(schema) ? requiredKeyLists(schema, keyword, request) : null;
   if (keyLists === null) {
     return null;
   }

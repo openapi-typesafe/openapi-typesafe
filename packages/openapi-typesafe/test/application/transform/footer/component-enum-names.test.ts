@@ -9,8 +9,14 @@ describe("componentEnumNames", () => {
     expect([...componentEnumNames(document)]).toEqual(["Pair_2", "MyStatus"]);
   });
 
-  it("componentEnumNames leaves out a schema name with no valid character", () => {
-    const document = { components: { schemas: { "-": {} } } } as DocumentObject;
+  it("componentEnumNames has the names of schemas without Latin letters", () => {
+    const document = { components: { schemas: { 状態: {}, "-": {} } } } as DocumentObject;
+
+    expect([...componentEnumNames(document)]).toEqual(["状態", "U2D"]);
+  });
+
+  it("componentEnumNames leaves out an empty schema name", () => {
+    const document = { components: { schemas: { "": {} } } } as DocumentObject;
 
     expect([...componentEnumNames(document)]).toEqual([]);
   });

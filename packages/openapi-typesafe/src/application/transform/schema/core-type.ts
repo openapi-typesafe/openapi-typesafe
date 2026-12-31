@@ -1,6 +1,7 @@
 import { irKeyword, irReference, irUnion } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
 import { isRawBinarySchema } from "../../../domain/openapi/binary-content.js";
+import { derivedFrom } from "../../../domain/openapi/derived-object.js";
 import type {
   Schema,
   SchemaObject,
@@ -37,7 +38,7 @@ function multipleTypes(schema: SchemaObject, request: SchemaRequest): IrType {
     }
     // With oneOf, the member drops it, so oneOf is not applied once per member. Variants that
     // only require properties (`anyof-oneof-required`) belong to the object member.
-    const isKept = typeName === "object" && hasRequiredVariants(schema, oneOf ?? [], request);
+    const isKept = typeName === "object" && hasRequiredVariants(schema, request);
     const variant =
       Array.isArray(oneOf) && !isKept
         ? { ...schema, type: typeName, oneOf: undefined }
@@ -45,7 +46,7 @@ function multipleTypes(schema: SchemaObject, request: SchemaRequest): IrType {
     members.push(
       typeName === "null" || typeName === null
         ? irKeyword("null")
-        : request.transformNested(variant as Schema, request.location, {
+        : request.transformNested(derivedFrom(schema, variant) as Schema, request.location, {
             baseSchemas: request.baseSchemas,
             inlineRank: request.inlineRank,
           }),

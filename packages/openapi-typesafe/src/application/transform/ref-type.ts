@@ -10,6 +10,7 @@ import {
 import type { IrType } from "../../domain/ir/nodes.js";
 import { toPropertyName } from "../../domain/ir/property-name.js";
 import { parseRefPointer } from "../../domain/openapi/json-pointer.js";
+import { parameterKey } from "../../domain/openapi/parameter-object.js";
 
 /** Where a referenced parameter lives in the generated `parameters` type. */
 export interface RefParameterTarget {
@@ -93,7 +94,7 @@ export function refType(ref: string, options: RefTypeOptions = {}): IrType {
       return type;
     }
     if (options.parameter && offset + 2 === lastIndex) {
-      return indexBy(type, options.parameter.in, options.parameter.name);
+      return indexBy(type, options.parameter.in, parameterKey(options.parameter));
     }
     const isLast = offset + 2 === lastIndex;
     return extracted.has(segment)

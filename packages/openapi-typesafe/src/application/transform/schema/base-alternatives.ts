@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { generatedLocationOf } from "../ref-pointer/generated-location.js";
@@ -13,7 +14,7 @@ import { enumRequest, isTsEnum, tsEnumEntries } from "./enum-declaration.js";
 import { rankBelow, UNION_RANK } from "./inline-ranks.js";
 import { JsonValueSet } from "./json-value-set.js";
 import { ownerEnumOf } from "./owner-enum.js";
-import type { EnumDeclarationRequest } from "./schema-context.js";
+import type { EnumDeclarationRequest, SchemaContext } from "./schema-context.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
 import {
   isLiteralEnumNullable,
@@ -53,7 +54,7 @@ export function valueTypeOf(value: unknown): string {
 function anyValueTypes(schema: SchemaObject): ReadonlySet<string> | null {
   const names = Array.isArray(schema.type) ? schema.type : [schema.type];
   const types = names.map((name) => (typeof name === "string" ? VALUE_TYPES[name] : NULL_TYPE));
-  if (schema.type === undefined || types.some((type) => type === undefined)) {
+  if (isAbsent(schema.type) || types.some((type) => type === undefined)) {
     return null;
   }
   return new Set([...(types as string[]), ...(schema.nullable === true ? [NULL_TYPE] : [])]);
@@ -118,17 +119,22 @@ function listedEnum(base: BaseSchema, request: SchemaRequest): Alternative[] {
  * A variant of a base's union, as a base of its own (`anyOf/1` of the base): an alternative of a
  * whole union (`BaseSchema.isAlternative`), after every part of the base (`UNION_RANK`).
  */
-function variantBase(base: BaseSchema, keyword: string, index: number, node: unknown): BaseSchema {
+function variantBase(
+  base: BaseSchema,
+  node: unknown,
+  steps: readonly [string, number],
+  { slots }: Pick<SchemaContext, "slots">,
+): BaseSchema {
   // The union's own `| null` is one of its alternatives already (`alternativesOf`).
   const { variant: key, holder } = base;
   const shared = { omitted: [], isInNullable: false, variant: key, holder, isAlternative: true };
   const variant = { ...shared, node };
   if (base.pointer !== null) {
-    return { ...variant, pointer: appendPointer(base.pointer, [keyword, index]), inline: null };
+    return { ...variant, pointer: appendPointer(base.pointer, steps), inline: null };
   }
   const inline = base.inline && {
     ...base.inline,
-    path: appendPointer(base.inline.path, [keyword, index]),
+    path: slots.pathBelow(base.inline.path, steps),
     rank: rankBelow(base.inline.rank, UNION_RANK),
   };
   return { ...variant, pointer: null, inline: inline ?? null };
@@ -165,13 +171,13 @@ function commonValueTypes(parts: readonly BaseSchema[]): ReadonlySet<string> | n
 
 function unionAlternatives(base: BaseSchema, request: SchemaRequest): Alternative[] | null {
   const schema = base.node as SchemaObject;
-  const keyword = schema.anyOf === undefined ? "oneOf" : "anyOf";
+  const keyword = isAbsent(schema.anyOf) ? "oneOf" : "anyOf";
   const variants = schema.anyOf ?? schema.oneOf;
-  if (!Array.isArray(variants) || (schema.anyOf !== undefined && schema.oneOf !== undefined)) {
+  if (!Array.isArray(variants) || (!isAbsent(schema.anyOf) && !isAbsent(schema.oneOf))) {
     return null;
   }
   const alternatives = variants.flatMap((variant, index) =>
-    variantAlternatives(variantBase(base, keyword, index, variant), request),
+    variantAlternatives(variantBase(base, variant, [keyword, index], request.context), request),
   );
   return alternatives.some((alternative) => alternative.kind === "listed") ? alternatives : null;
 }

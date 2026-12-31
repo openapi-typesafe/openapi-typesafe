@@ -1,5 +1,6 @@
 import { requiredKeysOf } from "../application/transform/schema/required-keys.js";
 import { isLiteralEnumNullable } from "../application/transform/schema/value-schemas.js";
+import { EXPECTED, listAt, objectAt } from "../domain/openapi/document-reads.js";
 import type {
   DiscriminatorObject,
   ObjectSubtype,
@@ -31,7 +32,8 @@ function discriminatorEnum(values: string[], previous?: SchemaObject): SchemaObj
 }
 
 /** An `allOf` schema gets one more item that holds the required enum property. */
-function patchAllOf(allOf: (SchemaObject | ReferenceObject)[], patch: EnumPatch): AddedEnum {
+function patchAllOf(schema: SchemaObject, patch: EnumPatch): AddedEnum {
+  const allOf = listAt(schema, "allOf") as (SchemaObject | ReferenceObject)[];
   const added = discriminatorEnum(patch.values);
   allOf.push({
     type: "object",
@@ -60,9 +62,10 @@ function patchObjectSchema(schema: SchemaObject & ObjectSubtype, patch: EnumPatc
   } else if (!required.includes(name)) {
     (schema.required as unknown[]).push(name);
   }
-  const replaced: unknown = schema.properties[name];
+  const properties = objectAt<Record<string, unknown>>(schema, "properties", EXPECTED.MAP);
+  const replaced = properties[name];
   const added = discriminatorEnum(patch.values, replaced as SchemaObject | undefined);
-  schema.properties[name] = added;
+  properties[name] = added;
   return replaced === undefined ? { added } : { added, replaced };
 }
 
@@ -127,9 +130,8 @@ export function declaredValues(
   patch: EnumPatch,
 ): readonly DeclaredValues[] {
   const name = patch.discriminator.propertyName;
-  return [schema, ...(schema?.allOf ?? [])].flatMap(
-    (item) => declaredIn(item, name, patch.values) ?? [],
-  );
+  const items: readonly unknown[] = Array.isArray(schema?.allOf) ? schema.allOf : [];
+  return [schema, ...items].flatMap((item) => declaredIn(item, name, patch.values) ?? []);
 }
 
 /**
@@ -150,7 +152,7 @@ export function addEnumProperty(
   patch: EnumPatch,
 ): AddedEnum | null {
   if (schema?.allOf) {
-    return patchAllOf(schema.allOf, patch);
+    return patchAllOf(schema, patch);
   }
   return isObjectSchema(schema) ? patchObjectSchema(schema, patch) : null;
 }

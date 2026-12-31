@@ -5,9 +5,9 @@ import type { ReferenceSchema } from "./schema-object.js";
 
 /** The parts of an Operation Object the generator reads (OpenAPI 3.1 §4.8.10). */
 export interface OperationObject {
-  readonly operationId?: string;
-  readonly deprecated?: boolean;
-  readonly parameters?: readonly ParameterOrReference[];
-  readonly requestBody?: RequestBodyObject | ReferenceSchema;
-  readonly responses?: ResponsesObject;
+  readonly operationId?: string | null;
+  readonly deprecated?: boolean | null;
+  readonly parameters?: readonly ParameterOrReference[] | null;
+  readonly requestBody?: RequestBodyObject | ReferenceSchema | null;
+  readonly responses?: ResponsesObject | null;
 }

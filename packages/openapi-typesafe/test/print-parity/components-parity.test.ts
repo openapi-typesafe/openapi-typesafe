@@ -15,6 +15,7 @@ import {
   type ContextInput,
   contextInput,
   createContext,
+  failureText,
   hasDuplicateEnumMembers,
   hasRedeclaredConstArrays,
   hasRepeatedEnumDeclarations,
@@ -45,7 +46,7 @@ function run(transform: Transform, value: unknown, input: ContextInput): string 
     const nodes = transform(value as never, ctx as never);
     return astToString([...nodes, ...ctx.injectFooter]);
   } catch (error) {
-    return `error: ${(error as Error).message}`;
+    return failureText(error);
   }
 }
 

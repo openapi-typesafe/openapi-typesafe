@@ -1,6 +1,7 @@
 import { irObject, irProperty } from "../../../domain/ir/constructors.js";
 import type { IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { isAbsent, refOfReference, schemaAt } from "../../../domain/openapi/document-reads.js";
 import { appendPointer, createRef } from "../../../domain/openapi/json-pointer.js";
 import {
   type ContentMap,
@@ -22,7 +23,9 @@ export function mediaTypeType(
   location: SchemaLocation,
   context: SchemaContext,
 ): IrType {
-  return mediaType.schema ? transformSchema(mediaType.schema, location, context) : UNKNOWN_TYPE;
+  return mediaType.schema
+    ? transformSchema(schemaAt(mediaType, "schema", location.path), location, context)
+    : UNKNOWN_TYPE;
 }
 
 /** A `content` entry: a `$ref` is transformed like a schema `$ref`, the rest as a media type. */
@@ -31,7 +34,6 @@ export function contentEntryType(
   location: SchemaLocation,
   context: SchemaContext,
 ): IrType {
-  // `in` throws for a null entry, as in the original.
   return "$ref" in entry
     ? transformSchema(entry, location, context)
     : mediaTypeType(entry, location, context);
@@ -43,15 +45,17 @@ function itemSchemaAt(
   path: string,
   context: SchemaContext,
 ): { readonly schema: MediaTypeObject["itemSchema"]; readonly path: string } {
-  if ("$ref" in entry) {
+  if (typeof entry === "object" && "$ref" in entry) {
+    const ref = refOfReference(entry);
     // Other `$ref`s in `content` keep their pre-3.2 output, so only media type components count.
-    const resolved = isMediaTypeComponentRef(entry.$ref)
-      ? (context.refs.resolve(entry.$ref) as MediaTypeObject | undefined)
+    const resolved = isMediaTypeComponentRef(ref)
+      ? (context.refs.resolve(ref) as MediaTypeObject | undefined)
       : undefined;
     // `createRef` reads the `$ref` itself as a pointer; only the constant segment is appended.
-    return { schema: resolved?.itemSchema, path: createRef([entry.$ref, "itemSchema"]) };
+    return { schema: resolved?.itemSchema, path: createRef([ref, "itemSchema"]) };
   }
-  return { schema: entry.itemSchema, path: appendPointer(path, ["itemSchema"]) };
+  const itemPath = appendPointer(path, ["itemSchema"]);
+  return { schema: schemaAt(entry, "itemSchema", itemPath), path: itemPath };
 }
 
 /**
@@ -67,7 +71,7 @@ export function itemContentMember(
   const members = documentEntries(content, context.options).flatMap(([mediaType, entry]) => {
     const contentPath = appendPointer(location.path, ["content", mediaType]);
     const item = itemSchemaAt(entry, contentPath, context);
-    if (item.schema === undefined) {
+    if (isAbsent(item.schema)) {
       return [];
     }
     const type = transformSchema(item.schema, { ...location, path: item.path }, context);

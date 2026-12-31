@@ -29,6 +29,8 @@ import {
 
 const NAMES = ["a-", "b-", "Status", "my status", "1abc", "é", "a+b", "/Pet/status", "-", "$x"];
 const name = fc.constantFrom(...NAMES);
+/** The step at which a run failed. */
+const FAILED_STEP = "error";
 // No empty string: task 7.4 names that member `""` on purpose (upstream #2807, enum-naming.test.ts).
 const value = fc.oneof(
   fc.constantFrom("a", "b-c", "1.5", "-x", "+", "a+b", "é", "x y", "B"),
@@ -83,9 +85,23 @@ function run(footerOf: (ctx: never) => DocumentFooter, value: FooterInput): stri
     }
   } catch {
     // The messages differ (the original fails with a TypeError); failing at the same step is parity.
-    names.push("error");
+    names.push(FAILED_STEP);
   }
   return `${names.join("|")}\n${astToString(ctx.injectFooter)}`;
+}
+
+/** Names without an ASCII identifier character. */
+const UNNAMED = NAMES.filter((candidate) => !/[A-Za-z0-9_$]/.test(candidate));
+
+/**
+ * Whether a run names an enum without ASCII letters (`é`, `-`): the original failed, or gave the
+ * last character when its regex state said so. Such names are built now (ADR-019,
+ * enum-naming.test.ts).
+ */
+function namesEnumWithoutLetters(value: FooterInput): boolean {
+  return value.operations.some(
+    (step) => step.kind !== "withRequired" && UNNAMED.includes(step.name),
+  );
 }
 
 function mergesDifferentValues(value: FooterInput): boolean {
@@ -99,7 +115,7 @@ describe("footer parity", () => {
     () => {
       fc.assert(
         fc.property(input, (value) => {
-          fc.pre(!mergesDifferentValues(value));
+          fc.pre(!mergesDifferentValues(value) && !namesEnumWithoutLetters(value));
           const expected = run(originalFooter, value);
           fc.pre(!hasDuplicateEnumMembers(expected) && !hasRedeclaredConstArrays(expected));
           fc.pre(!hasRepeatedEnumDeclarations(expected));

@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { printNodes } from "../../../../src/application/print/print-nodes.js";
 import { InvalidRefError } from "../../../../src/application/transform/ref-type.js";
-import { InvalidPropertyError } from "../../../../src/application/transform/schema/invalid-property-error.js";
 import {
-  InvalidSchemaError,
   transformSchema,
   transformSchemaShape,
 } from "../../../../src/application/transform/schema/schema-transform.js";
 import { irReference } from "../../../../src/domain/ir/constructors.js";
 import type { IrType } from "../../../../src/domain/ir/nodes.js";
+import {
+  InvalidPropertyError,
+  InvalidValueError,
+} from "../../../../src/domain/openapi/invalid-value-error.js";
 import {
   type FakeCallbacks,
   type FakeContextInput,
@@ -60,8 +62,8 @@ describe("transformSchema", () => {
     expect(transform(null).text).toBe("never");
   });
 
-  it("transformSchema with a non-object schema throws InvalidSchemaError", () => {
-    expect(() => transform("string")).toThrow(InvalidSchemaError);
+  it("transformSchema with a non-object schema throws InvalidValueError", () => {
+    expect(() => transform("string")).toThrow(InvalidValueError);
     expect(() => transform([])).toThrow("Expected SchemaObject, received Array at #/components");
   });
 

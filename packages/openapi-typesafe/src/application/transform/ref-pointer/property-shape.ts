@@ -26,7 +26,9 @@ export function isNullableSchema(node: unknown): boolean {
 
 /**
  * Whether the generated type has the property as optional, as `objectType` decides: a `default`
- * makes a property required except in an input location, where the client may leave it out.
+ * makes a property required except in an input location, where the client may leave it out. The
+ * owner may not list the key: a `$ref` names `properties` next to another `$ref`, whose target is
+ * the owner's type.
  */
 export function isOptionalProperty(
   owner: LocatedNode & { node: JsonObject },
@@ -35,7 +37,7 @@ export function isOptionalProperty(
 ): boolean {
   const { node } = owner;
   const required = requiredKeysOf(node);
-  const property = (node.properties as JsonObject)[key];
+  const property = isJsonObject(node.properties) ? node.properties[key] : undefined;
   const hasDefault = isJsonObject(property) && property.default !== undefined;
   const isDefaultRequired =
     hasDefault && options.defaultNonNullable && !isInputLocation(owner.location, options.fixes);

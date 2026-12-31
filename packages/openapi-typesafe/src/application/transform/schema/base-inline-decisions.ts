@@ -8,7 +8,7 @@ import {
 } from "./base-inline-lists.js";
 import type { BaseSchema, InlineCandidates, InlineRank, ValueForm } from "./base-types.js";
 import { OWN, type ValueTarget } from "./base-value-targets.js";
-import { compareRanks, isLaterThan } from "./inline-ranks.js";
+import { compareRanks, isLaterThan, rankText } from "./inline-ranks.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -157,7 +157,7 @@ export function printedDecision(
       return target;
     }
     const { form } = target.alternative;
-    const key = JSON.stringify([rank, form]);
+    const key = JSON.stringify([rankText(rank), form]);
     if (!there.has(key)) {
       there.set(key, firstInlineDecision({ values, form, rank }, request));
     }

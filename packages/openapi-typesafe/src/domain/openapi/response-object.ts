@@ -5,9 +5,9 @@ import type { ReferenceSchema } from "./schema-object.js";
 /** The parts of a Response Object the generator reads (OpenAPI 3.1 §4.8.17). */
 export interface ResponseObject {
   /** Written into the JSDoc of the response's member. */
-  readonly description?: string;
-  readonly headers?: Readonly<Record<string, HeaderObject | ReferenceSchema>>;
-  readonly content?: ContentMap;
+  readonly description?: string | null;
+  readonly headers?: Readonly<Record<string, HeaderObject | ReferenceSchema>> | null;
+  readonly content?: ContentMap | null;
 }
 
 /** Responses by status code or `default` (OpenAPI 3.1 §4.8.16). */

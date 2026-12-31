@@ -1,7 +1,9 @@
 import openapiTS, { astToString, type OpenAPI3, type OpenAPITSOptions } from "../../src/index.js";
 import { documentWith } from "../defensive/defensive-helpers.js";
 
-/** Schemas of many members, through the real entry point: an object and an enum. */
+/** Schemas of many members, through the real entry point: an object, an enum and an `allOf`. */
+
+type Schema = Record<string, unknown>;
 
 /** Whether the object requires every property (`required`) or none (`optional`). */
 export type Requirement = "required" | "optional";
@@ -25,6 +27,26 @@ export async function wideEnumRun(size: number, options: unknown): Promise<strin
   const document = documentWith({ E: { type: "string", enum: values } });
   const given = (options ?? {}) as OpenAPITSOptions;
   return astToString(await openapiTS(document as unknown as OpenAPI3, { silent: true, ...given }));
+}
+
+/** How each part of a wide `allOf` holds its enum, by the place it is typed at. */
+const PART_SHAPES = {
+  "an array property": (values: Schema) => ({ type: "array", items: values }),
+  "an enum property": (values: Schema) => values,
+  "an object property": (values: Schema) => ({ type: "object", properties: { value: values } }),
+} satisfies Record<string, (values: Schema) => Schema>;
+
+export const PART_SHAPE_NAMES = Object.keys(PART_SHAPES);
+
+/** Under `--enum`, an `allOf` of `size` objects, each with an enum in a property of its own. */
+export async function wideAllOfRun(size: number, shape: unknown): Promise<string> {
+  const partOf = PART_SHAPES[shape as keyof typeof PART_SHAPES];
+  const parts = Array.from({ length: size }, (_, at) => ({
+    type: "object",
+    properties: { [`p${at}`]: partOf({ type: "string", enum: [`v${at}`, "shared"] }) },
+  }));
+  const document = documentWith({ Whole: { allOf: parts } }) as unknown as OpenAPI3;
+  return astToString(await openapiTS(document, { silent: true, enum: true }));
 }
 
 /**

@@ -40,8 +40,49 @@ describe("EnumNaming", () => {
     expect(naming.enumName("b-")).toBe("B");
   });
 
-  it("enumName without valid characters fails with EmptyEnumNameError", () => {
-    expect(() => new EnumNaming().enumName("-")).toThrow(EmptyEnumNameError);
+  it("enumName of an empty name fails with EmptyEnumNameError", () => {
+    expect(() => new EnumNaming().enumName("")).toThrow(EmptyEnumNameError);
+  });
+
+  it.each([
+    ["/状態", "状態"],
+    ["注文/状態", "注文状態"],
+    ["статус заказа", "СтатусЗаказа"],
+    ["/１号", "Value１号"],
+    ["/🐱", "U1F431"],
+    ["/🐱 🐶", "U1F431_U20_U1F436"],
+    ["/-", "U2D"],
+    ["/", "U2F"],
+    // The upper case (U+A7CB) is newer than TypeScript's tables, so the letter stays.
+    ["/\u{264}", "\u{264}"],
+  ])("enumName(%j), a name without Latin letters, is %s", (name, expected) => {
+    expect(new EnumNaming().enumName(name)).toBe(expected);
+  });
+
+  it("enumName without Latin letters follows from the name alone, in any order of names", () => {
+    const names = ["a-", "/状態", "/支払状態", "/Order状態", "/状態🐱"];
+    const other = ["/支払状態", "/状態🐱", "/状態"];
+    const orders = [names, [...names].reverse(), names.flatMap((name) => ["b-", name])];
+
+    for (const order of orders) {
+      const naming = new EnumNaming();
+      const byName = new Map(order.map((name) => [name, naming.enumName(name)]));
+
+      expect(other.map((name) => byName.get(name))).toEqual(["支払状態", "状態", "状態"]);
+    }
+  });
+
+  it("enumName with a Latin letter keeps the name of the original's state after such a name", () => {
+    const naming = new EnumNaming();
+
+    const names = ["a-", "/状態", "b--", "c-é"].map((name) => naming.enumName(name));
+
+    // As in the original after `a-`, whose skipped check the second name ends.
+    expect(names).toEqual(["A", "状態", "B", "CÉ"]);
+  });
+
+  it("arrayName starts a name of another script in lower case", () => {
+    expect(new EnumNaming().arrayName("Статус")).toBe("статус");
   });
 
   it("arrayName lowercases the first character", () => {

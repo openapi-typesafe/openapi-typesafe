@@ -13,6 +13,7 @@ import {
   type ParameterLocation,
   type ParameterObject,
   type ParameterOrReference,
+  parameterKey,
   QUERYSTRING_LOCATION,
 } from "../../../domain/openapi/parameter-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
@@ -68,10 +69,11 @@ function withPathTemplateParameters(
 }
 
 /** The original quotes a name that is not text (a missing name prints as `"undefined"`). */
-function parameterName(name: unknown): IrPropertyName {
+function parameterName(parameter: ParameterObject): IrPropertyName {
+  const { name }: { readonly name: unknown } = parameter;
   return typeof name === "string" || typeof name === "number"
     ? toPropertyName(name)
-    : { kind: "string", value: String(name) };
+    : { kind: "string", value: parameterKey(parameter) };
 }
 
 function entryType(
@@ -91,7 +93,7 @@ function parameterMember(
   context: TransformContext,
 ): IrPropertySignature {
   const { resolved } = entry;
-  const property = irProperty(parameterName(resolved.name), entryType(entry, location, context), {
+  const property = irProperty(parameterName(resolved), entryType(entry, location, context), {
     isOptional: resolved.in !== "path" && !resolved.required,
     isReadonly: context.options.immutable,
   });

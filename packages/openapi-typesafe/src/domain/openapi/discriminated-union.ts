@@ -89,13 +89,19 @@ function mappingRef(target: unknown): string | undefined {
     : `${COMPONENT_SCHEMAS}${escapePointerSegment(target)}`;
 }
 
+/**
+ * The `mapping` of a discriminator, or null: one that is no object (`mapping: ""`) maps nothing.
+ * Each target may be any value; only a text names a schema.
+ */
+export function mappingOf(discriminator: unknown): Readonly<Record<string, unknown>> | null {
+  const mapping = (discriminator as { readonly mapping?: unknown } | null | undefined)?.mapping;
+  return typeof mapping === "object" ? (mapping as Readonly<Record<string, unknown>> | null) : null;
+}
+
 /** Whether the discriminator `mapping` of `union` names the schema at `target`. */
 export function unionMaps(union: SchemaObject, target: string): boolean {
-  const mapping = (union.discriminator as { readonly mapping?: unknown } | undefined)?.mapping;
-  if (!isSchemaObject(mapping)) {
-    return false;
-  }
-  return Object.values(mapping).some((value) => mappingRef(value) === canonicalRef(target));
+  const targets = Object.values(mappingOf(union.discriminator) ?? {});
+  return targets.some((value) => mappingRef(value) === canonicalRef(target));
 }
 
 /**

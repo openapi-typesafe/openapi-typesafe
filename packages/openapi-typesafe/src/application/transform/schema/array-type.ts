@@ -6,7 +6,9 @@ import {
   irTupleElement,
 } from "../../../domain/ir/constructors.js";
 import type { IrTupleElement, IrType } from "../../../domain/ir/nodes.js";
-import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
+import { isAbsent, listAt, schemaAt } from "../../../domain/openapi/document-reads.js";
+import type { ValuePlace } from "../../../domain/openapi/invalid-value-error.js";
+import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
 import { unionOf } from "../type-combinators.js";
@@ -25,34 +27,53 @@ const MAX_LENGTH_TUPLE_ELEMENTS = 30;
 function prefixTupleType(schema: SchemaObject, request: SchemaRequest): IrType | null {
   const { items } = schema;
   if (schema.prefixItems && isPrefixItemsFixed(schema, request)) {
-    return prefixItemsTupleType(schema.prefixItems, schema, request);
+    return prefixItemsTupleType(schema, request);
   }
   if (!schema.prefixItems && !Array.isArray(items)) {
     return null;
   }
-  const prefixItems = schema.prefixItems ?? (items as SchemaObject[]);
-  return irTuple(
-    prefixItems.map((item, index) =>
-      irTupleElement(elementType(item, [PREFIX_ITEMS, index], request)),
-    ),
+  const elements = prefixElementTypes(schema, schema.prefixItems ? PREFIX_ITEMS : "items", request);
+  return irTuple(elements.map((type) => irTupleElement(type)));
+}
+
+/** The types of the elements that `prefixItems`, or a list of `items`, gives. */
+function prefixElementTypes(
+  schema: SchemaObject,
+  keyword: "prefixItems" | "items",
+  request: SchemaRequest,
+): IrType[] {
+  const list = listAt(schema, keyword);
+  return list.map((_, index) =>
+    elementType({ holder: list, key: index }, [PREFIX_ITEMS, index], request),
   );
 }
 
 /** The keyword of a tuple element's step: an `items` list is a tuple like `prefixItems`. */
 const PREFIX_ITEMS = "prefixItems";
-const ITEMS_STEP: SharedStep = ["items"];
 
 /**
  * An element or the items of the array, typed at the array's location next to the others; `step`
  * tells them apart (`sharedStepCall`).
  */
-function elementType(schema: Schema, step: SharedStep, request: SchemaRequest): IrType {
+function elementType(place: ValuePlace, step: SharedStep, request: SchemaRequest): IrType {
+  const schema = schemaAt(place.holder, place.key, request.location.path);
   return request.transformNested(schema, request.location, sharedStepCall(request, step));
 }
 
+/** The type of the schema under a keyword of the array's schema. */
+function keywordType(schema: SchemaObject, keyword: RestKeyword, request: SchemaRequest): IrType {
+  return elementType({ holder: schema, key: keyword }, [keyword], request);
+}
+
+type RestKeyword = "items" | "unevaluatedItems" | "contains";
+
 /** The type of the items after the prefix, or null when there may be none (`false`). */
-function restItemType(schema: Schema, step: SharedStep, request: SchemaRequest): IrType | null {
-  return schema === false ? null : elementType(schema, step, request);
+function restItemType(
+  schema: SchemaObject,
+  keyword: RestKeyword,
+  request: SchemaRequest,
+): IrType | null {
+  return schema[keyword] === false ? null : keywordType(schema, keyword, request);
 }
 
 /**
@@ -62,14 +83,14 @@ function restItemType(schema: Schema, step: SharedStep, request: SchemaRequest):
  */
 function prefixRestType(schema: SchemaObject, request: SchemaRequest): IrType | null {
   const { items, unevaluatedItems, contains } = schema;
-  if (items !== undefined && !Array.isArray(items)) {
-    return restItemType(items as Schema, ITEMS_STEP, request);
+  if (!isAbsent(items) && !Array.isArray(items)) {
+    return restItemType(schema, "items", request);
   }
-  if (unevaluatedItems === undefined || items !== undefined) {
+  if (isAbsent(unevaluatedItems) || !isAbsent(items)) {
     return UNKNOWN_TYPE;
   }
-  const unevaluated = restItemType(unevaluatedItems, ["unevaluatedItems"], request);
-  const matched = contains === undefined ? null : restItemType(contains, ["contains"], request);
+  const unevaluated = restItemType(schema, "unevaluatedItems", request);
+  const matched = isAbsent(contains) ? null : restItemType(schema, "contains", request);
   const types = [unevaluated, matched].filter((type): type is IrType => type !== null);
   return types.length === 0 ? null : unionOf(types);
 }
@@ -78,28 +99,24 @@ function prefixRestType(schema: SchemaObject, request: SchemaRequest): IrType | 
  * The `prefix-items` tuple of `prefixItems`: an array may end before the prefix does, so the
  * elements from `minItems` on are optional (`T?`), and a rest element types the items after it.
  */
-function prefixItemsTupleType(
-  prefixItems: readonly Schema[],
-  schema: SchemaObject,
-  request: SchemaRequest,
-): IrType {
+function prefixItemsTupleType(schema: SchemaObject, request: SchemaRequest): IrType {
   const { min } = lengthBounds(schema);
-  const elements = prefixItems.map((item, index): IrTupleElement => {
-    const type = elementType(item, [PREFIX_ITEMS, index], request);
-    return index < min ? irTupleElement(type) : irOptionalTupleElement(type);
-  });
+  const elements = prefixElementTypes(schema, PREFIX_ITEMS, request).map(
+    (type, index): IrTupleElement =>
+      index < min ? irTupleElement(type) : irOptionalTupleElement(type),
+  );
   const rest = prefixRestType(schema, request);
   return irTuple(rest === null ? elements : [...elements, irTupleElement(irArray(rest), true)]);
 }
 
 function isPrefixItemsFixed(schema: SchemaObject, request: SchemaRequest): boolean {
-  return schema.prefixItems !== undefined && request.context.options.fixes.has(FIX.PREFIX_ITEMS);
+  return !isAbsent(schema.prefixItems) && request.context.options.fixes.has(FIX.PREFIX_ITEMS);
 }
 
 /** The type of one item; `unknown` without `items`. */
 function singleItemType(schema: SchemaObject, request: SchemaRequest): IrType {
   const { items } = schema;
-  return items ? elementType(items as SchemaObject, ITEMS_STEP, request) : UNKNOWN_TYPE;
+  return items ? keywordType(schema, "items", request) : UNKNOWN_TYPE;
 }
 
 /**

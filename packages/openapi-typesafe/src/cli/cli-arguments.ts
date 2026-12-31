@@ -1,7 +1,6 @@
 import { kebabCase } from "scule";
 import parser from "yargs-parser";
 import type { OutputFixName } from "../domain/output-fixes.js";
-import { redactLocationSecrets } from "../domain/url-secrets.js";
 import { cliError } from "./cli-errors.js";
 import {
   ALIASES,
@@ -11,14 +10,18 @@ import {
   type GeneratorFlags,
   STRING_FLAGS,
 } from "./cli-flag-names.js";
-import { MULTIPLE_SCHEMAS_DOCS_URL } from "./docs-links.js";
+import { extraInputsError } from "./extra-inputs.js";
 import { fixNamesOf } from "./fix-option.js";
+import { withSingleShortFlags } from "./short-flags.js";
 import {
+  commandLineOf,
   rejectInvalidBooleans,
   rejectNegatedValueFlags,
   rejectRemovedFlags,
-  unknownFlagsOf,
-  withoutUnknownLongFlags,
+  unknownFlagNames,
+  type WordAfterFlag,
+  withoutUnknownFlags,
+  wordsAfterUnknownFlags,
   writtenFlags,
 } from "./written-flags.js";
 
@@ -113,16 +116,12 @@ function refLimitsOf(parsed: parser.Arguments): CliRefLimits {
  * The one schema argument. More than one fails with `CLI_INPUT_EXTRA`: the original CLI read the
  * first and dropped the rest, so a glob the shell expanded (`g/*.yaml`) generated one schema.
  */
-function inputOf(positionals: readonly (string | number)[]): string | undefined {
+function inputOf(
+  positionals: readonly (string | number)[],
+  afterUnknownFlags: readonly WordAfterFlag[],
+): string | undefined {
   if (positionals.length > 1) {
-    // Each argument is a location, which may be a URL with a space before its query.
-    const shown = positionals.map((positional) => redactLocationSecrets(String(positional)));
-    throw cliError(
-      "CLI_INPUT_EXTRA",
-      `Only one schema argument is allowed, but ${positionals.length} were given: ` +
-        `${shown.join(" ")}. A shell expands an unquoted *; to generate several ` +
-        `schemas, list them under \`apis\` in redocly.yaml. See ${MULTIPLE_SCHEMAS_DOCS_URL}`,
-    );
+    throw extraInputsError(positionals.map(String), afterUnknownFlags);
   }
   const input = optionalString(positionals[0]);
   if (input === "") {
@@ -161,25 +160,26 @@ function locationFlagValue(
 /**
  * Parse the arguments after `node cli.js`. Fails with `CLI_FLAG_REMOVED` for an old flag, with
  * `CLI_FLAG_INVALID` for a boolean flag with another value than true or false, a `--no-` form
- * of a flag that takes a value or an empty `--output` or `--redocly`, with `CLI_INPUT_EXTRA` for a
- * second schema argument, with `CLI_LOCATION_INVALID` for an empty one, and with
- * `OPTION_FIX_UNKNOWN` for an unknown `--fix` name.
+ * of a flag that takes a value, a letter right after `-o` or `-c`, or an empty `--output` or
+ * `--redocly`, with `CLI_INPUT_EXTRA` for a second schema argument, with `CLI_LOCATION_INVALID`
+ * for an empty one, and with `OPTION_FIX_UNKNOWN` for an unknown `--fix` name.
  */
 export function parseCliArguments(argv: readonly string[]): CliArguments {
-  const flags = writtenFlags(argv);
-  const unknown = unknownFlagsOf(flags);
-  rejectRemovedFlags(flags);
+  const { options: written, rest } = commandLineOf(argv);
+  rejectRemovedFlags(writtenFlags(written));
+  const options = withSingleShortFlags(written);
+  const flags = writtenFlags(options);
   rejectInvalidBooleans(flags);
   rejectNegatedValueFlags(flags);
-  const parsed = parser(withoutUnknownLongFlags(argv), {
-    boolean: [...BOOLEAN_FLAGS, ...unknown.shortLetters],
+  const parsed = parser([...withoutUnknownFlags(options), ...rest], {
+    boolean: BOOLEAN_FLAGS,
     string: STRING_FLAGS,
     alias: ALIASES,
     // A schema path is a file name: `1.10` is not the number 1.1.
     configuration: { "parse-positional-numbers": false },
   });
   return {
-    input: inputOf(parsed._),
+    input: inputOf(parsed._, wordsAfterUnknownFlags(options)),
     output: locationFlagValue(parsed, "output"),
     redocly: locationFlagValue(parsed, "redocly"),
     isCheck: parsed.check === true,
@@ -188,6 +188,6 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
     generatorFlags: generatorFlagsOf(parsed),
     refLimits: refLimitsOf(parsed),
     fix: fixNamesOf(parsed.fix),
-    unknownFlags: unknown.asWritten,
+    unknownFlags: unknownFlagNames(flags),
   };
 }

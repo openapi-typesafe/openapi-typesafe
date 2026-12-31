@@ -1,6 +1,7 @@
 import type { Evaluated, Evaluation } from "./evaluation.js";
 import { flatParts, hasDisjointPrimitives } from "./intersection-parts.js";
-import { isNeverIntersection, type TypeExpansion } from "./type-rules.js";
+import type { TypeExpansion } from "./type-expansion.js";
+import { isNeverIntersection } from "./type-rules.js";
 
 function isNeverMember(types: TypeExpansion, member: Evaluation): boolean {
   if (member.kind !== "type") {

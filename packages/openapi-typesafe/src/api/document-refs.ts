@@ -3,7 +3,7 @@ import type { Logger } from "../application/ports/logger.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
 import { defaultLogger } from "./default-ports.js";
 
-/** `$ref` resolution and the document walk that the generator's pre-pass uses. */
+/** `$ref` resolution for the generator, and the document walk of the original's utilities. */
 
 export interface ResolveRefOptions {
   silent: boolean;
@@ -88,44 +88,17 @@ export function walkDocument(
   cb: (value: Record<string, unknown>, path: (string | number)[]) => void,
   path: (string | number)[] = [],
 ): void {
-  walkDocumentObjects(obj, (value, pathOf) => cb(value, [...path, ...pathOf()]));
-}
-
-/** A key on the way from the root to a node; the path is built only where it is asked for. */
-interface PathLink {
-  readonly key: string | number;
-  readonly parent: PathLink | null;
-}
-
-function pathOf(link: PathLink | null): (string | number)[] {
-  const path: (string | number)[] = [];
-  for (let at = link; at !== null; at = at.parent) {
-    path.push(at.key);
-  }
-  return path.reverse();
-}
-
-/**
- * {@link walkDocument} for the generator's own passes, which need the path of few nodes: `cb`
- * gets a function that builds it. A path array for every node cost a tenth of a second on large
- * documents. The walk recurses as before, so a document too deep for it fails the same way.
- */
-export function walkDocumentObjects(
-  obj: unknown,
-  cb: (value: Record<string, unknown>, path: () => (string | number)[]) => void,
-  link: PathLink | null = null,
-): void {
   if (!obj || typeof obj !== "object") {
     return;
   }
   if (Array.isArray(obj)) {
     for (let i = 0; i < obj.length; i++) {
-      walkDocumentObjects(obj[i], cb, { key: i, parent: link });
+      walkDocument(obj[i], cb, path.concat(i));
     }
     return;
   }
-  cb(obj as Record<string, unknown>, () => pathOf(link));
+  cb(obj as Record<string, unknown>, path);
   for (const k of Object.keys(obj)) {
-    walkDocumentObjects((obj as Record<string, unknown>)[k], cb, { key: k, parent: link });
+    walkDocument((obj as Record<string, unknown>)[k], cb, path.concat(k));
   }
 }

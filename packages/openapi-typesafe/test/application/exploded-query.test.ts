@@ -30,6 +30,24 @@ describe("isObjectSchema", () => {
     expect(isObjectSchema({ $ref: "#/a" }, refs)).toBe(false);
   });
 
+  it.each(["allOf", "oneOf", "anyOf"])(
+    "isObjectSchema with an %s that holds its own schema is no object and terminates",
+    (keyword) => {
+      const refs = refsOf({
+        "#/a": { [keyword]: [{ $ref: "#/b" }] },
+        "#/b": { [keyword]: [OBJECT, { $ref: "#/a" }] },
+      });
+
+      expect(isObjectSchema({ $ref: "#/a" }, refs)).toBe(false);
+    },
+  );
+
+  it("isObjectSchema reads one schema used by two members as an object", () => {
+    const refs = refsOf({ "#/a": OBJECT });
+
+    expect(isObjectSchema({ allOf: [{ $ref: "#/a" }, { $ref: "#/a" }] }, refs)).toBe(true);
+  });
+
   it("isObjectSchema reads object keywords without a type and compositions of objects", () => {
     expect(isObjectSchema({ additionalProperties: true }, NO_REFS)).toBe(true);
     expect(isObjectSchema({ allOf: [OBJECT, { type: ["object", "null"] }] }, NO_REFS)).toBe(true);

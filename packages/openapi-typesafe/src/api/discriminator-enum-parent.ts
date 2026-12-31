@@ -1,3 +1,4 @@
+import { refOfReference } from "../domain/openapi/document-reads.js";
 import { appendPointer, parseRefPointer, ROOT_POINTER } from "../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../types.js";
 import type { EnumPatch } from "./discriminator-enum.js";
@@ -40,6 +41,11 @@ function isSchemaObject(value: unknown): value is SchemaObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The `allOf` items; one that is no list fails where its type is read. */
+function allOfItems({ allOf }: SchemaObject): readonly unknown[] {
+  return Array.isArray(allOf) ? allOf : [];
+}
+
 /** The property `name` of a schema object typed at `ref`. */
 function ownProperty(item: SchemaObject, ref: string, name: string): DeclaredProperty | undefined {
   const property = ("properties" in item ? item.properties : undefined)?.[name];
@@ -59,13 +65,13 @@ function declaredProperty(
   }
   visited.add(ref);
   // An inline `allOf` item is typed at its parent's location, so both share the path.
-  for (const item of [schema, ...(schema.allOf ?? [])]) {
+  for (const item of [schema, ...allOfItems(schema)]) {
     if (!isSchemaObject(item)) {
       continue;
     }
     const found =
       "$ref" in item
-        ? declaredProperty(item.$ref as string, name, resolve, visited)
+        ? declaredProperty(refOfReference(item), name, resolve, visited)
         : ownProperty(item, ref, name);
     if (found !== undefined) {
       return found;
@@ -92,10 +98,10 @@ function inheritedProperty(
 ): DeclaredProperty | undefined {
   const schema = resolve(ref);
   const visited = new Set([ref]);
-  for (const item of isSchemaObject(schema) ? (schema.allOf ?? []) : []) {
+  for (const item of isSchemaObject(schema) ? allOfItems(schema) : []) {
     const found =
       isSchemaObject(item) && "$ref" in item
-        ? declaredProperty(item.$ref as string, name, resolve, visited)
+        ? declaredProperty(refOfReference(item), name, resolve, visited)
         : undefined;
     if (found !== undefined) {
       return found;

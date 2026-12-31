@@ -9,6 +9,7 @@ import type { OperationObject } from "../../../domain/openapi/operation-object.j
 import {
   type ParameterObject,
   type ParameterOrReference,
+  parameterKey,
   QUERYSTRING_LOCATION,
 } from "../../../domain/openapi/parameter-object.js";
 import {
@@ -128,7 +129,7 @@ function correctedType(
     return null;
   }
   const location = irReference("NonNullable", [indexBy(listType, parameter.in)]);
-  return indexBy(location, parameter.name);
+  return indexBy(location, parameterKey(parameter));
 }
 
 /** The type of a parameter `$ref` whose target resolved to `resolved`; see the module comment. */

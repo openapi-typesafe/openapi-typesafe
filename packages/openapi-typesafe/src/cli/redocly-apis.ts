@@ -18,6 +18,7 @@ import {
   ensureOutputIsNotSchema,
   ensureOutputIsOwn,
   filesReadBy,
+  fileUrlOf,
   type NamedFile,
   outputFileOf,
   parseLocationUrl,
@@ -58,7 +59,7 @@ export function hasRedoclyApis(redocly: RedoclyConfig): boolean {
  * URL it named `redocly.yaml` itself.
  */
 function configRootOf(redocly: RedoclyConfig, cwd: URL): URL {
-  return redocly.configFile ? new URL(".", resolveLocationUrl(redocly.configFile, cwd)) : cwd;
+  return redocly.configFile ? new URL(".", fileUrlOf(redocly.configFile, cwd)) : cwd;
 }
 
 /** An API whose root and settings are usable, and the directory its paths are relative to. */

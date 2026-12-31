@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
@@ -14,7 +15,7 @@ const MAX_REF_HOPS = 32;
 /** What reading the bases needs: the document, the options, and the discriminators. */
 export type BaseContext = Pick<
   SchemaContext,
-  "refs" | "discriminators" | "options" | "baseReadings"
+  "refs" | "discriminators" | "options" | "baseReadings" | "slots"
 >;
 
 /**
@@ -190,33 +191,40 @@ function intersectedVariants(
   if (!isObjectNode(node) || isTypedByValues(node)) {
     return [];
   }
-  const isIntersected = INTERSECTED_KEYWORDS.some((keyword) => node[keyword] !== undefined);
+  const isIntersected = INTERSECTED_KEYWORDS.some((keyword) => !isAbsent(node[keyword]));
   const isAnyOfIntersected = !isIntersected || context.options.fixes.has(FIX.ANYOF_PROPERTIES);
-  const anyOf = isAnyOfIntersected ? (node.anyOf ?? []) : [];
+  const anyOf = isAnyOfIntersected ? node.anyOf : [];
   const isAlternative = !isIntersected;
-  const listed = (keyword: "anyOf" | "oneOf", items: readonly unknown[]) =>
-    items.map((item, index): IntersectedVariant => ({ keyword, index, node: item, isAlternative }));
-  return [...listed("anyOf", anyOf), ...listed("oneOf", node.oneOf ?? [])];
+  // A union that is no list fails where its type is read (`variantsType`).
+  const listed = (keyword: "anyOf" | "oneOf", items: unknown) =>
+    (Array.isArray(items) ? (items as readonly unknown[]) : []).map(
+      (item, index): IntersectedVariant => ({ keyword, index, node: item, isAlternative }),
+    );
+  return [...listed("anyOf", anyOf), ...listed("oneOf", node.oneOf)];
 }
 
 /**
  * An inline variant of a base: at the base's pointer, or typed inline at the base's location with
  * the variant's steps added to its path (`variantTypes`). Its key names it among the variants.
  */
-function inlineVariantBase(base: BaseSchema, variant: IntersectedVariant): BaseSchema {
+function inlineVariantBase(
+  base: BaseSchema,
+  variant: IntersectedVariant,
+  { slots }: Pick<BaseContext, "slots">,
+): BaseSchema {
   const steps = [variant.keyword, variant.index];
   const shared = variantShared(base, variant);
   if (base.pointer !== null) {
     const pointer = appendPointer(base.pointer, steps);
     return { ...shared, pointer, node: variant.node, inline: null, variant: pointer };
   }
-  const path = appendPointer(base.inline?.path, steps);
+  const path = slots.pathBelow(base.inline?.path, steps);
   // A variant comes after every part of the schema that holds the union.
   const inline =
     base.inline === null
       ? null
       : { ...base.inline, path, rank: rankBelow(base.inline.rank, UNION_RANK) };
-  const key = JSON.stringify([base.inline?.slot ?? null, path]);
+  const key = slots.variantAt(base.inline?.slot ?? null, path);
   return { ...shared, pointer: null, node: variant.node, inline, variant: key };
 }
 
@@ -237,12 +245,12 @@ function variantShared(base: BaseSchema, variant: IntersectedVariant) {
  */
 export function variantBases(
   base: BaseSchema,
-  context: Pick<BaseContext, "options">,
+  context: Pick<BaseContext, "options" | "slots">,
 ): BaseSchema[] {
   return intersectedVariants(base.node, context).map((variant) => {
     const ref = refOf(variant.node);
     if (ref === undefined) {
-      return inlineVariantBase(base, variant);
+      return inlineVariantBase(base, variant, context);
     }
     const shared = variantShared(base, variant);
     return { ...shared, pointer: ref, node: undefined, inline: null, variant: ref };

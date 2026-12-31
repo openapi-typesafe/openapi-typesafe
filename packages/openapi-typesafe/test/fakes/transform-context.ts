@@ -6,6 +6,7 @@ import type {
   SchemaCallbacks,
   SchemaLocation,
 } from "../../src/application/transform/schema/schema-context.js";
+import { SharedSlots } from "../../src/application/transform/schema/shared-slots.js";
 import type {
   DocumentFooter,
   NameCasing,
@@ -160,6 +161,7 @@ export function fakeTransformContext(input: FakeContextInput = {}): {
     callbacks: callbacksOf(input.callbacks ?? {}),
     diagnostics,
     casing: CAPITALIZING_CASING,
+    slots: new SharedSlots(),
   };
   return { context, footer, diagnostics };
 }

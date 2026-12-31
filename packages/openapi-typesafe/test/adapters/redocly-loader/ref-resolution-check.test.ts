@@ -81,6 +81,32 @@ function documentWithSchemas(schemas: string): string {
   return `${DOCUMENT_START}paths: {}\ncomponents:\n  schemas:\n${schemas}`;
 }
 
+/** Values with, and without, what Redocly reads in a node type (`name`, `properties`, …). */
+const KEY_VALUES = [
+  "3",
+  "a",
+  "null",
+  "[]",
+  "[{a: 1}]",
+  "{}",
+  "{a: {b: 1}}",
+  "{name: Ferrari}",
+  "{name: Ferrari, a: 1}",
+  "{name: Ferrari, properties: {}, a: {b: 1}}",
+  "{name: Ferrari, properties: {a: text}, a: {b: {c: 1}}}",
+  "{name: Ferrari, properties: 3, items: 3, additionalProperties: 3, a: [1, {b: 1}]}",
+  "{name: DiscriminatorMapping, properties: {}, a: 1}",
+  "{$ref: '#/components/schemas/B'}",
+];
+
+/** Places whose values Redocly has no type for, as the schemas of a document. */
+const UNTYPED_PLACES: Readonly<Record<string, (value: string) => string>> = {
+  extension: (value) => `    B: {type: string}\n    A: {x-a: ${value}}\n`,
+  "extension list": (value) => `    B: {type: string}\n    A: {x-a: {b: [${value}]}}\n`,
+  example: (value) => `    B: {type: string}\n    A: {example: ${value}}\n`,
+  "unknown keyword": (value) => `    B: {type: string}\n    A: {foo: ${value}}\n`,
+};
+
 describe("checkRefsResolve", () => {
   it.each([
     [
@@ -98,6 +124,7 @@ describe("checkRefsResolve", () => {
       "a pointer through a ref to nothing",
       "    T: {$ref: '#/nope'}\n    A: {$ref: '#/components/schemas/T/x'}\n",
     ],
+    ["a pointer to an inherited member", "    A: {$ref: '#/components/schemas/constructor'}\n"],
     ["a missing file", "    A: {$ref: './missing.yaml#/A'}\n"],
     [
       "a ref through a missing file",
@@ -110,17 +137,51 @@ describe("checkRefsResolve", () => {
     ],
     ["a malformed escape", "    A: {$ref: '#/components/schemas/50%'}\n"],
     ["a malformed escape in an extension", "    A: {x-list: [{$ref: '#/a%'}]}\n"],
-    [
-      "a pointer through null",
-      "    N: {properties: {p: null}}\n    A: {$ref: '#/components/schemas/N/properties/p/x'}\n",
-    ],
-    ["a key named like an Object method", "    A: {properties: {valueOf: {type: string}}}\n"],
   ])(
     "checkRefsResolve with %s has the outcome of Redocly's resolveDocument",
     async (_name, schemas) => {
       const { check, redocly } = await outcomes(documentWithSchemas(schemas));
 
       expect(check).toBe(redocly);
+    },
+  );
+
+  it("checkRefsResolve with a pointer through null names the null, where Redocly throws a TypeError", async () => {
+    const schemas =
+      "    N: {properties: {p: null}}\n    A: {$ref: '#/components/schemas/N/properties/p/x'}\n";
+
+    const { check, redocly } = await outcomes(documentWithSchemas(schemas));
+
+    expect(redocly).toContain("TypeError");
+    expect(check).toBe(
+      "OpenAPITypesafeError: Expected an object, received null at #/components/schemas/N/properties/p",
+    );
+  });
+
+  it("checkRefsResolve with a key named like an Object method in an extension names the key", async () => {
+    const schemas = "    A: {x-a#: {'b/c%': {valueOf: 1}}}\n";
+
+    const { check, redocly } = await outcomes(documentWithSchemas(schemas));
+
+    expect(redocly).toContain("TypeError");
+    expect(check).toContain(
+      '"valueOf" at #/components/schemas/A/x-a%23/b~1c%25/valueOf in /api/openapi.yaml',
+    );
+  });
+
+  it.each(Object.getOwnPropertyNames(Object.prototype))(
+    "checkRefsResolve refuses a key %s exactly where Redocly throws a TypeError",
+    async (key) => {
+      for (const value of KEY_VALUES) {
+        for (const [place, schemaOf] of Object.entries(UNTYPED_PLACES)) {
+          const text = `{${JSON.stringify(key)}: ${value}}`;
+          const { check, redocly } = await outcomes(documentWithSchemas(schemaOf(text)));
+
+          const isRefused = check.startsWith("OpenAPITypesafeError: The schema loader");
+          expect([place, value, isRefused]).toEqual([place, value, redocly.includes("TypeError")]);
+          expect(isRefused || check === redocly).toBe(true);
+        }
+      }
     },
   );
 

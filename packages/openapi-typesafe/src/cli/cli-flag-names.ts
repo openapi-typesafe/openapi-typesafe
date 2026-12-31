@@ -66,35 +66,47 @@ export const LONG_PREFIX = "--";
 export const SHORT_PREFIX = "-";
 export const NEGATION_PREFIX = "--no-";
 
-/** The short aliases of `flags`, as written on the command line (`-t`). */
+export const VALUE_SEPARATOR = "=";
+
+/** The short aliases of `flags`, without a prefix (`t`). */
 function aliasesOf(flags: readonly string[]): string[] {
   return Object.entries(ALIASES)
     .filter(([flag]) => flags.includes(flag))
-    .flatMap(([, aliases]) => aliases.map((alias) => `${SHORT_PREFIX}${alias}`));
+    .flatMap(([, aliases]) => aliases);
 }
 
-/** The boolean flags as written, `--` and `-` included; they take `=true` or `=false`. */
+/** The names with `--`. */
+function longNamesOf(flags: readonly string[]): string[] {
+  return flags.map((flag) => `${LONG_PREFIX}${flag}`);
+}
+
+/** The names with `-`. */
+function shortNamesOf(flags: readonly string[]): string[] {
+  return flags.map((flag) => `${SHORT_PREFIX}${flag}`);
+}
+
+/**
+ * The boolean flags as written, `--` and `-` included; they take `=true` or `=false`. A short
+ * alias has both forms, since yargs-parser reads `--t` as `-t`.
+ */
 export const BOOLEAN_FLAG_NAMES: ReadonlySet<string> = new Set([
-  ...BOOLEAN_FLAGS.map((flag) => `${LONG_PREFIX}${flag}`),
-  ...aliasesOf(CAMEL_CASE_BOOLEAN_FLAGS),
+  ...longNamesOf([...BOOLEAN_FLAGS, ...aliasesOf(CAMEL_CASE_BOOLEAN_FLAGS)]),
+  ...shortNamesOf(aliasesOf(CAMEL_CASE_BOOLEAN_FLAGS)),
 ]);
 
 /**
  * The flags that take a value, in the spellings yargs-parser reads as them, with `--`: kebab-case,
- * camelCase, and the short aliases, since yargs-parser reads `--no-o` as the negation of `-o`.
+ * camelCase, and the short aliases (`--o out.ts` is `-o out.ts`).
  */
-export const VALUE_FLAG_NAMES: ReadonlySet<string> = new Set([
-  ...STRING_FLAGS.map((flag) => `${LONG_PREFIX}${flag}`),
-  ...aliasesOf(CAMEL_CASE_STRING_FLAGS).map((alias) => `${SHORT_PREFIX}${alias}`),
-]);
-
-/**
- * The long flags this CLI reads, in the spellings yargs-parser is told about (kebab-case and
- * camelCase), with `--`.
- */
-export const KNOWN_LONG_FLAG_NAMES: ReadonlySet<string> = new Set(
-  [...KNOWN_FLAGS].filter((flag) => flag.length > 1).map((flag) => `${LONG_PREFIX}${flag}`),
+export const VALUE_FLAG_NAMES: ReadonlySet<string> = new Set(
+  longNamesOf([...STRING_FLAGS, ...aliasesOf(CAMEL_CASE_STRING_FLAGS)]),
 );
 
-/** The short flags this CLI reads, without the `-`. */
-export const KNOWN_SHORT_FLAGS: ReadonlySet<string> = new Set(Object.values(ALIASES).flat());
+/**
+ * The flags this CLI reads, in the spellings yargs-parser reads as them: kebab-case, camelCase and
+ * the short aliases with `--`, and the short aliases with `-`.
+ */
+export const KNOWN_FLAG_NAMES: ReadonlySet<string> = new Set([
+  ...longNamesOf([...KNOWN_FLAGS]),
+  ...shortNamesOf(Object.values(ALIASES).flat()),
+]);

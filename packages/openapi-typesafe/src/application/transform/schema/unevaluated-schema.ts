@@ -1,3 +1,4 @@
+import { isAbsent } from "../../../domain/openapi/document-reads.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import type { SchemaOptions } from "./schema-context.js";
@@ -12,11 +13,11 @@ export function unevaluatedSchemaOf(schema: SchemaObject, options: SchemaOptions
   const { unevaluatedProperties } = schema;
   if (
     !options.fixes.has(FIX.UNEVALUATED_PROPERTIES) ||
-    unevaluatedProperties === undefined ||
+    isAbsent(unevaluatedProperties) ||
     unevaluatedProperties === false ||
-    schema.additionalProperties !== undefined
+    !isAbsent(schema.additionalProperties)
   ) {
     return null;
   }
-  return schema.type === undefined || schema.type === "object" ? unevaluatedProperties : null;
+  return isAbsent(schema.type) || schema.type === "object" ? unevaluatedProperties : null;
 }

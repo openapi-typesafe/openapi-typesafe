@@ -1,3 +1,5 @@
+import { derivedFrom } from "../../../domain/openapi/derived-object.js";
+import { EXPECTED, objectListAt } from "../../../domain/openapi/document-reads.js";
 import { SCHEMA_DIALECTS } from "../../../domain/openapi/schema-dialect.js";
 import type {
   ReferenceSchema,
@@ -70,7 +72,8 @@ export function refWithSiblingsAsAllOf(
   if (!isApplied || !hasRef(schema) || !Object.keys(schema).some(isTypeKeyword)) {
     return null;
   }
-  const { $ref, allOf = [], ...siblings } = schema;
+  const { $ref, allOf: _allOf, ...siblings } = schema;
+  const allOf = objectListAt<Schema>(schema, "allOf", EXPECTED.SCHEMA);
   const members: readonly Schema[] = [{ $ref }, ...allOf];
-  return { ...siblings, allOf: members };
+  return derivedFrom(schema, { ...siblings, allOf: members });
 }

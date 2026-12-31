@@ -11,6 +11,7 @@ import type {
   InlineList,
   VariantSegments,
 } from "./base-types.js";
+import type { SharedSlots } from "./shared-slots.js";
 
 /**
  * Everything the schema transformer needs from outside, as explicit dependencies (ENGINEERING_PLAN
@@ -262,6 +263,8 @@ export interface SchemaContext {
   readonly refs: RefResolver;
   readonly discriminators: Discriminators;
   readonly footer: FooterDeclarations;
+  /** The slots of the enums in `footer`: it tells them apart by their names. */
+  readonly slots: SharedSlots;
   readonly callbacks: SchemaCallbacks;
   /** Without it, every pointer type is written as the shape model reads it. */
   readonly pointerChecks?: RefPointerChecks;

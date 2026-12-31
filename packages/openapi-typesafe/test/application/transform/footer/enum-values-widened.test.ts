@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { printNodes } from "../../../../src/application/print/print-nodes.js";
 import { checkedEnumValues } from "../../../../src/application/transform/footer/enum-values-check.js";
+import { declaredTypesOf } from "../../../../src/application/transform/footer/footer-types.js";
 import { TypeEvaluator } from "../../../../src/application/transform/footer/type-evaluation.js";
 import {
   irArray,
@@ -116,7 +117,7 @@ function retypedOf(footer: readonly IrDeclaration[]): string[][] {
 }
 
 function evaluated(schemaName: string): string {
-  const result = new TypeEvaluator(DECLARATIONS).evaluate(schema(schemaName));
+  const result = new TypeEvaluator(declaredTypesOf(DECLARATIONS)).evaluate(schema(schemaName));
   if (result.kind !== "type") {
     return result.kind;
   }

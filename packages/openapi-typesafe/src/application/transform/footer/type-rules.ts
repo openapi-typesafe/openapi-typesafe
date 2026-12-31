@@ -16,22 +16,14 @@ import {
   propertyKey,
   unionType,
 } from "./evaluation.js";
+import { isNeverProperty } from "./never-properties.js";
 import { sharedPropertyKeys } from "./shared-property-keys.js";
+import type { TypeExpansion } from "./type-expansion.js";
 
 /**
  * Rules of TypeScript about intersections, `Omit` and `Extract` that the `--enum-values` check
  * needs (ADR-027). They read the types as written, before `FlattenedDeepRequired`.
  */
-
-/** The part of the evaluator these rules use. */
-export interface TypeExpansion {
-  membersOf(value: Evaluated): readonly Evaluation[];
-  /** The members of the object types this evaluator reads, by key. */
-  readonly memberIndex: MemberIndex;
-}
-
-/** A unit value of a type: a literal, `null` or `undefined`. */
-type Unit = string;
 
 /**
  * The parts an intersection is made of, nested intersections flattened: each object type, or
@@ -55,29 +47,6 @@ function objectParts(
   });
 }
 
-function unitOf(type: IrType): Unit | null {
-  switch (type.kind) {
-    case "stringLiteral":
-      return `s:${type.value}`;
-    case "numberLiteral":
-      return `n:${type.value}`;
-    case "booleanLiteral":
-      return `b:${type.value}`;
-    case "keyword":
-      return type.keyword === "null" || type.keyword === "undefined" ? type.keyword : null;
-    default:
-      return null;
-  }
-}
-
-/** The unit values of a type made only of units, or `null` where it has other values. */
-function unitsOf(types: TypeExpansion, value: Evaluated, type: IrType): ReadonlySet<Unit> | null {
-  const units = types.membersOf({ ...value, type }).map((member) => {
-    return member.kind === "type" ? unitOf(member.type) : null;
-  });
-  return units.includes(null) ? null : new Set(units as Unit[]);
-}
-
 /** The properties named `key` of the objects, in object and member order. */
 function propertiesNamed(
   index: MemberIndex,
@@ -85,25 +54,6 @@ function propertiesNamed(
   key: string,
 ): IrPropertySignature[] {
   return objects.flatMap((object) => index.propertiesNamed(object.members, key));
-}
-
-/** Whether properties of the same name share no unit value, one of them required. */
-function isNeverProperty(
-  types: TypeExpansion,
-  value: Evaluated,
-  found: IrPropertySignature[],
-): boolean {
-  if (found.length < 2 || found.every((property) => property.isOptional)) {
-    return false;
-  }
-  const sets = found.map((property) => unitsOf(types, value, property.type));
-  if (sets.includes(null)) {
-    return false;
-  }
-  // At least two properties, so at least two sets.
-  const [first, ...rest] = sets as [ReadonlySet<Unit>, ...ReadonlySet<Unit>[]];
-  const shared = [...first].filter((unit) => rest.every((set) => set.has(unit)));
-  return shared.length === 0;
 }
 
 /** Whether an intersection has `null` or `undefined` next to an object: `null & { a: 1 }`. */
@@ -120,9 +70,8 @@ function isNullishObject(types: TypeExpansion, value: Evaluated, parts: readonly
 
 /**
  * Whether TypeScript reduces an intersection to `never`: `null` or `undefined` meets an object,
- * or objects share a property with literal types that have no value in common, one of them
- * requiring it (`{ a: "x" } & { a: "y" }`). Other properties are left alone, so the answer is
- * sure where it is yes.
+ * or objects share a property that no value fits (`isNeverProperty`). Where the evaluator does
+ * not read a part the answer is no, so it is sure where it is yes.
  */
 export function isNeverIntersection(
   types: TypeExpansion,
