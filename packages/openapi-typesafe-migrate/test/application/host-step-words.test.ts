@@ -25,6 +25,7 @@ const LINES: readonly (readonly [string, string, (command: string) => string])[]
   ["gen.ts", `${DOLLAR}{cfg}`, (command) => line(command, `${NODE}execSync(\``, "`);")],
   ["gen.py", "{cfg}", (command) => line(command, `${PYTHON}subprocess.run(f"`, '", shell=True)')],
   ["gen.ps1", `${DOLLAR}cfg`, (command) => line(command, "", "")],
+  ["gen.ps1", `"${DOLLAR}PSScriptRoot/x"`, (command) => line(command, "", "")],
   ["gen.cmd", "%CFG%", (command) => line(command, "", "")],
   [
     "flake.nix",

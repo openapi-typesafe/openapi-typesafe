@@ -110,7 +110,9 @@ function writtenFinding(finding: Finding, written: string): Finding {
     return finding;
   }
   const named =
-    wordSpan === undefined ? manualStep : namingStep(manualStep, textAt(wordSpan, written));
+    wordSpan === undefined
+      ? manualStep
+      : namingStep(manualStep, textAt(closedSpan(written, wordSpan), written));
   // Only a kept name's step names the word that blocked it.
   const isBlocked = named.kind === "old-name-in-command" && named.blockedBy !== undefined;
   if (named.kind !== "old-name-in-command" || !isBlocked || blockerSpan === undefined) {
@@ -123,8 +125,9 @@ function writtenFinding(finding: Finding, written: string): Finding {
 const QUOTE_CHARACTERS = ["'", '"'];
 
 /**
- * A blocking word's span moved on over the quotes that close the ones it opens: a flag that an
- * outer layer's quotes split (`sh -c "… -"'it'`) is named with its closing quote (`-"'it'`).
+ * A word's span moved on over the quotes that close the ones it opens: a flag that an outer
+ * layer's quotes split (`sh -c "… -"'it'`) is named with its closing quote (`-"'it'`), and so is
+ * a quoted word of another language (`"$PSScriptRoot/x"`).
  */
 function closedSpan(text: string, span: WordSpan): WordSpan {
   if (span.written !== undefined || span.pieces !== undefined) {
