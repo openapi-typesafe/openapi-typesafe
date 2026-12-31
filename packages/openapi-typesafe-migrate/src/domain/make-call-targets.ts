@@ -9,8 +9,11 @@ import { projectPathFrom } from "./relative-references.js";
 
 /** The names make reads in a folder when no `-f` names a file, in make's order. */
 const DEFAULT_MAKEFILES = ["GNUmakefile", "makefile", "Makefile"] as const;
-const FOLDER_OPTIONS: ReadonlySet<string> = new Set(["-C", "--directory"]);
-const FILE_OPTIONS: ReadonlySet<string> = new Set(["-f", "--file", "--makefile"]);
+/** The options of make that name the folder it runs in, and the Makefile it reads. */
+export const MAKE_FOLDER_OPTIONS: readonly string[] = ["-C", "--directory"];
+export const MAKE_FILE_OPTIONS: readonly string[] = ["-f", "--file", "--makefile"];
+const FOLDER_OPTIONS: ReadonlySet<string> = new Set(MAKE_FOLDER_OPTIONS);
+const FILE_OPTIONS: ReadonlySet<string> = new Set(MAKE_FILE_OPTIONS);
 const SHORT_FOLDER = "-C";
 const SHORT_FILE = "-f";
 const LONG_VALUE_RE = /^(--directory|--file|--makefile)=(.*)$/;

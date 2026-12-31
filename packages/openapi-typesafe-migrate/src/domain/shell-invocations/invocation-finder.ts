@@ -154,7 +154,7 @@ const redirectScripts = (reading: Reading, redirects: readonly Redirect[]): Nest
 function visitSimple(found: Found, reading: Reading, command: SimpleCommand): ShellCommand {
   const words = command.words.map((word) => bridgedWord(reading.script, word));
   if (words.length > 0) {
-    addInvocation(found, reading, command.words, words);
+    addInvocation(found, reading, command, words);
   }
   const written = envFileValue(found, reading, command, words);
   const scripts = [

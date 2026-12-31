@@ -1,12 +1,14 @@
-import { folderOf } from "../domain/command-folders.js";
-import { globMatcher } from "../domain/glob-paths.js";
 import type { ProjectCommand } from "../domain/project-commands.js";
-import { projectPathFrom } from "../domain/relative-references.js";
 import { type ShellFileUse, shellFileUse } from "../domain/shell-file-uses.js";
 import { MAYBE_RUN_MARK } from "../domain/shell-invocations/find-run-files.js";
-import { SCRIPT_FOLDER_MARK } from "../domain/shell-invocations/script-folder-paths.js";
-import type { TextRunFile } from "../domain/text-run-files.js";
+import {
+  type ListedMatcher,
+  listedMatcher,
+  listedPaths,
+  type WrittenPlace,
+} from "./listed-run-paths.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
+import { recordedOutputRuns } from "./recorded-output-runs.js";
 import { readingFile } from "./tool-bugs.js";
 
 /**
@@ -20,7 +22,10 @@ import { readingFile } from "./tool-bugs.js";
 export interface ShellRunFiles {
   /** The files a shell runs whole: read as shell scripts. */
   readonly wholeRuns: ReadonlySet<string>;
-  /** The files a shell runs a part of: they get a step for an old name. */
+  /**
+   * The files a shell runs a part of, and the recorded output that a program is given as its
+   * commands (recorded-output-runs.ts): they get a step for an old name.
+   */
   readonly partRuns: ReadonlySet<string>;
   /**
    * Whether a shell runs a file the tool cannot name (`bash "$f"`, `echo f | xargs bash`;
@@ -36,57 +41,10 @@ export const NO_SHELL_RUN_FILES: ShellRunFiles = {
   isAnyFileRun: false,
 };
 
-const PATH_SEPARATOR = "/";
 const LINE_KEY_SEPARATOR = ":";
-/** A word whose value the run gives, which names no file the tool can find. */
-const EXPANDED_RE = /[$`{~]/;
-/** A glob: the files it names are matched against the project's files. */
-const GLOB_RE = /[*?[]/;
 
 /** A command's use of files, by the line it is on. */
 type LineUse = { readonly command: ProjectCommand; readonly use: ShellFileUse };
-
-/** A word as a command writes it, and the folders it may be relative to. */
-type WrittenPlace = Pick<TextRunFile, "path" | "folder" | "written"> & {
-  readonly folders?: readonly string[];
-};
-
-/** The project's files, and a glob's matches among them, each glob matched once. */
-interface ListedMatcher {
-  readonly listed: ReadonlySet<string>;
-  readonly matches: (glob: string) => readonly string[];
-}
-
-/** The matcher of the project's files `listed` (above). */
-function listedMatcher(listed: ReadonlySet<string>): ListedMatcher {
-  return { listed, matches: globMatcher(listed) };
-}
-
-/**
- * The listed paths a word names: from the folder its text starts in (the file's own folder when
- * unknown), and from the folders the commands that hold it run in. A glob names the listed files
- * it matches; a path from the script's folder starts at the folder of the file that holds it.
- * Undefined where the word may name any file: the tool cannot see which.
- */
-function listedPaths(place: WrittenPlace, matcher: ListedMatcher): string[] | undefined {
-  const isFromScript = place.written.startsWith(SCRIPT_FOLDER_MARK);
-  const written = isFromScript
-    ? place.written.slice(SCRIPT_FOLDER_MARK.length + PATH_SEPARATOR.length)
-    : place.written;
-  if (written === "*" || EXPANDED_RE.test(written)) {
-    return undefined;
-  }
-  const folders = isFromScript
-    ? [folderOf(place.path)]
-    : [place.folder ?? folderOf(place.path), ...(place.folders ?? [])];
-  return folders.flatMap((folder) => {
-    const path = projectPathFrom(folder, written);
-    if (path === undefined) {
-      return [];
-    }
-    return GLOB_RE.test(path) ? matcher.matches(path) : matcher.listed.has(path) ? [path] : [];
-  });
-}
 
 /** The uses of part readers and of shells that run their input, grouped by line. */
 function usesByLine(commands: readonly ProjectCommand[]) {
@@ -135,7 +93,11 @@ export async function planShellRunFiles(
   const isAnyFileRun = [...named, ...maybe].some((paths) => paths === undefined);
   const part = [...usesByLine(commands)].flatMap((line) => linePartRuns(line, matcher));
   const partRuns = new Set(
-    [...part, ...maybe.flatMap((paths) => paths ?? [])].filter((path) => !wholeRuns.has(path)),
+    [
+      ...part,
+      ...maybe.flatMap((paths) => paths ?? []),
+      ...recordedOutputRuns(commands, matcher),
+    ].filter((path) => !wholeRuns.has(path)),
   );
   return { wholeRuns, partRuns, isAnyFileRun };
 }

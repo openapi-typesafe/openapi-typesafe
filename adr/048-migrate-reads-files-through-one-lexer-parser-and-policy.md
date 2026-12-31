@@ -3660,8 +3660,12 @@ report, with all their lines (repeated-steps.ts); the real corpus had 116 such l
 needs, 12 of them for one Go test. The accounting and the log keep a step for each line.
 
 *Recorded output.* A `.log` file is a non-run file: it quotes commands that ran. It is read all the
-same where a shell of the project names it or it has a shebang. *Residual risk:* a `.log` file with
-no shebang that something outside the project runs gets no step. A `.txt` file keeps its steps,
+same where a shell of the project names it or it has a shebang, and it keeps its steps where a command
+of the project gives it to another program that runs its text: the file option of make, a container
+engine, Compose, just or task, and the input or the arguments of `xargs` and `parallel`
+(recorded-output-runs.ts). *Residual risk:* a `.log` file with no shebang gets no step when it is run
+by something outside the project, by a program that this list does not name, or by a name that only the
+run gives (`make -f "$f"`). A `.txt` file keeps its steps,
 since command lists have that name too.
 
 ### Build or reuse

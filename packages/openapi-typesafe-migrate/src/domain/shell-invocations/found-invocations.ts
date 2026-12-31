@@ -1,13 +1,14 @@
 import type { LexedScript } from "../shell-lexer/shell-lexer.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { NestedSyntax } from "../shell-parser/nested-syntax.js";
-import type { UnreadReason } from "../shell-parser/shell-ast.js";
+import type { SimpleCommand, UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import type { CommandScope, HoleScope, LoopVariable } from "./command-scopes.js";
 import {
   type Destination,
   EVERY_FILE,
+  inputKey,
   isFileKey,
   runsUnknownPath,
   variableKey,
@@ -36,6 +37,8 @@ export interface Invocation {
   readonly script: ScriptText;
   readonly lexed: readonly LexedWord[];
   readonly words: ShellCommand;
+  /** The key of the file its input is read from (`< F`, data-destinations.ts `inputKey`). */
+  readonly input?: string | undefined;
   /** The variables whose values hold the command: it runs only where they are evaluated. */
   readonly heldBy?: readonly string[] | undefined;
   /** The function whose body holds the command: its callers' words are its `$1`, `$@`. */
@@ -302,7 +305,7 @@ const isOnEveryPathOf = (reading: Reading): boolean =>
 export function addInvocation(
   found: Found,
   reading: Reading,
-  lexed: readonly LexedWord[],
+  command: SimpleCommand,
   words: ShellCommand,
 ): void {
   const { script, heldBy, functionName } = reading;
@@ -310,5 +313,6 @@ export function addInvocation(
   const isOnEveryPath = isOnEveryPathOf(reading);
   const test = reading.isTest === true ? { isTest: true } : {};
   const place = { heldBy, functionName, scope, isOnEveryPath, ...test };
-  found.invocations.push({ script, lexed, words, ...place });
+  const input = inputKey(script.text, command.redirects);
+  found.invocations.push({ script, lexed: command.words, words, input, ...place });
 }

@@ -75,8 +75,45 @@ describe("manualStepMessages", () => {
   });
 });
 
+const OUTPUT = "> app@1.0.0 gen\n> npx openapi-typescript a.yaml -o b.ts\n";
+
+/** The project that runs `run.log` with a command, by where the command stands. */
+const RUNS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "make -f": { "a.sh": "make -f run.log\n" },
+  "make --makefile= in another folder": { "a.sh": "make -C logs --makefile=run.log\n" },
+  "$(MAKE) -f": { Makefile: "a:\n\t$(MAKE) -f run.log\n" },
+  "docker build -f": { "a.sh": "sudo docker build --file run.log .\n" },
+  "just -f": { "a.sh": "just -f run.log\n" },
+  "parallel <": { "a.sh": "parallel -j4 < run.log\n" },
+  "parallel -a": { "a.sh": "parallel -a run.log\n" },
+  "xargs -a": { "a.sh": "xargs -a run.log -L1 npx\n" },
+  "cat | parallel": { "a.sh": "cat run.log | parallel\n" },
+  "a CI step": {
+    ".github/workflows/ci.yml":
+      "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: make -f run.log\n",
+  },
+};
+
 describe("migrateProject and recorded output", () => {
-  const OUTPUT = "> app@1.0.0 gen\n> npx openapi-typescript a.yaml -o b.ts\n";
+  it.each(Object.keys(RUNS))("migrateProject gives a log file run by %s its steps", async (run) => {
+    const text = "a:\n\tnpx openapi-typescript a.yaml -it\n";
+    const { stepsOf } = await migrated({ ...RUNS[run], "run.log": text, "logs/run.log": text });
+    const path = run.includes("another folder") ? "logs/run.log" : "run.log";
+
+    expect(stepsOf(path)).toContain("old-name-left");
+  });
+
+  it.each([
+    "npx openapi-typescript a.yaml | tee run.log",
+    "make 2>&1 > run.log",
+    "docker logs -f app > run.log",
+    "grep openapi-typescript run.log",
+    "make -f other.mk; cat run.log",
+  ])("migrateProject gives a log file no step for the command %s", async (command) => {
+    const { steps } = await migrated({ "a.sh": `${command}\n`, "run.log": OUTPUT });
+
+    expect(steps("run.log")).toEqual([]);
+  });
 
   it("migrateProject gives a log file no step", async () => {
     const { steps } = await migrated({ "docs/run.log": OUTPUT, "docs/run.txt": OUTPUT });
