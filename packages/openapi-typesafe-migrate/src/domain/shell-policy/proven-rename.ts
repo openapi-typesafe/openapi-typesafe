@@ -189,7 +189,7 @@ function readArgv(input: Pick<RenameInput, "argv" | "place">, context: ArgvConte
 }
 
 /** The old flags that renames of flags change, or that refusing steps keep. */
-const oldFlags = (findings: readonly Finding[]): string[] =>
+export const oldFlags = (findings: readonly Finding[]): string[] =>
   findings.flatMap(({ change, manualStep }) => {
     if (change?.kind === "flag-renamed") {
       return [change.from];

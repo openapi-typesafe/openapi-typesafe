@@ -125,8 +125,9 @@ const SAMPLES: { readonly [K in ManualStep["kind"]]: StepOf<K> } = {
     keptBy: "test",
     location: "gen.sh:2",
     test: "gen.sh:1",
-    testWord: "x",
+    testWord: "openapi-typescript",
     runs: ["gen.sh:2"],
+    flags: ["-it"],
   },
   "old-name-in-command": {
     kind: "old-name-in-command",

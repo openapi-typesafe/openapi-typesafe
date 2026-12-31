@@ -10,6 +10,7 @@ import { writtenSpanOf } from "../word-places.js";
 import { decide } from "./decide.js";
 import { fileTestOperands } from "./file-tests.js";
 import { policyWord } from "./program-decisions.js";
+import { oldFlags } from "./proven-rename.js";
 
 /**
  * The coarse group of a test (ADR-048, round 29). A command whose status decides what runs
@@ -24,7 +25,7 @@ import { policyWord } from "./program-decisions.js";
 const NAME_CHARACTER_RE = /[\w.-]/;
 
 /** How many times a word names the generator as a whole word. */
-function mentionCount(value: string): number {
+export function mentionCount(value: string): number {
   let count = 0;
   for (let at = value.indexOf(GENERATOR_COMMAND); at !== -1; ) {
     const end = at + GENERATOR_COMMAND.length;
@@ -140,11 +141,13 @@ function keepGroup(keeper: Keeper, found: TextFindings) {
   );
   const kept: KeptWith = { keptBy, test: locate(word.start), testWord: word.raw, runs: places };
   for (const member of members) {
+    const own = found.get(member) ?? [];
+    const flags = [...new Set(oldFlags(own.filter(({ edit }) => edit !== undefined)))];
     const step = (offset: number): Finding => ({
-      ...keptStep(offset, kept, locate),
+      ...keptStep(offset, flags.length === 0 ? kept : { ...kept, flags }, locate),
       wordSpan: writtenSpanOf(word),
     });
-    found.set(member, keptRunFindings(found.get(member) ?? [], step));
+    found.set(member, keptRunFindings(own, step));
   }
 }
 
@@ -212,6 +215,7 @@ interface KeptWith {
   readonly test: string;
   readonly testWord: string;
   readonly runs: readonly string[];
+  readonly flags?: readonly string[];
 }
 
 /** The step of a run kept with its test, at the run's name. */

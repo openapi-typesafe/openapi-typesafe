@@ -100,7 +100,7 @@ const ANSWER_RULES: AnswerRules = {
     step.keptAt === undefined ? flags(step.flags) : keptGenerator(step.flags),
   "outside-make-value": anyFlags,
   "build-argument": (step) => flags(step.flags),
-  "guarded-run-kept": everything,
+  "guarded-run-kept": (step) => ({ names: "any", flags: bareFlags(step.flags ?? []) }),
   "old-name-in-command": oldName,
   "ignored-file-names-package": oldName,
   "old-name-left": oldName,

@@ -49,7 +49,7 @@ const textsOf = (value: unknown): string[] =>
 /** The kinds that are about a whole text or a value the tool did not read, not about words. */
 const UNREAD_TEXT_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   ...(["config-unreadable", "manifest-not-read", "script-not-shell", "command-string"] as const),
-  ...(["guarded-run-kept", "options-not-inspected", "options-spread-not-inspected"] as const),
+  ...(["options-not-inspected", "options-spread-not-inspected"] as const),
   ...(["outside-make-value", "cli-path-open-words"] as const),
 ]);
 /** The kinds that name the generator by what they are: its message does, the step holds no word. */
@@ -110,10 +110,20 @@ describe("stepAnswers", () => {
     expect(hiddenBy({ ...step, keptFlags: ["-it"] })).toEqual([GENERATOR.word]);
   });
 
-  it("a pinned package hides its own name only", () => {
+  it("a pinned package hides its own name, and the program and flags it lists", () => {
     const step: ManualStep = { kind: "pinned-package", location: "", name: FETCH.word };
+    const launch = { program: GENERATOR.word, flags: ["--immutable-types=true"] };
 
     expect(hiddenBy(step)).toEqual([FETCH.word]);
+    expect(hiddenBy({ ...step, ...launch })).toEqual(LEFT_WORDS.map(({ word }) => word));
+  });
+
+  it("a run kept with its test hides the flags it lists and no other", () => {
+    const [step] = STEP_SAMPLES.filter(({ kind }) => kind === "guarded-run-kept");
+    const guarded = step as Extract<ManualStep, { kind: "guarded-run-kept" }>;
+
+    expect(hiddenBy(guarded)).not.toContain(IMMUTABLE.word);
+    expect(hiddenBy({ ...guarded, flags: [IMMUTABLE.word] })).toContain(IMMUTABLE.word);
   });
 });
 
