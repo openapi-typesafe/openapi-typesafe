@@ -110,10 +110,12 @@ same. The table lists how many cases each change touched.
 | `--enum-values`: the `ReadonlyArray` helper accepts readonly arrays | [#2749](https://github.com/openapi-ts/openapi-typescript/issues/2749) | 1,527 |
 | `--read-write-markers`: `Readable` / `Writable` keep primitives, arrays, tuples and null-only keys, and find the marked keys next to an index signature | [#2615](https://github.com/openapi-ts/openapi-typescript/issues/2615), [#2620](https://github.com/openapi-ts/openapi-typescript/issues/2620), [#2632](https://github.com/openapi-ts/openapi-typescript/issues/2632), [#2717](https://github.com/openapi-ts/openapi-typescript/issues/2717), [#2765](https://github.com/openapi-ts/openapi-typescript/issues/2765) | 3,628 |
 | `--enum`: a name that starts with a digit gets the `Value` prefix | the golden output does not compile | 12 |
+| `--enum-values`: an array name that starts with a digit gets the `value` prefix | the golden output does not compile | 4 |
 | `--root-types-keep-casing`: characters that cannot be in an identifier become `_`, and a name that an earlier schema took gets a number (`_2`) | the golden output does not compile | 151 |
 | `--root-types-no-schema-prefix`: a schema name that starts with a digit keeps its prefix | the golden output does not compile | 8 |
 | An index signature next to properties of other types also takes their types: `{ a?: boolean } & { [key: string]: string[] }` becomes `string[] \| boolean` | the golden type admits no value with those properties | 336 |
 | `--enum-values`: an array whose location also admits other values (a `prefixItems` element, an `anyOf` / `oneOf` member next to other values) is typed by its own values | each array also accepts the values of the other elements or members | 42 |
+| `--exclude-deprecated`: a deprecated property that an `allOf` lists in `required` is no longer required | the golden type requires a property that the option leaves out | 1 |
 
 The [migration guide](./migration-guide.md) lists every change from openapi-typescript 7.13,
 including the ones this corpus does not reach.
