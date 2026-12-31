@@ -16,13 +16,17 @@ export interface Launcher {
   readonly packageOptions: ReadonlySet<string>;
   /** Arguments before the program that are not options: the image of `docker run <image>`. */
   readonly operands: number;
-  /** Options with a value that may stand between the words that start it (`npm --prefix web x`). */
+  /**
+   * Options with a value that may stand between the words that start it, beside options with none
+   * (`npm --prefix web x`, `pnpm -s --package x dlx`); none may stand there when undefined.
+   */
   readonly optionsBefore?: ReadonlySet<string>;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 /** `npx -p`, `pnpm dlx --package`, `yarn dlx -p`, `bunx -p`. */
 const PACKAGE_OPTIONS: ReadonlySet<string> = new Set(["-p", "--package"]);
+const PNPM_PACKAGE_OPTIONS: ReadonlySet<string> = new Set(["--package"]);
 /** The options of npm and npx that name the folder whose program they run. */
 const NPM_FOLDER_OPTIONS: ReadonlySet<string> = new Set(["--prefix", "-C"]);
 /** Options of npm, pnpm and yarn that take a value and may come before the subcommand. */
@@ -112,7 +116,11 @@ export const LAUNCHERS: readonly Launcher[] = [
   npmLauncher(["npm", "exec"]),
   npmLauncher(["npm", "x"]),
   launcher(["pnpm", "exec"], NONE, PACKAGE_MANAGER_OPTIONS),
-  launcher(["pnpm", "dlx"], new Set(["--package"])),
+  {
+    ...launcher(["pnpm", "dlx"], PNPM_PACKAGE_OPTIONS),
+    // pnpm documents its package option before the subcommand: `pnpm --package=x dlx y`.
+    optionsBefore: new Set([...PACKAGE_MANAGER_OPTIONS, ...PNPM_PACKAGE_OPTIONS]),
+  },
   launcher(["yarn", "dlx"], PACKAGE_OPTIONS),
   launcher(["yarn", "exec"]),
   launcher(["bun", "x"], PACKAGE_OPTIONS),

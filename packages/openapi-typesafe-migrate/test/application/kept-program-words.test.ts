@@ -27,6 +27,28 @@ describe("the words after a program that the tool keeps", () => {
     expect(steps.map(manualStepMessage).join()).toMatch(/, and rename -it to --immutable$/);
   });
 
+  // pnpm takes the package before its subcommand: the words after the package are no schemas.
+  it.each(["-s --package", "--package", "--silent --dir web --package"])(
+    "pnpm %s <pinned> dlx gives the steps of pnpm dlx --package <pinned>",
+    async (options) => {
+      const before = await stepsOf(`pnpm ${options} ${NAME}@7 dlx ${NAME} a.yaml -it`);
+      const after = await stepsOf(`pnpm dlx --package ${NAME}@7 ${NAME} a.yaml -it`);
+
+      expect(before).toEqual(after);
+      expect(before).toMatchObject([{ kind: "pinned-package", program: NAME, flags: ["-it"] }]);
+    },
+  );
+
+  it("pnpm --package <package> dlx is renamed with its package and its flags", async () => {
+    const { text, steps } = await migratedProgram(
+      PATH,
+      `pnpm --package=${NAME} dlx ${NAME} a.yaml -it\n`,
+    );
+
+    expect(text).toBe("pnpm --package=openapi-typesafe dlx openapi-typesafe a.yaml --immutable\n");
+    expect(steps).toEqual([]);
+  });
+
   it("a program at another path names the old flags after it", async () => {
     const steps = await stepsOf(`${OTHER_PATH} a.yaml -it --redoc r.yaml`);
 

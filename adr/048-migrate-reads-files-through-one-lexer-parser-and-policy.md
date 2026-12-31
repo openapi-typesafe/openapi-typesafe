@@ -3636,6 +3636,10 @@ generator takes for a schema came to light only after that change. They are now 
 those of a renamed run (`keptRun`, proven-rename.ts): the step of the program lists the old flags, and
 a removed option or a schema too many has its own step.
 
+This needs the right program word. `pnpm --package=x@7 dlx y` names a package before its subcommand, and
+the reader of launchers took that package for the program; it now reads the options that stand before a
+subcommand, with the packages they name (`optionsBefore`, command-launchers.ts).
+
 *Limit.* The words that a caller passes to a kept program (`"$@"`, `$1`) are not followed: the
 summaries of the call graph hold old flags of runs that the tool renames, and no other word. So a
 second schema or a value of an unknown option that a caller passes has no step at any run, and an
