@@ -17,6 +17,7 @@
       "inputs": [
         ".changeset/**/*.md",
         "scripts/check-changeset-texts.mjs",
+        "scripts/check-changeset-texts.test.mjs",
         "scripts/changeset-texts.mjs",
         "scripts/changeset-texts.test.mjs"
       ]

@@ -11,7 +11,7 @@
   "scripts": {
     "build": "turbo run build",
     "lint": "turbo run lint //#lint:changesets //#lint:test-limits //#lint:release --continue",
-    "lint:changesets": "node --test scripts/changeset-texts.test.mjs && node scripts/check-changeset-texts.mjs",
+    "lint:changesets": "node --test scripts/changeset-texts.test.mjs scripts/check-changeset-texts.test.mjs && node scripts/check-changeset-texts.mjs",
     "lint:release": "node --test scripts/release/*.test.mjs",
     "lint:test-limits": "node --test scripts/vitest-limits.test.mjs",
     "format": "turbo run format",

@@ -51,11 +51,17 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       # The release workflow runs this script only after a merge, so an update that breaks it would
-      # stay hidden until then (#215 did). The result is thrown away with the runner.
+      # stay hidden until then (#215 did). The result is thrown away with the runner. `changeset
+      # version` fails without changesets: after a stable release, and in its own pull request.
       - name: rehearse the version step of a release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: pnpm run version-packages
+        run: |
+          if [[ -z "$(find .changeset -name '*.md' ! -name README.md)" ]]; then
+            echo "no changesets, so there is no version step to rehearse"
+            exit 0
+          fi
+          pnpm run version-packages
 
   lint:
     name: lint, types, layers
