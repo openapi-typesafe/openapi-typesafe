@@ -1407,10 +1407,6 @@ word the listed reader decides. So listed and ignored files follow one rule, and
 - A word with an unquoted brace list (`{openapi-typescript,x}`) is decided per alternative in
   every file kind, listed or ignored.
 
-## Review trigger
-
-TypeScript 7 publishes a JavaScript API, or `@typescript/typescript6` stops being published.
-
 ## Amendment (2026-12-30): a notice before the first write
 
 The guide asks for a clean git tree, and the tool wrote into a dirty one without a word. Before the
@@ -1426,3 +1422,7 @@ hook runs; `--ignore-submodules=dirty` starts no git in a submodule. Tests plant
 and check that neither ran. With the filters off, a file of a filter whose time changed can count as
 changed: a notice too many was preferred to a command from an untrusted config. When git gives no
 status, the log has the reason (`git_status_unavailable`) and the run goes on.
+
+## Review trigger
+
+TypeScript 7 publishes a JavaScript API, or `@typescript/typescript6` stops being published.
