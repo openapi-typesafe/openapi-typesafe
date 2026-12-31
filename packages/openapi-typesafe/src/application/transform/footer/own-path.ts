@@ -54,35 +54,27 @@ export interface TemplatedPathTypes {
   readonly pathKeys: TemplatedPathKeys;
 }
 
-/** A member of `paths` and its position there. */
-interface PathMember {
-  readonly position: number;
-  readonly member: IrMember;
-}
-
-function membersByText(paths: IrType | undefined): ReadonlyMap<string, readonly PathMember[]> {
-  const byText = new Map<string, PathMember[]>();
-  const members = paths === undefined ? [] : membersOf(paths);
-  members.forEach((member, position) => {
+function membersByText(paths: IrType | undefined): ReadonlyMap<string, readonly IrMember[]> {
+  const byText = new Map<string, IrMember[]>();
+  for (const member of paths === undefined ? [] : membersOf(paths)) {
     const text = memberText(member) ?? "";
     const known = byText.get(text) ?? [];
-    known.push({ position, member });
+    known.push(member);
     byText.set(text, known);
-  });
+  }
   return byText;
 }
 
 /**
  * The evaluators of single paths: each reads only the members of `paths` that its path is written
- * with. A path has one evaluator for all its arrays, and the members of `paths` are indexed once,
- * so the work grows with the arrays, not with the arrays times the paths.
+ * with. The members of `paths` are indexed once, and all evaluators share one index of the other
+ * types, so the work grows with the arrays, not with the arrays times the paths or components.
  */
 export class OwnPathEvaluators {
   private readonly declared: DeclaredTypes;
   private readonly templated: TemplatedPathTypes;
   private readonly memberIndex = new MemberIndex();
-  private readonly evaluators = new Map<string, TypeEvaluator>();
-  private members: ReadonlyMap<string, readonly PathMember[]> | undefined;
+  private members: ReadonlyMap<string, readonly IrMember[]> | undefined;
 
   constructor(declared: DeclaredTypes, templated: TemplatedPathTypes) {
     this.declared = declared;
@@ -99,17 +91,14 @@ export class OwnPathEvaluators {
     if (keys === undefined) {
       return null;
     }
-    const evaluator = this.evaluators.get(path) ?? this.evaluatorOf(keys);
-    this.evaluators.set(path, evaluator);
-    return evaluator;
+    return this.evaluatorOf(keys);
   }
 
   private evaluatorOf(keys: ReadonlySet<string>): TypeEvaluator {
     this.members ??= membersByText(this.declared.get(PATHS_TYPE_NAME));
     const { members, declared } = this;
     const own = [...keys].flatMap((key) => members.get(key) ?? []);
-    own.sort((first, second) => first.position - second.position);
-    const paths: IrType = { kind: "object", members: own.map(({ member }) => member) };
+    const paths: IrType = { kind: "object", members: own };
     const ownDeclared = {
       get: (name: string) => (name === PATHS_TYPE_NAME ? paths : declared.get(name)),
     };
