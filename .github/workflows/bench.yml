@@ -1,0 +1,70 @@
+# The benchmarks of docs/benchmarks.md, on demand: a runner does nothing else meanwhile, which a
+# developer's machine cannot promise, and anyone can read how a number was made. Not a CI gate:
+# runners differ, so only the two generators of one run are comparable (they take turns).
+name: bench
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORCE_COLOR: "0"
+
+jobs:
+  bench:
+    name: benchmarks
+    runs-on: ubuntu-latest
+    # Six documents, eight runs of two generators each. The largest takes about 13 s a run on an
+    # Apple M5, so a runner three times slower needs about 20 minutes, setup not included.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # prepare-generators.sh also builds the fork-base tag.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Only restored: the compat workflow owns this cache.
+      - name: restore corpus documents
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/compat-harness/.cache/compat/documents
+          key: compat-corpus-all-${{ hashFiles('tools/compat-harness/corpus/manifest.json') }}
+          restore-keys: compat-corpus-all-
+      - name: prepare baseline generator
+        working-directory: tools/compat-harness
+        run: scripts/prepare-generators.sh
+      - name: fetch corpus
+        working-directory: tools/compat-harness
+        run: node src/cli/main.ts fetch --corpus all
+      - run: mkdir -p .logs/bench
+      - name: generator speed
+        working-directory: tools/bench
+        run: node src/cli/main.ts > ../../.logs/bench/generators.md
+      - name: client run time
+        run: >-
+          pnpm --filter openapi-typesafe-fetch exec vitest bench --run --reporter=verbose
+          > .logs/bench/client.txt
+      - name: summary
+        run: cat .logs/bench/generators.md >> "$GITHUB_STEP_SUMMARY"
+      - name: upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench
+          path: .logs/bench/
+          include-hidden-files: true
+          retention-days: 90

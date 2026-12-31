@@ -15,6 +15,10 @@ time and the median peak resident memory (RSS). A preloaded probe (`src/adapters
 reads the peak RSS inside each process (`process.resourceUsage().maxRSS`), so it means the same
 on every operating system.
 
+The numbers of the page come from the `bench` workflow (Actions → bench → Run workflow), which runs
+the generator and the client benchmarks on a GitHub Actions runner that does nothing else and
+uploads the results as the artifact `bench`. To run them on your machine:
+
 The documents come from the compatibility corpus, and the baseline is the published 7.13.0 that
 the compatibility harness installs (with TypeScript 5.9.3, its supported peer). Once, with
 network access:

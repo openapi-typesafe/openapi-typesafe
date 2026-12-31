@@ -80,9 +80,9 @@ Done on 2026-11-04.
 
 The steps are in [RELEASING.md](../../RELEASING.md), "From release candidates to a stable release".
 
-- [ ] Remove the "Release candidate" sentence from the READMEs, the docs and the examples. This
+- [x] Remove the "Release candidate" sentence from the READMEs, the docs and the examples. This
       comes first: a README on npm cannot be corrected.
-- [ ] Curate the changesets in `.changeset/pre/` (ADR-040).
+- [x] Curate the changesets in `.changeset/pre/` (ADR-040).
 - [ ] Refresh `docs/compatibility.md` for `1.0.0`, then `pnpm exec changeset pre exit`, merge the
       version pull request, approve `publish`.
 - [ ] `1.0.0` on the `latest` and `next` tags with provenance.
