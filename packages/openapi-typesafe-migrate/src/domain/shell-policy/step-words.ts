@@ -2,7 +2,6 @@ import type { Finding } from "../argument-findings.js";
 import { HOST_VALUE } from "../host-words.js";
 import type { ManualStep } from "../migration-findings.js";
 import type { Span } from "../source/span.js";
-import { hideUrlCredentials } from "../url-credentials.js";
 import type { WordSpan } from "../word-places.js";
 
 /**
@@ -84,7 +83,7 @@ function namingStep(step: ManualStep, text: string): ManualStep {
     case "old-package-file":
       return { ...step, path: text };
     case "extra-schema":
-      return { ...step, word: hideUrlCredentials(text) };
+      return { ...step, word: text };
     case "flags-in-variable":
       return { ...step, variable: text };
     case "guarded-run-kept":

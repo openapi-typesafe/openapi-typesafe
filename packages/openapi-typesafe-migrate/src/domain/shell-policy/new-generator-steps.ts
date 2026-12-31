@@ -1,7 +1,6 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { REMOVED_OPTIONS } from "../generator-options.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { hideUrlCredentials } from "../url-credentials.js";
 import { writtenSpanOf } from "../word-places.js";
 import { extraSchemaWords } from "./extra-schema-words.js";
 import type { KnowledgeSources } from "./word-knowledge.js";
@@ -43,14 +42,13 @@ interface StepContext extends KnowledgeSources {
 
 /** A step at each word that openapi-typesafe reads as one schema too many. */
 function extraSchemaSteps(argv: readonly ShellWord[], context: StepContext): Finding[] {
-  return extraSchemaWords(argv, context).map(({ word, text, isValue, reason }) => {
+  return extraSchemaWords(argv, context).map(({ word, text, isOneOfSeveral, reason }) => {
     const location = context.locate(word.start);
-    const shown = hideUrlCredentials(text);
     return {
       offset: word.start,
-      // A word that a known variable gives is named by its text, which the command does not write.
-      ...(isValue ? {} : { wordSpan: writtenSpanOf(word) }),
-      manualStep: { kind: "extra-schema", location, word: shown, reason },
+      // One of the words that a list gives is named by its text: the whole list is no advice.
+      ...(isOneOfSeveral ? {} : { wordSpan: writtenSpanOf(word) }),
+      manualStep: { kind: "extra-schema", location, word: text, reason },
     };
   });
 }

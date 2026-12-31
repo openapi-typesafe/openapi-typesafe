@@ -41,8 +41,11 @@ export interface ExtraSchemaWord {
   readonly word: ShellWord;
   /** The text of the word as the command gets it, or as written where the tool does not know it. */
   readonly text: string;
-  /** Whether a variable the tool knows gives the text, so the command itself does not write it. */
-  readonly isValue: boolean;
+  /**
+   * Whether the word as written gives other words too (`{a,b}.yaml`, a variable of two paths), so
+   * only the text tells which of them is meant.
+   */
+  readonly isOneOfSeveral: boolean;
   readonly reason: ExtraSchemaReason;
 }
 
@@ -148,11 +151,7 @@ function afterList(state: SchemaState, read: ReadWord): SchemaState {
 /** The words that a word of the argv gives, for each combination of its values. */
 function fieldsOf(knowledge: WordKnowledge, isBraceShell: boolean) {
   const braces = isBraceShell ? braceFields(knowledge.word.raw) : [];
-  if (braces.length > 0) {
-    return { fields: [braces], isValue: false };
-  }
-  const isValue = knowledge.pieces.some(({ kind }) => kind === "values");
-  return { fields: knownFields(knowledge), isValue };
+  return braces.length > 0 ? [braces] : knownFields(knowledge);
 }
 
 /** The states after one word, from each state before it. */
@@ -161,7 +160,7 @@ function statesAfter(
   word: ShellWord,
   sources: KnowledgeSources,
 ): readonly SchemaState[] {
-  const written: ReadWord = { word, text: word.raw, isValue: false };
+  const written: ReadWord = { word, text: word.raw, isOneOfSeveral: false };
   if (isListOfWords(word, sources)) {
     return states.map((state) => afterList(state, written));
   }
@@ -172,13 +171,16 @@ function statesAfter(
   if (isOpenWord(knowledge)) {
     return states.map((state) => afterOpen(state, written, openPrefix(knowledge)));
   }
-  const { fields, isValue } = fieldsOf(knowledge, sources.isBraceShell);
+  const fields = fieldsOf(knowledge, sources.isBraceShell);
   if (fields === undefined) {
     return states.map(settled);
   }
   const after = states.flatMap((state) =>
     fields.map((texts) =>
-      texts.reduce((now, text) => afterText(now, { word, text, isValue }), state),
+      texts.reduce(
+        (now, text) => afterText(now, { word, text, isOneOfSeveral: texts.length > 1 }),
+        state,
+      ),
     ),
   );
   return fields.length === 1 ? after : distinctStates(after);
@@ -242,7 +244,7 @@ export function extraSchemaWords(
   }
   const found = new Map<string, ExtraSchemaWord>();
   for (const one of states.flatMap(stoppingWords)) {
-    found.set(`${one.word.start} ${one.text}`, one);
+    found.set(`${one.word.start} ${one.isOneOfSeveral ? one.text : ""}`, one);
   }
   return [...found.values()].sort((left, right) => left.word.start - right.word.start);
 }

@@ -30,7 +30,8 @@ export function readRule(reader: Reader, line: Line, first: number): void {
   }
   const targetsEnd = text[colon - 1] === GROUPED_TARGETS ? colon - 1 : colon;
   const targets = makeWords(text, { start: first, end: targetsEnd }).map((word) => word.text);
-  const restStart = text[colon + 1] === DOUBLE_COLON_SECOND ? colon + 2 : colon + 1;
+  const isDoubleColon = text[colon + 1] === DOUBLE_COLON_SECOND;
+  const restStart = isDoubleColon ? colon + 2 : colon + 1;
   const rest = { start: restStart, end: line.content.end };
   const head = assignmentHead(text, rest);
   if (head?.kind === "definition") {
@@ -49,7 +50,7 @@ export function readRule(reader: Reader, line: Line, first: number): void {
   });
   reader.recipes = recipes;
   const recipePrefix = recipePrefixOf(reader.prefix) ?? DEFAULT_RECIPE_PREFIX;
-  const range = { start: first, end: line.end };
+  const range = { start: first, end: line.end, isDoubleColon };
   found.rules.push({ ...range, targets, prerequisites, inputs, recipes, recipePrefix });
 }
 

@@ -42,7 +42,8 @@ describe("migrateCommandLines and words read as one schema too many", () => {
     ["a.yaml --enum --tsconfig type", "type", unknown("--tsconfig")],
     ["a.yaml --enum=true --tsconfig false", "false", unknown("--tsconfig")],
     ["a.yaml -tz type", "type", unknown("-tz")],
-    ["{a,b}.yaml -o x.ts", "{a,b}.yaml", SECOND],
+    ["{a,b}.yaml -o x.ts", "b.yaml", SECOND],
+    ["https://h/{v1,v2}/x.yaml", "https://h/v2/x.yaml", SECOND],
     ["specs/*.yaml -o x.ts", "specs/*.yaml", LIST],
     ["spec{1..3}.yaml -o x.ts", "spec{1..3}.yaml", LIST],
     ["a.yaml specs/*.yaml", "specs/*.yaml", LIST],
@@ -94,18 +95,20 @@ describe("migrateCommandLines and words read as one schema too many", () => {
     },
   );
 
-  it("migrateCommandLines hides the credentials of a URL in the step", () => {
-    const [step] = extraSchemas(`${RUN} a.yaml --base https://user:secret@example.com/b`);
-
-    expect(step?.word).toBe("https://***@example.com/b");
-  });
-
   it.each(["a.yaml '{1}'", "a.yaml @FILE@", "a.yaml -", "a.yaml ''"])(
     "migrateCommandLines of %s leaves the word to the step at the name",
     (argv) => {
       expect(extraSchemas(`${RUN} ${argv}`)).toEqual([]);
     },
   );
+
+  it("migrateCommandLines names a word of a known variable as the command writes it", () => {
+    const argv = 'a.yaml --prettier-config "$C"';
+
+    expect(extraSchemas(`C=.prettierrc\n${RUN} ${argv}\n`)).toEqual([
+      { word: '"$C"', reason: unknown("--prettier-config") },
+    ]);
+  });
 
   it("migrateCommandLines gives no such step at a run of another program", () => {
     expect(extraSchemas("npx prettier a.yaml b.yaml")).toEqual([]);
@@ -127,6 +130,12 @@ describe("migrateMakefile and words read as one schema too many", () => {
     ["$(^) of a pattern of files", "gen: $(wildcard *.yaml)", "$(^) -o x.ts", ["$(^)"]],
     ["$^ of rules that make merges", "gen: b.yaml\ngen: a.yaml", "$^", ["$^"]],
     ["$^ of a variable of files", "S := a.yaml b.yaml\ngen: $(S)", "$^", ["$^"]],
+    ["$^ of rules that make runs apart", "gen:: b.yaml\ngen:: a.yaml", "$^", []],
+    ["$^ of several in a rule run apart", "gen:: a.yaml b.yaml", "$^", ["$^"]],
+    ["one file of a pattern", "S = $(firstword $(wildcard s/*.yaml))\ngen:", "$(S)", []],
+    ["a count of files", "gen:", "a$(words $(wildcard s/*.yaml)).yaml", []],
+    ["a sorted pattern", "S = $(sort $(wildcard s/*.yaml))\ngen:", "$(S)", ["$(S)"]],
+    ["a pattern in a folder", "S = $(wildcard $(D)/*.yaml)\ngen:", "$(S)", ["$(S)"]],
     ["$^ of one prerequisite", "gen: a.yaml", "$^ -o x.ts", []],
     ["$^ beside an order-only one", "gen: a.yaml | out", "$^ -o x.ts", []],
     ["$^ of a value it does not know", "gen: $(SPEC)", "$^ -o x.ts", []],
@@ -154,6 +163,39 @@ describe("migrateMakefile and words read as one schema too many", () => {
     ["a value that branches set, after other text", BRANCHES, "../$(SPEC) -o x.ts"],
   ])("migrateMakefile reads one schema in %s", (_, assignments, argv) => {
     expect(schemasIn(assignments, argv)).toEqual([]);
+  });
+
+  /** Variables that a branch of a conditional sets to one word, and the other to another. */
+  const branched = (names: readonly string[], one: string, other: string): string[] =>
+    names.flatMap((name) => [
+      `ifdef IS_${name}`,
+      `${name} := ${one}`,
+      "else",
+      `${name} := ${other}`,
+      "endif",
+    ]);
+  const namesOf = (count: number): string[] => Array.from({ length: count }, (_, at) => `V${at}`);
+  const referencesTo = (names: readonly string[], before = ""): string =>
+    names.map((name) => `${before}$(${name})`).join(" ");
+
+  it("migrateMakefile reads each way of an argv once, so words that differ in nothing hide none", () => {
+    const flags = namesOf(7);
+    const assignments = [
+      ...branched(["LAST"], "-o", "--prettier-config"),
+      ...branched(flags, "--enum", "--alphabetize"),
+    ];
+    const argv = `a.yaml $(LAST) x.txt ${referencesTo(flags)}`;
+
+    expect(schemasIn(assignments, argv)).toEqual(["x.txt"]);
+  });
+
+  it("migrateMakefile reads an argv of many variables without reading every combination", () => {
+    const names = namesOf(24);
+    const argv = `a.yaml ${referencesTo(names, "--prettier-config ")}`;
+
+    const found = schemasIn(branched(names, "one.json", "two.json"), argv);
+
+    expect(found).toEqual(names.map((name) => `$(${name})`));
   });
 
   it("migrateMakefile reports the second schema that a value holds", () => {
