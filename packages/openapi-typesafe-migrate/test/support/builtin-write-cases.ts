@@ -23,7 +23,6 @@ const kept = (name: string, files: Readonly<Record<string, string>>): CallGraphC
   files,
   kept: ["gen.sh"],
   callers: [],
-  fixedIn: 1,
 });
 
 const REFERENCE_CASES: readonly CallGraphCase[] = [
@@ -130,21 +129,18 @@ const CONTROL_CASES: readonly CallGraphCase[] = [
     files: { "gen.sh": `w=x\ndeclare -n out=w\nout=-it\nv=--enum\n${GEN} "$v"\n` },
     kept: [],
     callers: [],
-    fixedIn: 0,
   },
   {
     name: "a literal beside a lowercase variable (control)",
     files: { "gen.sh": `declare -l w=-IT\nv=--enum\n${GEN} "$v"\n` },
     kept: [],
     callers: [],
-    fixedIn: 0,
   },
   {
     name: "a literal beside a mapfile with no callback (control)",
     files: { "gen.sh": `v=--enum\nmapfile -t lines <<< 'x'\n${GEN} "$v"\n` },
     kept: [],
     callers: [],
-    fixedIn: 0,
   },
 ];
 

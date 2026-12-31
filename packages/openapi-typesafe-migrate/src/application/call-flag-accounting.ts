@@ -17,8 +17,8 @@ import { readingFile } from "./tool-bugs.js";
  * a command of any text file that gives one of them an old flag (`npm run gen -- -it` in a
  * README, `$PM gen -it` in a script) needs a step or an answer record of the graph (seen-flags.ts),
  * else the generator's file gets a `caller-arguments` step. A make target whose recipe reads a
- * variable is a callee of the same kind, found here until make is in the graph (stage 4), and so
- * is a task of mise, poe or pixi (`mise run gen -it`, `depends = ["gen -it"]`).
+ * variable is a callee of the same kind, found here since make is not in the graph, and so is a
+ * task of mise, poe or pixi (`mise run gen -it`, `depends = ["gen -it"]`).
  */
 
 /** A planned file as the call scan sees it. */

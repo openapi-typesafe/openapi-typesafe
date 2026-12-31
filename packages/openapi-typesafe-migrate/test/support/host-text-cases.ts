@@ -29,7 +29,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["run.js:1"],
-    fixedIn: 1,
   },
   {
     name: "a Python string with escaped quotes around an old flag",
@@ -40,7 +39,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["run.py:2"],
-    fixedIn: 1,
   },
   {
     name: "a Jenkinsfile step with escaped quotes around an old flag",
@@ -51,7 +49,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["Jenkinsfile:2"],
-    fixedIn: 1,
   },
   {
     name: "a JSON string with escaped quotes around an old flag",
@@ -63,7 +60,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     // `cmd` in a JSON file of no known format is only shown.
     kept: [],
     callers: ["tasks.json:1"],
-    fixedIn: 3,
   },
   {
     // The sourced function gets `-it` from the decoded string.
@@ -75,7 +71,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["run.js:1"],
-    fixedIn: 1,
   },
   {
     // `\'` inside a single-quoted host string is a quote, not the end of the string.
@@ -87,7 +82,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["run.js:1"],
-    fixedIn: 1,
   },
   {
     // `\x2d` is `-` in JavaScript and two characters in a shell: the string is open.
@@ -99,7 +93,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: ["run.js:1"],
-    fixedIn: 1,
   },
   {
     // Ruby fills `#{flags}` at run time; a shell would read it as a comment.
@@ -111,7 +104,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: ["run.rb:1"],
-    fixedIn: 1,
   },
   {
     name: "a Python triple-quoted string that runs the script with an old flag",
@@ -122,7 +114,6 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["run.py:1"],
-    fixedIn: 1,
   },
 ];
 
@@ -137,7 +128,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a Python comment that holds an old run of the script",
@@ -148,7 +138,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // `s` copies `$1` exactly, and the caller gives `x` there.
@@ -159,7 +148,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a top-level copy of a parameter that the caller fills with a plain word",
@@ -170,7 +158,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // The generator's parser reads every word after `--` as a positional.
@@ -181,7 +168,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
   {
     // A shell file runs as it is: the words after `$0` are all the `bash -c` script gets.
@@ -192,7 +178,6 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 1,
   },
 ];
 
@@ -207,7 +192,6 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
-    fixedIn: 1,
   },
   {
     name: "a copy of a parameter that its caller fills with an old flag",
@@ -217,7 +201,6 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
-    fixedIn: 1,
   },
   {
     // `args[1]=-it` writes an element no set of `args` shows: the copy is open, not `"$@"`.
@@ -229,7 +212,6 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     },
     kept: ["tool.sh"],
     callers: [],
-    fixedIn: 1,
   },
   {
     // `r` names `s`, so `r=-it` sets `s`.
@@ -242,7 +224,6 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     },
     kept: ["tool.sh"],
     callers: [],
-    fixedIn: 1,
   },
   {
     name: "a copy of a parameter that a function sets to an old flag",
@@ -254,7 +235,6 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     },
     kept: ["tool.sh"],
     callers: [],
-    fixedIn: 1,
   },
   {
     // After `shift 1` the generator reads `-it` as `$1`.
@@ -265,7 +245,6 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["gen.sh:1"],
-    fixedIn: 1,
   },
   {
     // Given one word, bash fails `shift 2` and drops none: the loop reads `-it` (bash 5).
@@ -277,7 +256,6 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["gen.sh:3"],
-    fixedIn: 1,
   },
 ];
 

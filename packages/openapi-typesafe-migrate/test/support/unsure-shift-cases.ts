@@ -49,7 +49,6 @@ const WRAPPER_CASES: readonly CallGraphCase[] = UNSURE_SHIFTS.flatMap(([shift, t
       },
       kept: [kept],
       callers: CI,
-      fixedIn: 2,
     }),
   ),
 );
@@ -68,7 +67,6 @@ const TEXT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["ci.sh"],
     callers: ["ci.sh:3"],
-    fixedIn: 2,
   },
   {
     name: "a shift that may not run before words with no old flag",
@@ -79,7 +77,6 @@ const TEXT_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 2,
   },
   {
     name: "a set that replaces the caller's words before a forward",
@@ -90,7 +87,6 @@ const TEXT_CASES: readonly CallGraphCase[] = [
     },
     kept: [],
     callers: [],
-    fixedIn: 2,
   },
   {
     name: "a copy of a parameter made before a set that replaces the caller's words",
@@ -101,7 +97,6 @@ const TEXT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: CI,
-    fixedIn: 2,
   },
   {
     name: "a word after one that a set replaced keeps its place",
@@ -113,7 +108,6 @@ const TEXT_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["w.sh:2"],
-    fixedIn: 2,
   },
 ];
 
