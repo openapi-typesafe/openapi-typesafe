@@ -9,7 +9,7 @@ import {
 } from "../support/executed-blocks.js";
 import { countingReads } from "./counting-reads.js";
 import { iteratedSetEntries } from "./iterated-sets.js";
-import { wideBaseEnumRun, wideObject, wideObjectRun } from "./wide-schemas.js";
+import { PART_SHAPE_NAMES, wideBaseEnumRun, wideObject, wideObjectRun } from "./wide-schemas.js";
 
 /**
  * An object of many properties and an enum of many values, through the entry point. The work is
@@ -22,6 +22,8 @@ import { wideBaseEnumRun, wideObject, wideObjectRun } from "./wide-schemas.js";
 const SCENARIOS = new URL("./wide-schemas.ts", import.meta.url);
 /** The properties of the smaller object; the others have two and four times as many. */
 const PROPERTY_COUNT = 500;
+/** The parts of the smaller `allOf`. */
+const PART_COUNT = 100;
 /** The values of the smaller enum. */
 const ENUM_VALUES = 500;
 /** The counts decide these tests, not the time; this bound only stops a hung run. */
@@ -78,6 +80,19 @@ describe("wide object growth", { timeout: HANG_GUARD_MS }, () => {
       const scenario = { module: SCENARIOS, name: "wideEnumRun", input: options };
 
       const growth = await blockGrowth(scenario, ENUM_VALUES, signal);
+
+      expect(superlinearSigns(growth)).toEqual([]);
+    },
+  );
+
+  // Each part has all the others as its bases (`sibling-parts.ts`): a step into every one of them
+  // for each part takes the square of the parts, seven seconds for 3,000.
+  it.for(PART_SHAPE_NAMES)(
+    "openapiTS of an allOf of many parts with %s each grows linearly",
+    async (shape, { signal }) => {
+      const scenario = { module: SCENARIOS, name: "wideAllOfRun", input: shape };
+
+      const growth = await blockGrowth(scenario, PART_COUNT, signal);
 
       expect(superlinearSigns(growth)).toEqual([]);
     },

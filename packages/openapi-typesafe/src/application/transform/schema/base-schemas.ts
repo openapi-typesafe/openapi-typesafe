@@ -207,20 +207,24 @@ function intersectedVariants(
  * An inline variant of a base: at the base's pointer, or typed inline at the base's location with
  * the variant's steps added to its path (`variantTypes`). Its key names it among the variants.
  */
-function inlineVariantBase(base: BaseSchema, variant: IntersectedVariant): BaseSchema {
+function inlineVariantBase(
+  base: BaseSchema,
+  variant: IntersectedVariant,
+  { slots }: Pick<BaseContext, "slots">,
+): BaseSchema {
   const steps = [variant.keyword, variant.index];
   const shared = variantShared(base, variant);
   if (base.pointer !== null) {
     const pointer = appendPointer(base.pointer, steps);
     return { ...shared, pointer, node: variant.node, inline: null, variant: pointer };
   }
-  const path = appendPointer(base.inline?.path, steps);
+  const path = slots.pathBelow(base.inline?.path, steps);
   // A variant comes after every part of the schema that holds the union.
   const inline =
     base.inline === null
       ? null
       : { ...base.inline, path, rank: rankBelow(base.inline.rank, UNION_RANK) };
-  const key = JSON.stringify([base.inline?.slot ?? null, path]);
+  const key = slots.variantAt(base.inline?.slot ?? null, path);
   return { ...shared, pointer: null, node: variant.node, inline, variant: key };
 }
 
@@ -241,12 +245,12 @@ function variantShared(base: BaseSchema, variant: IntersectedVariant) {
  */
 export function variantBases(
   base: BaseSchema,
-  context: Pick<BaseContext, "options">,
+  context: Pick<BaseContext, "options" | "slots">,
 ): BaseSchema[] {
   return intersectedVariants(base.node, context).map((variant) => {
     const ref = refOf(variant.node);
     if (ref === undefined) {
-      return inlineVariantBase(base, variant);
+      return inlineVariantBase(base, variant, context);
     }
     const shared = variantShared(base, variant);
     return { ...shared, pointer: ref, node: undefined, inline: null, variant: ref };

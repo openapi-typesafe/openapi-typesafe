@@ -17,16 +17,11 @@ import { isReadingBases, variantBases } from "./base-schemas.js";
 import type { BaseSchema } from "./base-types.js";
 import { coreType } from "./core-type.js";
 import { unionItemOf, unionOwnKeywords } from "./discriminated-union.js";
-import {
-  type InlineParts,
-  inlineParts,
-  OWN_KEYWORDS_PART,
-  partRequest,
-  withBases,
-} from "./intersected-parts.js";
+import { inlineParts, OWN_KEYWORDS_PART, partRequest, withBases } from "./intersected-parts.js";
 import { allOfMembers } from "./presence-members.js";
 import { requiredKeysOf } from "./required-keys.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
+import type { SiblingParts } from "./sibling-parts.js";
 import { unevaluatedPropertiesType } from "./unevaluated-properties.js";
 import { isCompositionNullable, isExcludedProperty } from "./value-schemas.js";
 import { variantsType } from "./variant-types.js";
@@ -235,7 +230,7 @@ function withRefBases(
 function allOfTypes(
   items: readonly Schema[],
   required: readonly string[],
-  parts: InlineParts,
+  parts: SiblingParts,
   request: SchemaRequest,
 ): IrType[] {
   return items.flatMap((item, index) => {

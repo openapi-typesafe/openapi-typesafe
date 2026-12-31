@@ -39,29 +39,41 @@ export function isBaseParts(part: BasePart): part is BaseParts {
   return "items" in part;
 }
 
+/** Parts that are read, or listed, only when a place needs them. */
+export abstract class UnreadParts implements BaseParts {
+  abstract readonly items: readonly BasePart[];
+  abstract readonly hasInline: boolean;
+}
+
 /**
  * Parts read when a place first needs them (`baseSchemasAt`). Below a deep chain most places list
  * no values and hold no schema that does, so reading their bases would only cost time.
  */
-export class DeferredParts implements BaseParts {
+export class DeferredParts extends UnreadParts {
   readonly hasInline: boolean;
   private readonly read: () => BaseParts;
   private parts: BaseParts | undefined;
 
   constructor(read: () => BaseParts, hasInline: boolean) {
+    super();
     this.read = read;
     this.hasInline = hasInline;
   }
 
   get items(): readonly BasePart[] {
+    return this.list.items;
+  }
+
+  /** The list read, which shares its readings with the other places that reach it. */
+  get list(): BaseParts {
     this.parts ??= this.read();
-    return this.parts.items;
+    return this.parts;
   }
 }
 
-/** Whether a list is known to hold no part, without reading deferred parts. */
+/** Whether a list is known to hold no part, without reading its parts. */
 export function isKnownEmpty(list: BaseParts): boolean {
-  return !(list instanceof DeferredParts) && list.items.length === 0;
+  return !(list instanceof UnreadParts) && list.items.length === 0;
 }
 
 function hasInlinePart(part: BasePart): boolean {

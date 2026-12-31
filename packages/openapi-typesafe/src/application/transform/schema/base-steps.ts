@@ -10,6 +10,7 @@ import {
 } from "./base-parts.js";
 import type { BaseContext } from "./base-schemas.js";
 import type { BasePart, BaseParts, BaseSchema, InlineLocation } from "./base-types.js";
+import { OtherParts, type Step } from "./sibling-parts.js";
 import { isExcludedProperty } from "./value-schemas.js";
 
 /**
@@ -27,7 +28,7 @@ function inlineAt(
 ): InlineLocation {
   const [keyword, key] = segments;
   return keyword === PROPERTIES
-    ? { ...inline, path: appendPointer(inline.path, [String(key)]) }
+    ? { ...inline, path: context.slots.pathBelow(inline.path, [String(key)]) }
     : { ...inline, slot: context.slots.after(inline.slot, inline.path, segments) };
 }
 
@@ -118,32 +119,33 @@ function steppedRuns(parts: BaseParts, step: (run: readonly BasePart[]) => BaseP
 }
 
 /** The parts below a run: a list's own parts below it, or the bases' below them. */
-function runBelow(
-  run: readonly BasePart[],
-  segments: readonly PointerSegment[],
-  key: string,
-  context: BaseContext,
-): BaseParts {
+function runBelow(run: readonly BasePart[], step: Step, context: BaseContext): BaseParts {
   const [first] = run;
   if (first !== undefined && isBaseParts(first)) {
-    return partsBelow(first, segments, key, context);
+    return partsBelow(first, step, context);
   }
-  return run.length === 0 ? NO_BASE_SCHEMAS : basesBelow(run as BaseSchema[], segments, context);
+  return run.length === 0
+    ? NO_BASE_SCHEMAS
+    : basesBelow(run as BaseSchema[], step.segments, context);
+}
+
+/** The parts below one list: read once for all parts of a schema, or its items' one by one. */
+function readPartsBelow(parts: BaseParts, step: Step, context: BaseContext): BaseParts {
+  return parts instanceof OtherParts
+    ? parts.stepped(step, (list) => partsBelow(list, step, context))
+    : joinedParts(steppedRuns(parts, (run) => runBelow(run, step, context)));
 }
 
 /** The parts below one list, read once per list and step (`BaseReadings.steps`). */
-function partsBelow(
-  parts: BaseParts,
-  segments: readonly PointerSegment[],
-  key: string,
-  context: BaseContext,
-): BaseParts {
+function partsBelow(list: BaseParts, step: Step, context: BaseContext): BaseParts {
+  const parts = list instanceof DeferredParts ? list.list : list;
+  const { key } = step;
   const memo = context.baseReadings?.steps;
   const known = memo?.get(parts)?.get(key);
   if (known !== undefined) {
     return known;
   }
-  const below = joinedParts(steppedRuns(parts, (run) => runBelow(run, segments, key, context)));
+  const below = readPartsBelow(parts, step, context);
   const byStep = memo?.get(parts) ?? new Map<string, BaseParts>();
   byStep.set(key, below);
   memo?.set(parts, byStep);
@@ -162,7 +164,7 @@ export function baseSchemasAt(
   if (isKnownEmpty(bases)) {
     return NO_BASE_SCHEMAS;
   }
-  const read = () => partsBelow(bases, segments, JSON.stringify(segments), context);
+  const read = () => partsBelow(bases, { segments, key: JSON.stringify(segments) }, context);
   // A step keeps each base inline or at its pointer, so it adds no inline base.
   return new DeferredParts(read, bases.hasInline);
 }

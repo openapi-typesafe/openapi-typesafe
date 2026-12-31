@@ -4,15 +4,13 @@ import { isReadingBases } from "./base-schemas.js";
 import type { BaseParts, BaseSchema } from "./base-types.js";
 import { OWN_KEYWORDS_RANK, rankBelow } from "./inline-ranks.js";
 import type { SchemaRequest } from "./schema-rule.js";
+import { SiblingParts } from "./sibling-parts.js";
 
 /**
  * The parts of a schema with `allOf` that TypeScript intersects at the schema's location: its own
  * keywords and its inline items. Each is a base of the others (`SchemaRequest.baseSchemas`), so a
  * literal in one is typed by an enum member another declares at the same place (`enumRule`).
  */
-
-/** The parts each schema's request intersects it with: none, or one list per part. */
-export type InlineParts = readonly BaseParts[];
 
 /** The request with more bases. */
 export function withBases(request: SchemaRequest, bases: BaseParts): SchemaRequest {
@@ -35,9 +33,9 @@ export function inlineParts(
   schema: SchemaObject,
   items: readonly Schema[],
   request: SchemaRequest,
-): InlineParts {
+): SiblingParts {
   if (!isReadingBases(request.context)) {
-    return [];
+    return new SiblingParts([]);
   }
   const part = (node: unknown, index: number): BaseSchema => ({
     pointer: null,
@@ -57,7 +55,8 @@ export function inlineParts(
     const base = part(item, OWN_KEYWORDS_PART + index + 1);
     return isInlineItem(item) ? expandedBases([base], request.context) : NO_BASE_SCHEMAS;
   });
-  return [{ items: [part(schema, OWN_KEYWORDS_PART)], hasInline: true }, ...itemParts];
+  const own: BaseParts = { items: [part(schema, OWN_KEYWORDS_PART)], hasInline: true };
+  return new SiblingParts([own, ...itemParts].map((list, index) => ({ index, list })));
 }
 
 /** The own keywords' place in `inlineParts`; the `allOf` item at `index` is at `index + 1`. */
@@ -68,11 +67,10 @@ export const OWN_KEYWORDS_PART = OWN_KEYWORDS_RANK;
  * rank is the part's own (`inline-ranks.ts`).
  */
 export function partRequest(
-  parts: InlineParts,
+  parts: SiblingParts,
   index: number,
   request: SchemaRequest,
 ): SchemaRequest {
-  const bases = parts.filter((_, other) => other !== index);
   const inlineRank = rankBelow(request.inlineRank, index);
-  return { ...withBases(request, joinedParts(bases)), inlineRank };
+  return { ...withBases(request, parts.except(index)), inlineRank };
 }

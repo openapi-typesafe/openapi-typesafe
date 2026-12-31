@@ -14,7 +14,7 @@ import { enumRequest, isTsEnum, tsEnumEntries } from "./enum-declaration.js";
 import { rankBelow, UNION_RANK } from "./inline-ranks.js";
 import { JsonValueSet } from "./json-value-set.js";
 import { ownerEnumOf } from "./owner-enum.js";
-import type { EnumDeclarationRequest } from "./schema-context.js";
+import type { EnumDeclarationRequest, SchemaContext } from "./schema-context.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
 import {
   isLiteralEnumNullable,
@@ -119,17 +119,22 @@ function listedEnum(base: BaseSchema, request: SchemaRequest): Alternative[] {
  * A variant of a base's union, as a base of its own (`anyOf/1` of the base): an alternative of a
  * whole union (`BaseSchema.isAlternative`), after every part of the base (`UNION_RANK`).
  */
-function variantBase(base: BaseSchema, keyword: string, index: number, node: unknown): BaseSchema {
+function variantBase(
+  base: BaseSchema,
+  node: unknown,
+  steps: readonly [string, number],
+  { slots }: Pick<SchemaContext, "slots">,
+): BaseSchema {
   // The union's own `| null` is one of its alternatives already (`alternativesOf`).
   const { variant: key, holder } = base;
   const shared = { omitted: [], isInNullable: false, variant: key, holder, isAlternative: true };
   const variant = { ...shared, node };
   if (base.pointer !== null) {
-    return { ...variant, pointer: appendPointer(base.pointer, [keyword, index]), inline: null };
+    return { ...variant, pointer: appendPointer(base.pointer, steps), inline: null };
   }
   const inline = base.inline && {
     ...base.inline,
-    path: appendPointer(base.inline.path, [keyword, index]),
+    path: slots.pathBelow(base.inline.path, steps),
     rank: rankBelow(base.inline.rank, UNION_RANK),
   };
   return { ...variant, pointer: null, inline: inline ?? null };
@@ -172,7 +177,7 @@ function unionAlternatives(base: BaseSchema, request: SchemaRequest): Alternativ
     return null;
   }
   const alternatives = variants.flatMap((variant, index) =>
-    variantAlternatives(variantBase(base, keyword, index, variant), request),
+    variantAlternatives(variantBase(base, variant, [keyword, index], request.context), request),
   );
   return alternatives.some((alternative) => alternative.kind === "listed") ? alternatives : null;
 }
