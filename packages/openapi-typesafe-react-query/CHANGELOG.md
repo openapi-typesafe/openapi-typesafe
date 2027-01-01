@@ -2,6 +2,100 @@
 
 This package is a fork of `openapi-react-query`. The entries above `0.5.4` are releases of openapi-typesafe-react-query; `0.5.4` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-react-query` versions.
 
+## 1.0.0
+
+### Major Changes
+
+- [#18](https://github.com/openapi-typesafe/openapi-typesafe/pull/18) [`bfd3e60`](https://github.com/openapi-typesafe/openapi-typesafe/commit/bfd3e605bdbe240d7a8a327a59d8924781016fbd) Thanks [@fedorello](https://github.com/fedorello)! - First stable release of openapi-typesafe-react-query, the successor of openapi-react-query 0.5.4.
+  Its peer dependency is now `openapi-typesafe-fetch` instead of `openapi-fetch`, next to
+  `@tanstack/react-query` 5.80 or newer. From 1.0 the package follows semver.
+
+  Changes that can need work when you move from openapi-react-query 0.5.4:
+  - `engines.node` is `>=22`.
+  - Queries and mutations fail on every non-OK response, also one without a body or with a falsy
+    body such as `0` (upstream [#2070](https://github.com/openapi-ts/openapi-typescript/issues/2070), [#2531](https://github.com/openapi-ts/openapi-typescript/issues/2531)). Without an error body (an empty `503` from a
+    proxy, a JSON `null` body, or a status whose operation declares no content) they throw a
+    `ResponseError` with `status` and `response`, whose message names the status, not the URL.
+  - The `error` type of every hook and of `queryOptions` is the error body, `ResponseError`, or
+    TanStack Query's `DefaultError` (`Error`), since a network error, an abort, a body that is not
+    JSON or a middleware error reaches `error` too (upstream
+    [#2151](https://github.com/openapi-ts/openapi-typescript/issues/2151),
+    [#2372](https://github.com/openapi-ts/openapi-typescript/issues/2372)). Narrow with
+    `error instanceof Error` before you read a field of the body, and with the new export
+    `isResponseError(error)` before you read `status`; `error.message` still compiles when the body
+    has a `message`. Exported types `ResponseError` and `QueryError`. With a registered
+    `defaultError: unknown` the `error` type is `unknown`, as for TanStack Query's own hooks; the
+    same checks narrow it.
+  - A query key holds the request as it is sent, with the fetch client's `baseUrl`, when it has one:
+    `["get", "/pets"]` is now `["get", "/pets", { baseUrl: "https://…" }]`. `[method, path]` still
+    matches every query as a prefix, but code that reads or writes one entry with a key written out
+    (`setQueryData(["get", "/pets"], …)`) must take the key from `queryOptions(...).queryKey`. If your
+    server renders with another base URL than the browser, give both
+    `createClient(fetchClient, { keyScope: "…" })`, or the browser fetches again.
+  - `useInfiniteQuery` has its own key, `[...queryKey, "infinite"]`, so it no longer shares a cache
+    entry with `useQuery` (upstream [#2184](https://github.com/openapi-ts/openapi-typescript/issues/2184)). A `pageParamName` other than `"cursor"` follows it as
+    `{ pageParamName }`. Prefix matches still work; code that uses the exact key must take it from
+    the new `infiniteQueryKey(queryKey, pageParamName?)`.
+  - An `undefined` page param is left out of the request; it was sent as `0` (upstream [#2715](https://github.com/openapi-ts/openapi-typescript/issues/2715),
+    [#2340](https://github.com/openapi-ts/openapi-typescript/issues/2340)). If your server needs the first page number, set
+    `initialPageParam: 0`.
+  - Queries give `data: null` for every successful response without a body, not only for a 204 or
+    `Content-Length: 0`; TanStack Query rejected the `undefined` of the others (upstream [#2234](https://github.com/openapi-ts/openapi-typescript/issues/2234),
+    [#2464](https://github.com/openapi-ts/openapi-typescript/issues/2464)). The type says so: `data` of an operation that also declares a response without a
+    body is `Pet | null | undefined`, so `const pet: Pet | undefined = data` needs `data ?? undefined`.
+    Mutations still give `undefined`.
+
+### Minor Changes
+
+- [`ac9d082`](https://github.com/openapi-typesafe/openapi-typesafe/commit/ac9d0821aba779b8effc6cf71efb0583cfaaaad6) Thanks [@freshgiammi](https://github.com/freshgiammi)! - Query keys are tagged with `DataTag`, so `queryClient.setQueryData()` and similar methods know the
+  data and error types (upstream PR [#1950](https://github.com/openapi-ts/openapi-typescript/pull/1950)). The exported type `QueryKeyWithDataTag` names such a key in the
+  declarations of a library that exports a `queryOptions` result.
+
+- [#60](https://github.com/openapi-typesafe/openapi-typesafe/pull/60) [`fc5608a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fc5608afc7bb1ece3bb4201ff95e5ff3421a1dc1) Thanks [@fedorello](https://github.com/fedorello)! - New in the hooks; `isResponseError` and `keyScope` are under Major Changes:
+  - The hooks accept the OpenAPI 3.2 `"query"` method.
+  - `infiniteQueryKey(queryKey, pageParamName?)` writes the key of a `useInfiniteQuery` query from
+    `queryOptions(...).queryKey`, typed as `InfiniteQueryKey`, for `getQueryData` and `setQueryData`.
+
+### Patch Changes
+
+- [#16](https://github.com/openapi-typesafe/openapi-typesafe/pull/16) [`cd79dbd`](https://github.com/openapi-typesafe/openapi-typesafe/commit/cd79dbd39d33dc913ec101a4c46560dff801da4e) Thanks [@fedorello](https://github.com/fedorello)! - The type declarations keep their JSDoc, so editors show descriptions and mark deprecated exports.
+
+- [#60](https://github.com/openapi-typesafe/openapi-typesafe/pull/60) [`fc5608a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fc5608afc7bb1ece3bb4201ff95e5ff3421a1dc1) Thanks [@fedorello](https://github.com/fedorello)! - A library built with `declaration: true` under pnpm or Yarn PnP that uses the hooks gets
+  declarations that name `openapi-typesafe-fetch`, which it depends on: no TS2742 under pnpm, and no
+  import that its users cannot resolve under Yarn PnP, as with openapi-react-query. Two limits of
+  TanStack Query's own types stay; the docs give the fixes
+  ([Libraries that export hooks](https://openapi-typesafe.github.io/openapi-typesafe/react-query/#libraries-that-export-hooks)).
+
+- [#9](https://github.com/openapi-typesafe/openapi-typesafe/pull/9) [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01) Thanks [@fedorello](https://github.com/fedorello)! - Fixes of the hooks:
+  - `useInfiniteQuery` types the page param (upstream [#2458](https://github.com/openapi-ts/openapi-typescript/issues/2458)).
+  - `useQuery` with an `initialData` that is never `undefined` types `data` without `undefined`, as
+    TanStack Query does.
+  - `Parameters<typeof $api.queryOptions>` and the like take every operation, so code generic in the
+    paths compiles (upstream [#2178](https://github.com/openapi-ts/openapi-typescript/issues/2178)), and exported types such as `QueryKey` take the generated
+    `interface paths` (upstream [#2267](https://github.com/openapi-ts/openapi-typescript/issues/2267)).
+  - A cancelled query stops its request also when the init has its own `signal`.
+  - Every page of `useInfiniteQuery` sends the `path` and `header` that a `params` class gives by a
+    getter, as `useQuery` does; they were lost.
+
+- [#67](https://github.com/openapi-typesafe/openapi-typesafe/pull/67) [`fbaded2`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fbaded241385d032d5b28d2c93d5e0a7d6ae292b) Thanks [@fedorello](https://github.com/fedorello)! - Different requests no longer share a cache entry, where one showed the data of the other. The query
+  key now holds:
+  - `Headers`, a `Map` or an iterator of headers, by the names and values they send, and `FormData`,
+    `URLSearchParams`, `Blob`, `File`, `Map` and `Set` values by their content (a file by its type,
+    size and name), also inside a body such as `{ image: file }`. They were all `{}`.
+  - `NaN`, `Infinity`, an invalid `Date` and an `undefined` array item apart from `null`.
+  - Parameters that a class gives by a getter or by inheritance, and objects with private state.
+
+  Other query key fixes:
+  - A `bigint` parameter, a circular body or a `toJSON` that throws no longer crashes the component
+    while it renders: a `bigint` is sent, and the others give the query's `error`.
+  - `invalidateQueries`, `setQueriesData` and other filters with the key of one query match that
+    query only: with a `Date` they matched the queries of every other date, and with `NaN` or an
+    inline function (`fetch`, a `middleware`) in the init they matched none.
+  - An init that sends nothing, such as `{ params: { query: { cursor: undefined } } }`, has the key
+    of no init, and header names have one key in any letter case.
+- Updated dependencies [[`bfd3e60`](https://github.com/openapi-typesafe/openapi-typesafe/commit/bfd3e605bdbe240d7a8a327a59d8924781016fbd), [`b775891`](https://github.com/openapi-typesafe/openapi-typesafe/commit/b775891e2ac748aeab4cb3106c1df44a0b7ddf30), [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01), [`5837bac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/5837baca3bbcd58bd132622d9a4723e97bc5a9bc), [`cff72cd`](https://github.com/openapi-typesafe/openapi-typesafe/commit/cff72cd19bf7a68429f302e0ece79304fcb6ba5c), [`091b864`](https://github.com/openapi-typesafe/openapi-typesafe/commit/091b864cdb6dd9e1ff5810d4d44cebee8a01a721), [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01), [`551c058`](https://github.com/openapi-typesafe/openapi-typesafe/commit/551c05889d32eaf1d328111e5c4d167e0337e5a4)]:
+  - openapi-typesafe-fetch@1.0.0
+
 ## 1.0.0-rc.19
 
 ### Patch Changes

@@ -2,6 +2,174 @@
 
 This package is a fork of `openapi-fetch`. The entries above `0.17.0` are releases of openapi-typesafe-fetch; `0.17.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-fetch` versions.
 
+## 1.0.0
+
+### Major Changes
+
+- [#18](https://github.com/openapi-typesafe/openapi-typesafe/pull/18) [`bfd3e60`](https://github.com/openapi-typesafe/openapi-typesafe/commit/bfd3e605bdbe240d7a8a327a59d8924781016fbd) Thanks [@fedorello](https://github.com/fedorello)! - First stable release of openapi-typesafe-fetch, the successor of openapi-fetch 0.17 with the same
+  API: change the import from `openapi-fetch`. A library that imports `openapi-fetch` itself, such as
+  swr-openapi, needs it aliased to this package
+  ([how](https://openapi-typesafe.github.io/openapi-typesafe/fetch/#libraries-built-on-openapi-fetch)). From 1.0 the package follows semver.
+
+  Changes that can need work when you move from openapi-fetch 0.17:
+
+  **Install**
+  - `engines.node` is `>=22` (server code; browsers are not affected).
+  - The client and the hooks no longer install `openapi-typesafe-helpers`; openapi-fetch and
+    openapi-react-query installed `openapi-typescript-helpers`. Code that imports it without listing
+    it fails with TS2307: add `openapi-typesafe-helpers` to the dependencies, or import the types
+    from `openapi-typesafe-fetch/helpers`. The migration tool reports such an import.
+
+  **Request bodies**
+  - `Blob`, `File`, `ArrayBuffer`, typed array, `URLSearchParams`, `ReadableStream` and Node.js
+    `Readable` bodies are sent as they are; they were JSON-encoded, most of them to `{}`.
+  - An object body with `Content-Type: multipart/form-data` is sent as `FormData`, not JSON.
+  - A string body is sent as is, without JSON quotes, unless its `Content-Type` is `application/json`
+    or a `+json` type; line-based JSON types such as `application/x-ndjson` send it as is too
+    (upstream [#2555](https://github.com/openapi-ts/openapi-typescript/issues/2555), [#2382](https://github.com/openapi-ts/openapi-typescript/issues/2382)).
+  - An `application/x-www-form-urlencoded` body leaves out `null` and `undefined` fields
+    (`a=1&b=null&c=undefined` is now `a=1`), and is sent as a form also when the `Content-Type` has
+    parameters such as `; charset=utf-8`; it was sent as JSON then. If your server reads the text
+    `null`, pass it as a string.
+  - An object in a field of a form or multipart body, or an object or array inside an array field,
+    throws; write a `bodySerializer` for it.
+
+  **Parameters and headers**
+  - A `Date` is sent as ISO 8601 (`toISOString()`) in every query and path style, in
+    `params.header` and in form fields. It was a local time text (`String(date)`) in a header
+    parameter, in an `application/x-www-form-urlencoded` body and in a query array or object with
+    `explode: false`; on its own in the query or the path it was left out (`/items/{id}` became
+    `/items/`); in an exploded query array or object it threw. Format it yourself if your server
+    reads another format.
+  - An array in `params.header` is sent as `a,b` (it was `a, b`) and an object as `role,admin` (it
+    was `[object Object]`), the `simple` style that OpenAPI has for headers.
+  - `null` and `undefined` items and members of array and object parameters are left out in every
+    style (`ids=1,null` and `filter=owner,undefined` were sent).
+  - A nested array or object in a query parameter with `explode: false`, in a path parameter or in
+    `params.header` throws before the request; it was sent flattened or as `[object Object]`. Write a
+    `querySerializer` or `pathSerializer`, or format the header yourself.
+  - `array` and `object` options of `querySerializer` that name only `style` or only `explode`, which
+    the types of openapi-fetch did not allow but JavaScript could pass: `style: "pipeDelimited"` or
+    `"spaceDelimited"` alone sends `id=3|4|5` or `id=3%204%205` (the style was ignored), and a request's field left out
+    takes the client's value, not the default. Give both fields to choose the format yourself.
+  - A request header given as an array replaces the client's header of that name, as a string does;
+    it was added to it. To send both values, list both in the request.
+  - Query parameter names and object keys are percent-encoded like values (`[ ] $ : @ ,` stay in
+    names, not in object keys).
+  - A path parameter that makes a `.` or `..` segment, or a request URL that starts with `//` (an
+    empty first path parameter without a `baseUrl` that names a host), rejects
+    before `fetch` is called (upstream [#2483](https://github.com/openapi-ts/openapi-typescript/issues/2483)),
+    with an error that names the path template, not the URL or the values.
+  - A path that already has a query string gets `&` before `params.query`, not a second `?`.
+
+  **Responses**
+  - An error body is parsed as JSON only when its `Content-Type` is a JSON media type (`json` or a
+    `+json` suffix), or when it has no `Content-Type` and is JSON. Any other error body is the text:
+    a `text/plain` body `429` was the number `429`. The `error` type follows: a `string` for a
+    non-JSON media type, the schema or a `string` for a media range such as `*/*`. A test double
+    `new Response(JSON.stringify(error), { status: 400 })` has the type `text/plain`: use
+    `Response.json(error, { status: 400 })`.
+  - A successful response without a body read with `parseAs: "text"`, `"blob"`, `"arrayBuffer"` or
+    `"stream"` gives `""`, an empty `Blob` or `ArrayBuffer`, or `response.body` (`null` for a 204), as
+    its type says; a 204, a `HEAD` or a `Content-Length: 0` gave `undefined`. Check `response.status`
+    if you tested `data === undefined`. With the default `parseAs` it is still `undefined`.
+  - A custom `fetch` must return a `Response` of any realm or Fetch implementation: an object
+    without `ok`, `status`, `headers` and `text()`, such as a hand-written test double, throws
+    `fetch: must return new Response()`, as such a result of middleware does. Return
+    `new Response(body, init)` from a test double.
+
+  **Types**
+  - `defaultBodySerializer` declares its real return type instead of `string`; check
+    `typeof result === "string"` where you used the result as a string.
+  - `FetchOptions` of a union of operations is the union of each operation's init: an init that
+    mixes the parameters of one operation with the body of another no longer compiles.
+  - `HttpMethod` includes `"query"`: a hand-written `Record<HttpMethod, …>` needs a `query` entry.
+  - `Client<paths>` has a `QUERY()` method: an object written by hand with that type, such as a
+    fake client in tests, needs a `QUERY` member (TS2741).
+  - `ReturnType`, `Parameters` and `vi.spyOn` of a client method (`typeof client.GET`) give the
+    types of a call, where openapi-fetch gave `any` or `never` for the generated `interface paths`: a test
+    double's result needs a `response`, and its `error` must fit the operations' error type.
+  - A tuple in the schema (`[number, number]`) is a tuple in the types of `body` and `data`; it became
+    an array there, so a body with a plain `number[]` no longer compiles.
+  - In code generic in its operation or its paths (`Op extends { responses: any }`), response types
+    such as `error` no longer fit any type: check the value before you use it, and name the types by
+    `FetchResponse<…>["data"]` and `["error"]`. Callers still get the types of their operations.
+
+### Minor Changes
+
+- [#48](https://github.com/openapi-typesafe/openapi-typesafe/pull/48) [`cff72cd`](https://github.com/openapi-typesafe/openapi-typesafe/commit/cff72cd19bf7a68429f302e0ece79304fcb6ba5c) Thanks [@fedorello](https://github.com/fedorello)! - The client declares the helper types (`PathsWithMethod`, `FilterKeys`, `SuccessResponse`, …) in its
+  `openapi-typesafe-fetch/helpers` entry and has no runtime dependency. `openapi-typesafe-helpers`
+  re-exports the same types, so the names of both packages mix. A library built with
+  `declaration: true` under pnpm or Yarn PnP gets declarations that name a package it depends on: no
+  TS2742 under pnpm, and no import that its users cannot resolve under Yarn PnP, as with
+  openapi-fetch. The main entry exports the names of openapi-fetch and two types: `PathOperation`,
+  the operation of a method on a path, which a wrapper generic in its path needs to declare its
+  result, and `CustomFetchClientOptions`, the options of a client with a `fetch` of other types.
+
+- [`551c058`](https://github.com/openapi-typesafe/openapi-typesafe/commit/551c05889d32eaf1d328111e5c4d167e0337e5a4) Thanks [@fedorello](https://github.com/fedorello)! - New in the client:
+  - The OpenAPI 3.2 `QUERY` method: `client.QUERY()`.
+  - `createClient` takes a `FormData` class next to `Request`. With undici, pass
+    `createClient({ fetch, Request, FormData })` from the package.
+  - `client.baseUrl` (read-only): the `baseUrl` option without its trailing slash, or `""`.
+  - `randomID()`, which openapi-fetch exported at runtime only, is declared, so TypeScript code can
+    import it.
+
+### Patch Changes
+
+- [`b775891`](https://github.com/openapi-typesafe/openapi-typesafe/commit/b775891e2ac748aeab4cb3106c1df44a0b7ddf30) Thanks [@kaigritun](https://github.com/kaigritun)! - An error response with an empty body gives `error: undefined`, also without `Content-Length`; it
+  gave `""` (upstream PR [#2605](https://github.com/openapi-ts/openapi-typescript/pull/2605)).
+
+- [#9](https://github.com/openapi-typesafe/openapi-typesafe/pull/9) [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01) Thanks [@fedorello](https://github.com/fedorello)! - `Request`, `Response`, `Headers`, `FormData`, `Blob`, `File`, `ReadableStream` and `Error` objects
+  from `undici` or another realm (iframe, `node:vm`, Jest) are accepted, in options, as bodies and
+  from middleware. The client used `instanceof`, so it rejected them, dropped their headers or sent
+  them as `{}` (upstream [#1847](https://github.com/openapi-ts/openapi-typescript/issues/1847), [#2562](https://github.com/openapi-ts/openapi-typescript/issues/2562), [#2637](https://github.com/openapi-ts/openapi-typescript/issues/2637)).
+
+- [#15](https://github.com/openapi-typesafe/openapi-typesafe/pull/15) [`5837bac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/5837baca3bbcd58bd132622d9a4723e97bc5a9bc) Thanks [@fedorello](https://github.com/fedorello)! - Request and response fixes; those that change what a working call sends are under Major Changes:
+  - Headers given as a list of pairs (`[["x-t", "1"]]`), a `Map`, `map.entries()`, a generator or a
+    `URLSearchParams` are sent; pairs became headers named `0`, `1`, …, and the others sent nothing.
+    They follow the rule of a record: `null` removes a header, `undefined` sends nothing.
+  - A query parameter that serializes to nothing (an empty object, a `null` item) is left out without
+    a stray `&` (`a=1&&b=2`). So is a `URL` object, which openapi-fetch refused: pass `url.href`.
+  - The query of a path with a fragment (`/docs#intro`) goes before the `#`; it was added after it,
+    so it was never sent.
+  - A `FormData` body with a hand-set `multipart/form-data` header gets its boundary; the server could
+    not split the parts.
+  - A success body that is not JSON, such as the HTML page of a proxy, throws a `SyntaxError` that
+    names the status, the `Content-Type` and the length of the body and says which `parseAs` to set.
+    It does not quote the body, which can hold a secret.
+  - Middleware request ids come from a counter, not `Math.random()`, for Next.js prerendering
+    (upstream [#2486](https://github.com/openapi-ts/openapi-typescript/issues/2486)).
+  - The error for a nested value in a path parameter names `pathSerializer()`, not
+    `querySerializer()`.
+
+- [#103](https://github.com/openapi-typesafe/openapi-typesafe/pull/103) [`091b864`](https://github.com/openapi-typesafe/openapi-typesafe/commit/091b864cdb6dd9e1ff5810d4d44cebee8a01a721) Thanks [@fedorello](https://github.com/fedorello)! - Response types (`data`, `error`, `SuccessResponse`, `ErrorResponse` and their `JSON` forms) follow
+  what the client returns:
+  - With no 2XX response, `data` is typed with the `default` response, not `undefined` (upstream
+    [#1862](https://github.com/openapi-ts/openapi-typescript/issues/1862)).
+  - A status is a success or an error by its first digit, as `response.ok` reads it: a declared 205,
+    208 or 226 types `data`, and a 419 or a 3XX types `error`; they were left out. New helper types
+    `SuccessStatusKey` and `ErrorStatusKey`.
+  - A union of paths or of operations gives the union of each one's types; `error` was `undefined`,
+    and a path without a response body lost the `data` of the others.
+  - A client made with ``createClient<paths, `${string}/json`>()`` and the JSON helpers take every
+    JSON media type (`application/problem+json`, `application/json; charset=utf-8`). A response that is
+    not JSON no longer adds its whole `content` map: an error is a `string`, a success is left out.
+  - Code generic in the path can assign the types to the response bodies; it failed with TS2322.
+  - Hand-written types with an optional status (`404?:`) or optional `responses` keep their bodies.
+
+- [#9](https://github.com/openapi-typesafe/openapi-typesafe/pull/9) [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01) Thanks [@fedorello](https://github.com/fedorello)! - Type fixes of calls and options:
+  - Schemas with hundreds of paths no longer give TS2589 (upstream [#1882](https://github.com/openapi-ts/openapi-typescript/issues/1882)).
+  - `createClient<any>()` needs no init argument (upstream [#2526](https://github.com/openapi-ts/openapi-typescript/issues/2526)).
+  - The method types, such as `ClientMethod`, take the generated `interface paths` (upstream [#2267](https://github.com/openapi-ts/openapi-typescript/issues/2267)).
+  - A call whose method is typed `HttpMethod` (`client.request(method, path)`) takes the arguments of
+    every operation; its path was `never` (upstream [#2178](https://github.com/openapi-ts/openapi-typescript/issues/2178)).
+  - A `parseAs` that may be left out, such as a wrapper's `{ parseAs?: "text" }` or
+    `"text" | undefined`, types `data` as each body it may give; it was the JSON body only.
+  - `headers` accepts any iterable of `[name, value]` pairs, such as a `Map`.
+  - Every option accepts `undefined`, which counts as left out, so a wrapper that passes its own
+    optional options on compiles with `exactOptionalPropertyTypes`. `style` and `explode` of
+    `querySerializer` can be given one without the other.
+
 ## 1.0.0-rc.19
 
 No changes in this release.

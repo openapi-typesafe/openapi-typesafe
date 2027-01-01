@@ -2,6 +2,460 @@
 
 This package is a fork of `openapi-typescript`. The entries above `7.13.0` are releases of openapi-typesafe; `7.13.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-typescript` versions.
 
+## 1.0.0
+
+### Major Changes
+
+- [#2](https://github.com/openapi-typesafe/openapi-typesafe/pull/2) [`fe3b751`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fe3b75106b6a737a3c54d1e629518a88d40375c9) Thanks [@fedorello](https://github.com/fedorello)! - First stable release of openapi-typesafe, the successor of openapi-typescript 7.13. The package and
+  the command are now `openapi-typesafe`; `npx openapi-typesafe-migrate --write` moves a project over
+  ([migration guide](https://openapi-typesafe.github.io/openapi-typesafe/migration-guide)). Flags,
+  `redocly.yaml` settings, the Node API and the output of valid schemas stay those of 7.13, except the
+  changes below, output that did not compile, and the opt-in `--fix` list. From 1.0 these contracts
+  follow semver
+  ([versioning](https://openapi-typesafe.github.io/openapi-typesafe/compatibility#versioning)).
+
+  Highlights: no TypeScript dependency (the generator runs next to TypeScript 7), OpenAPI 3.2 support,
+  typed errors and exit codes, a code on every warning, 20 opt-in output fixes, and limits for
+  documents you did not write.
+
+  Changes that can need work when you move from openapi-typescript 7.13:
+
+  **Install and command line**
+  - Node.js 22.12 or newer (`engines.node`).
+  - `typescript` is an optional peer, `>=5.4.0` (was `^5.x`). On TypeScript 5.0 to 5.3 npm stops with
+    a peer conflict (`ERESOLVE`) and pnpm warns: upgrade TypeScript. Legacy `ts.Node` callbacks need
+    `typescript` 6 or earlier, or `@typescript/typescript6` in a TypeScript 7 project.
+  - Exit codes: `1` stale `--check` output (as before), `2` usage or configuration, `3` input
+    document, `4` output files, `70` unexpected error. Every failure used to exit with `1`.
+  - `--check` without an output file fails with `CLI_CHECK_OUTPUT_MISSING`; it passed unchecked.
+  - Command lines that were misread without a word now fail with exit code `2`: a second schema
+    argument (often an unquoted `*.yaml`), a boolean flag with a value other than `true` or `false`
+    (`--enum=1` turned it off), an empty `--output` or schema argument (an unset shell variable),
+    `--no-output`, and a removed flag written as `--immutableTypes` or `--redoc=…`.
+  - A Windows path with a doubled slash (`C://specs/a.yaml`) is read as a URL and fails, with exit code
+    `3` for a schema and `2` for an output: write `C:/specs/a.yaml`.
+  - An output that is a file the CLI reads, or that two APIs of `redocly.yaml` share, fails with exit
+    code `2` (see Minor Changes): give each output a file of its own.
+  - Undocumented CLI flags such as `--silent` no longer reach the Node API.
+  - In `redocly.yaml`, every `x-openapi-ts` setting of an API now applies (`enum: true`,
+    `defaultNonNullable: false`); openapi-typescript read only `output` and ignored the rest without a
+    word, so the types can change. Remove a setting you do not want. One of the wrong type
+    (`root-types: "true"`) fails that API with `CLI_CONFIG_INVALID`.
+  - In `redocly.yaml`, the `rules` and `decorators` of `apis.<name>` now apply to that API, as in the
+    Redocly CLI; only the root ones did. A decorator such as `remove-x-internal` can remove paths from
+    the types, and a rule with severity `error` can stop the run (exit code `3`): fix the document, or
+    lower the rule.
+
+  **Generated types**
+  - The header of generated files and the comments on discriminator properties name
+    `openapi-typesafe`: regenerate once, or `--check` fails on the old files.
+  - The index signature of `additionalProperties` or `patternProperties` also takes the types of the
+    properties next to it that do not fit it:
+    `{ total: number } & { [key: string]: string | number }`, was `{ [key: string]: string }`, a type
+    that no value with `total` fits. Code that reads other keys gets the wider type: check the value
+    before you use it.
+  - An enum that also has `additionalProperties` was typed as a plain `string` or `number`. With
+    `additionalProperties: false` it now lists its values (`"a" | "b"`, `1 | 2`), so code that assigns
+    any string or number no longer compiles. With `true`, a string enum still accepts any string (see
+    Minor Changes).
+  - `--enum`: two places whose enum names come out the same get two enums, such as `Status` and
+    `Status_2` for the schemas `Status` and `status`. They were merged into one enum, so each place
+    accepted the values of the other. This also holds for the elements of a `prefixItems` tuple
+    (`Pair`, `Pair_2`) and for properties of tuple elements and record values (`SettingsMode_2`).
+    Import the later enum by its new name.
+  - `--dedupe-enums` shares an enum only between schemas with the same values and member names, and no
+    longer names an enum after a schema of another API in `redocly.yaml`. Import such an enum by its
+    own name.
+  - `--enum` and `--enum-values`: the enum of a property whose key contains `#/` is named by the whole
+    key: `RateAB` for the property `a#/b` of `Rate`, was `RateB`. Update the imports.
+  - `--enum`: the enum of a name with no Latin letter right after a name such as `Order状態` has its
+    whole name, `状態`, was `態`. Update the imports.
+  - A property named `constructor`, `toString` or `__proto__` that is a `$ref` is the reference, was a
+    copy of the schema. With `--enum` the extra enum of that copy is gone: import the one of the schema
+    the `$ref` names.
+  - A document that repeats large `example` or `default` values through `$ref`s or YAML aliases, with
+    more than 1,000,000 nodes in all copies and more than 100 times what it stores, fails with
+    `SCHEMA_TOO_DEEP`: move such an example under `examples` of the media type.
+  - `--make-paths-enum` with `--exclude-deprecated`: `ApiPaths` lists only the operations that `paths`
+    keeps, so the members of deprecated operations are gone.
+  - Types that were wrong but compiled are now right: `const: null` is `null` (was `unknown`), a
+    webhook that is a `$ref` has its methods (were `never`), and a `$ref` to a property has the type
+    of that property's schema, not the value a discriminator gives it or what is left after an `allOf`
+    narrows it.
+  - A schema's `$defs` member is optional (`$defs?: { … }`), as JSON Schema keywords are: a type that
+    indexes it reads `NonNullable<components["schemas"]["A"]["$defs"]>["D"]`.
+  - `--read-write-markers`: the `Readable` and `Writable` types written into the output keep tuples,
+    brands, `allOf` members, optional `null`, function types and properties typed `any`. A type read
+    through them can be narrower than before (a tuple stays a tuple).
+  - `--root-types`: a character of a schema name that TypeScript 5.4 cannot read in a name (a letter
+    newer than its Unicode tables, or a zero-width joiner) becomes `_` in the alias. Rename the
+    imports of such an alias.
+  - A discriminator `mapping` to a schema whose key needs a pointer escape (`a~b`, `c/d`), or a `$ref`
+    from another file back to such a schema, no longer adds a copy under the escaped name (`a~0b`,
+    `c~1d`): use the schema's own key, `components["schemas"]["a~b"]`.
+  - A remote document whose URL has a `/` in its query (`pet.yaml?ref=feature/new`) is named after its
+    file: `components["schemas"]["pet"]`, was `["new"]`.
+  - A `required` that is not a list is ignored: the text `required: id` made `id` required, and every
+    property whose name is part of the text. Write `required: [id]`.
+  - `inject` is printed as written, comments included.
+
+  **Node API and `$ref`s**
+  - `openapiTS()`, the `ts*` helpers, the type constants (`STRING`, `NULL`, …) and the exported
+    transformers return IR, not TypeScript nodes. `astToString()` prints the same text as before.
+  - `openapiTS(object)` works on a copy: callbacks get nodes that equal yours but are not the same
+    objects, and your object stays as it was.
+  - Errors are `OpenAPITypesafeError`s with a `code`; a file system error is the `cause`
+    (`error.cause.code === "ENOENT"`).
+  - An option of the wrong type (`enum: "false"`, which turned enums on) rejects with
+    `OPTION_INVALID`.
+  - Relative `$ref`s of a string, object, buffer, stream or stdin source resolve in `cwd`, not in its
+    parent. Those of a remote document that redirects resolve from the URL it was redirected to, not
+    from the one you asked for.
+  - Headers from `resolve.http.headers` go over plain HTTP only to this machine (`localhost`,
+    `127.0.0.1`, `::1`) or to a pattern that starts with `http://`. Each redirect is matched again: a
+    URL that no pattern matches gets none of them.
+
+### Minor Changes
+
+- [`6fdfcf7`](https://github.com/openapi-typesafe/openapi-typesafe/commit/6fdfcf7d5457dae3deddd3bce76e02a5306408bb) Thanks [@fedorello](https://github.com/fedorello)! - New `--fix` option (`fix` in the Node API and `redocly.yaml`): opt-in fixes of the output of valid
+  schemas, by name or `all`. Without it the output does not change; the fixes are planned as the
+  default in 2.0. The names are exported as the `OUTPUT_FIXES` list and the `OutputFix` type. A fix
+  that needs a flag, named without it, prints the warning `FIX_NEEDS_OPTION`.
+  - `allof-discriminated-union`: an `allOf` `$ref` to a discriminated union is that union, without
+    `Omit` (upstream [#1464](https://github.com/openapi-ts/openapi-typescript/issues/1464),
+    [#1690](https://github.com/openapi-ts/openapi-typescript/issues/1690)).
+  - `allof-required`: an `allOf` member with only `required` makes those keys required (upstream
+    [#1474](https://github.com/openapi-ts/openapi-typescript/issues/1474),
+    [#1520](https://github.com/openapi-ts/openapi-typescript/issues/1520),
+    [#2165](https://github.com/openapi-ts/openapi-typescript/issues/2165)).
+  - `anyof-oneof-descriptions`: the JSDoc lists the descriptions of `anyOf`/`oneOf` members (upstream
+    [#2142](https://github.com/openapi-ts/openapi-typescript/issues/2142)).
+  - `anyof-oneof-required`: `required`-only variants make the parent's keys required, not `unknown`.
+  - `anyof-properties`: `anyOf` next to `properties` is intersected with them (upstream
+    [#2380](https://github.com/openapi-ts/openapi-typescript/issues/2380)).
+  - `array-length-tuples`: correct `--array-length` tuples (upstream
+    [#2048](https://github.com/openapi-ts/openapi-typescript/issues/2048),
+    [#2330](https://github.com/openapi-ts/openapi-typescript/issues/2330),
+    [#2546](https://github.com/openapi-ts/openapi-typescript/issues/2546)).
+  - `dedupe-enum-names`: `--dedupe-enums` names do not depend on document order (upstream
+    [#1683](https://github.com/openapi-ts/openapi-typescript/issues/1683)).
+  - `default-input-locations`: `--default-non-nullable` (on by default) finds parameters and request
+    bodies by the document's structure. Without it a property with a default stays optional wherever
+    its location holds the word `parameters` or `requestBody`, such as a response of
+    `/system-parameters`.
+  - `discriminator-member-required`: `required` next to an `allOf` `$ref` to a discriminator member is
+    kept (upstream [#2162](https://github.com/openapi-ts/openapi-typescript/issues/2162)).
+  - `discriminator-values`: a discriminator member gets the mapped value only, with `--enum` a member
+    of the owner's enum, and no second property when it declares the value itself (upstream
+    [#2200](https://github.com/openapi-ts/openapi-typescript/issues/2200),
+    [#2124](https://github.com/openapi-ts/openapi-typescript/issues/2124),
+    [#1700](https://github.com/openapi-ts/openapi-typescript/issues/1700)).
+  - `exploded-query-objects`: the properties of an exploded object query parameter are keys of `query`
+    (upstream [#2361](https://github.com/openapi-ts/openapi-typescript/issues/2361)).
+  - `nullable-enums`: `--enum` declares an enum that lists `null`, typed `E | null` (upstream
+    [#1872](https://github.com/openapi-ts/openapi-typescript/issues/1872)).
+  - `parameter-header-content`: a parameter or a header with `content` instead of `schema`, such as a
+    JSON object in a query parameter, is typed by the schema of its media type, not as `string` or as
+    a map of media types.
+  - `path-param-type-names`: a path parameter named `number`, `string` or `boolean` gets its own
+    placeholder.
+  - `prefix-items`: `prefixItems` tuples follow JSON Schema 2020-12 (upstream
+    [#1892](https://github.com/openapi-ts/openapi-typescript/issues/1892)).
+  - `read-write-refs`: `readOnly`/`writeOnly` of a referenced schema count (upstream
+    [#1938](https://github.com/openapi-ts/openapi-typescript/issues/1938)).
+  - `ref-pointers`: a `$ref` into another schema's keywords is typed also where it was `unknown`, and
+    one to an optional property adds no `undefined`.
+  - `ref-siblings`: in OpenAPI 3.1 and 3.2 documents, keywords next to a `$ref` (`required`,
+    `properties`, `enum`) apply, as JSON Schema 2020-12 says. OpenAPI 3.0 documents keep ignoring
+    them, as their spec says.
+  - `root-type-numbering`: every schema of one root type name gets an alias (`PetStore_2`).
+  - `unevaluated-properties`: `unevaluatedProperties` is typed (upstream
+    [#2839](https://github.com/openapi-ts/openapi-typescript/issues/2839),
+    [#2880](https://github.com/openapi-ts/openapi-typescript/issues/2880)).
+
+- [`a60df75`](https://github.com/openapi-typesafe/openapi-typesafe/commit/a60df750c26f00aa56aee663c9519ec9aae6fa05) Thanks [@fedorello](https://github.com/fedorello)! - New `--binary-as-blob` option: raw binary strings (`format: binary`, or a non-text
+  `contentMediaType`) are typed `Blob` instead of `string`. Names follow upstream PR
+  [#2878](https://github.com/openapi-ts/openapi-typescript/pull/2878) by
+  [joaodibba](https://github.com/joaodibba); closes upstream
+  [#1214](https://github.com/openapi-ts/openapi-typescript/issues/1214).
+
+- [`236ea3f`](https://github.com/openapi-typesafe/openapi-typesafe/commit/236ea3fce582a2befa9be4c04e72d9f70d5a3ade) Thanks [@fedorello](https://github.com/fedorello)! - Limits for documents you did not write:
+  - New `--local-ref-root <dir>` and `--remote-ref-hosts <hosts>` options (`localRefRoot`,
+    `remoteRefHosts`) limit where `$ref`s load from. A refused `$ref` fails with
+    `SCHEMA_REF_FORBIDDEN`. The input document and its redirects are never limited.
+  - A remote document may take 60 seconds and 128 MiB after decompression; one schema may load 10,000
+    remote documents, 256 MiB and 8,000,000 parsed nodes together. The largest real document we know
+    is 71 MiB.
+  - Nesting that is too deep (`SCHEMA_TOO_DEEP`), `$ref` cycles with no schema between
+    (`SCHEMA_REF_INVALID`), a key such as `valueOf` inside an `x-` extension or an example, where the
+    schema loader cannot read its value (`SCHEMA_KEY_UNSUPPORTED`), and YAML alias bombs
+    (`SCHEMA_PARSE_FAILED`) fail with these typed errors instead of a crash or a hang.
+  - `@redocly/openapi-core` is 1.34.25 or newer, whose `js-yaml` shortens a long list used as a mapping
+    key. In older versions a YAML file of 1 MB can use up the memory of the process
+    ([GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j)).
+
+- [`6d0d224`](https://github.com/openapi-typesafe/openapi-typesafe/commit/6d0d22458bb3ecf341b6801b8ea583ad8695b996) Thanks [@fedorello](https://github.com/fedorello)! - New `irCallbacks: true` option: `transform`, `postTransform` and `transformProperty` take and return
+  IR or type text (`"Date"`) instead of TypeScript nodes.
+
+  Deprecated, removed in 2.0: the `ts.Node` forms of these callbacks, `stringToAST()`, `resolveRef`,
+  `scanDiscriminators`, `walk`, `c`, `debug`, `warn`, `error` and the TypeScript-node helpers listed
+  in the Node API docs. They still work in 1.x and are marked `@deprecated` in the types. The
+  `ts.Node` callbacks and `stringToAST()` also emit a Node.js `DeprecationWarning`, once per process,
+  with an `OPENAPI_TYPESAFE_DEP_*` code (listed in the new `DEPRECATION_CODES` export):
+  `node --no-deprecation` hides it, `silent` does not.
+
+- [`f55fb72`](https://github.com/openapi-typesafe/openapi-typesafe/commit/f55fb72f93ef4fe009278bcc1f62e5d16e4012e5) Thanks [@remy90](https://github.com/remy90)! - A `type: string` enum with `additionalProperties: true` is typed `("a" | "b") | (string & {})`, so
+  editors suggest the values while other strings are accepted (upstream PR
+  [#2415](https://github.com/openapi-ts/openapi-typescript/pull/2415)). On by default:
+  openapi-typescript 7.13.0 typed such enums `string`.
+
+- [`70eb1b0`](https://github.com/openapi-typesafe/openapi-typesafe/commit/70eb1b0dc03a48e4dc0cc09786c60d23f25fdf15) Thanks [@fedorello](https://github.com/fedorello)! - New `--no-lint` option (`lint: false`) skips the Redocly lint step (upstream
+  [#2840](https://github.com/openapi-ts/openapi-typescript/issues/2840)).
+
+- [`9e6f3f1`](https://github.com/openapi-typesafe/openapi-typesafe/commit/9e6f3f116a25f391498316cf6f303531ade6723b) Thanks [@fedorello](https://github.com/fedorello)! - OpenAPI 3.2 documents are accepted and typed: the `query` operation, `additionalOperations`,
+  `itemSchema`, `in: querystring` and `components.mediaTypes`. The `Method` type includes `"query"`.
+  Needs `@redocly/openapi-core` `^1.34.25` (upstream
+  [#2577](https://github.com/openapi-ts/openapi-typescript/issues/2577)).
+
+  The types generated for these 3.2 keys are experimental in 1.x: a minor release may change their
+  shape, for example to match openapi-typescript once it supports 3.2, and its changelog will say so.
+  The output of documents without these keys, `client.QUERY()` and the `"query"` member of
+  `HttpMethod` follow semver as usual.
+
+- [#39](https://github.com/openapi-typesafe/openapi-typesafe/pull/39) [`a4a1104`](https://github.com/openapi-typesafe/openapi-typesafe/commit/a4a110406891ecd37e39b23f01838f74233adca1) Thanks [@fedorello](https://github.com/fedorello)! - The CLI no longer overwrites a file it should not, and checks the output before it writes anything.
+  These cases fail with exit code `2`:
+  - `CLI_OUTPUT_IS_INPUT`: an `--output` or `x-openapi-ts.output` that is a file the CLI reads (the
+    schema, a local file one of its `$ref`s loads, or `redocly.yaml`). openapi-typescript replaced
+    that file with the types.
+  - `CLI_OUTPUT_DUPLICATE`: APIs in `redocly.yaml` with the same output file. The API that finished
+    last used to win. The other APIs are still generated.
+  - `CLI_OUTPUT_INVALID`: an output that cannot be a file, such as a directory (`-o gen/`) or
+    `https://…`. It failed with a stack trace.
+
+  Symlinks, hard links and names that a file system treats as one (`a.ts` and `A.ts`) count as the
+  same file. An output that cannot be written leaves no new directories behind.
+
+- [#15](https://github.com/openapi-typesafe/openapi-typesafe/pull/15) [`5837bac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/5837baca3bbcd58bd132622d9a4723e97bc5a9bc) Thanks [@fedorello](https://github.com/fedorello)! - Every warning ends with a stable code (exported as `WARNING_CODES`); lint warnings name their
+  Redocly rule. New warnings, which change neither output nor exit code: a repeated `operationId`,
+  paths that differ only in parameter names, a discriminator value its member does not allow, enum
+  values that an inherited enum does not list, an `--output` that is ignored because `redocly.yaml`
+  lists APIs, an unknown `x-openapi-ts` key, and an unknown CLI flag.
+
+- [`323e9a5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/323e9a567c7ff3ddad7bc7a1bfa39b859e94b296) Thanks [@drwpow](https://github.com/drwpow)! - Boolean generator flags can be set per API under `x-openapi-ts` in `redocly.yaml`, in kebab-case or
+  camelCase (upstream PR [#2646](https://github.com/openapi-ts/openapi-typescript/pull/2646)).
+  openapi-typescript 7.13.0 ignored them there: see Major Changes.
+
+### Patch Changes
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - `CLI_INPUT_EXTRA` names the unknown flag when the extra schema argument stands right after one:
+  `--prettier-config x api.yaml` says that `--prettier-config` is unknown and takes no value, so `x`
+  counts as a schema argument. openapi-typescript 7.13 took `x` as the value of the unknown flag.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - Short flags are read in full or refused:
+  - A path right after `-o` or `-c` is read as it is when it does not start with a letter
+    (`-o./gen/api.ts`, `-o../api.ts`); openapi-typescript 7.13 failed with a stack trace. With a letter
+    (`-oapi.ts`) the CLI fails with `CLI_FLAG_INVALID` and asks for a space or `=`; 7.13 wrote no file
+    and exited with `0`.
+  - `-t` with another value than `true` or `false` in a group (`-xt=yes`) or right after it (`-t5`)
+    fails with `CLI_FLAG_INVALID`; 7.13 ignored the value.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - `--enum` works for schemas and properties whose names have no Latin letters: `状態` gives
+  `export enum 状態`, `статус заказа` gives `СтатусЗаказа`, and a name without any letter gives its code
+  points (`🐱` is `U1F431`). Before, the whole document failed with `ENUM_NAME_EMPTY`, as in
+  openapi-typescript 7.13. Names with a Latin letter or a digit stay as they are. One rare name changes:
+  right after a schema such as `Order状態`, 7.13 gave the last character of the next name (`態`), and the
+  enum is `状態` now, whatever stands before it. Rename the imports of such an enum.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - `--enum-values` with `--path-params-as-types` compiles when the URL of one path matches the template of
+  another (`/pets/{kind}/toys` and `/pets/{id}`) and only one of them has a method: the values array is
+  typed by its values (`ReadonlyArray<"cat" | "dog">`), since TypeScript reads both paths as `never`
+  there.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - `--exclude-deprecated` output compiles when an `allOf` schema lists a deprecated property of its base
+  in `required`: `WithRequired` no longer names a property that the base's type leaves out. In
+  openapi-typescript 7.13 it did (`Type '"legacyId"' does not satisfy the constraint`). Where that
+  compiled, since the base has an index signature or no other property, the type no longer requires the
+  excluded property.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - A value of the wrong kind in the document (`parameters: [id]`, `operationId: 3`, `allOf: 3`,
+  `application/json:` without a value) fails with `SCHEMA_OBJECT_INVALID` and exit code `3`, and the
+  message names its place: `Expected a string, received number at #/paths/~1a/get/operationId`. Before,
+  and in openapi-typescript 7.13, most of these were a `TypeError` with a stack trace. A `$ref` to a
+  parameter of a path whose `name` has no value no longer fails either.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - A key named like a member every JavaScript object has (`constructor`, `toString`, `valueOf`,
+  `hasOwnProperty`, `__proto__`) works like any other key, as a property, a pattern, a `$defs` entry, a
+  header or a component. openapi-typescript 7.13 failed with a `TypeError` for `valueOf` and most of the
+  others, and ran out of memory when a schema referred to itself under `constructor` or `toString`.
+
+  This changes the output where a property named `constructor`, `toString` or `__proto__` is a `$ref`:
+  it is now the reference (`constructor?: components["schemas"]["Maker"]`) and no longer a copy of the
+  schema. The type is the same. With `--enum` the extra enum of that copy is gone: import the enum of the
+  schema the `$ref` names.
+
+  Inside an `x-` extension, an example or a keyword that OpenAPI does not define, some of these keys
+  still cannot be read, depending on their value (`valueOf` with any value, `constructor` with some
+  objects that have a `name`). 7.13 failed there with a `TypeError`; the error is now `SCHEMA_KEY_UNSUPPORTED` and
+  names each key.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - `openapiTS(object)` no longer changes the object it is given, and works with a frozen one. With a
+  `discriminator` in the document, openapi-typescript 7.13 wrote `enum`, `required` and `allOf` members
+  into the schemas of the object, so a second call with the same object (a dev server, a watch script)
+  gave other types. Callbacks (`transform`, `postTransform`, `transformProperty`) now get the nodes of a
+  copy, which are equal to yours but not the same objects.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - An `openapi` field without quotes (`openapi: 3.1`, which YAML reads as a number) and versions such as
+  `"3"` or `"3.5.0"` fail with `SCHEMA_VERSION_UNSUPPORTED` and exit code `3`, in the Node API too. The
+  message for a number says to write the full version in quotes. Before, and in openapi-typescript 7.13,
+  they ended with a stack trace.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - An operation without a value (`get:` with nothing after it) is read as absent, `get?: never`, in the
+  CLI and in the Node API, also behind a `$ref` to another file and with `--make-paths-enum`. It failed
+  with a `TypeError`; in openapi-typescript 7.13 the CLI gave these types and the Node API failed.
+
+- [#238](https://github.com/openapi-typesafe/openapi-typesafe/pull/238) [`aa10504`](https://github.com/openapi-typesafe/openapi-typesafe/commit/aa10504733c27469ac452971b6b7e2bbb40a504d) Thanks [@fedorello](https://github.com/fedorello)! - `$ref`s inside `x-` extensions and examples no longer make a small document take minutes.
+  openapi-typescript 7.13 read the same objects again for each such `$ref`: 24 schemas that each refer
+  twice to the next one there took two minutes, and now take milliseconds. A document whose `example`
+  or `default` values have more than 1,000,000 nodes with every copy, and more than 100 times what the
+  document stores, fails with `SCHEMA_TOO_DEEP`, as the output would write every copy: one example file
+  of 187 kB in 150 operations gave 85 MB of types. Put such an example under `examples` of the media
+  type, which the types leave out.
+
+- [`07b20a9`](https://github.com/openapi-typesafe/openapi-typesafe/commit/07b20a9378824e669a8d872d4129a424597d4216) Thanks [@fedorello](https://github.com/fedorello)! - CommonJS consumers get types (`index.d.cts`), also without `esModuleInterop` (upstream
+  [#2047](https://github.com/openapi-ts/openapi-typescript/issues/2047),
+  [#2155](https://github.com/openapi-ts/openapi-typescript/issues/2155),
+  [#2342](https://github.com/openapi-ts/openapi-typescript/issues/2342)), and the declarations
+  type-check with TypeScript 7 and `skipLibCheck: false`.
+
+- [`c988054`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c9880541b806c85d3d20c90e4ff3d6f0e71b9836) Thanks [@fedorello](https://github.com/fedorello)! - CLI fixes:
+  - `--check` with several APIs in `redocly.yaml` checks every API; it stopped at the first one that
+    was up to date. It names the stale file, and CRLF line ends no longer make a file stale.
+  - A kebab-case boolean flag before the schema path no longer takes the path as its value (upstream
+    [#2523](https://github.com/openapi-ts/openapi-typescript/issues/2523),
+    [#1651](https://github.com/openapi-ts/openapi-typescript/issues/1651),
+    [#2764](https://github.com/openapi-ts/openapi-typescript/issues/2764),
+    [#2694](https://github.com/openapi-ts/openapi-typescript/issues/2694)), and neither does an
+    unknown flag.
+  - A `#`, `?`, `%` or `:` in a CLI or `redocly.yaml` path is part of the file name, `C:\` is a path,
+    and a file name may look like a number (`1.10`) or hold a `*`.
+  - `--redocly` and `--output` given twice take the last value, and `--redocly` accepts a `file:` URL.
+  - Without `--output`, warnings go to stderr instead of being dropped, and debug lines
+    (`DEBUG=openapi-ts:*`) go to stderr instead of stdout, where they ended up in the types.
+  - Types piped to a reader that stops early (`openapi-typesafe api.yaml | head`) no longer crash the
+    CLI with `EPIPE`.
+  - Colors on stderr depend on stderr, not on stdout, so a log file gets no escape sequences.
+  - `--rootTypes` and `--root-types=true` no longer print that `--root-types` is missing, the `-it`
+    error names `--immutable`, and `--help` lists `--generate-path-params`.
+
+- [#16](https://github.com/openapi-typesafe/openapi-typesafe/pull/16) [`cd79dbd`](https://github.com/openapi-typesafe/openapi-typesafe/commit/cd79dbd39d33dc913ec101a4c46560dff801da4e) Thanks [@fedorello](https://github.com/fedorello)! - The type declarations keep their JSDoc, so editors show descriptions and mark deprecated exports.
+
+- [`93f547f`](https://github.com/openapi-typesafe/openapi-typesafe/commit/93f547f94e3aaa64042b460e4012c28323048d1c) Thanks [@fedorello](https://github.com/fedorello)! - Documents and input that ended in a crash, a stack trace or a hang:
+  - These now work: names with `%` (a property `50%`; upstream
+    [#2251](https://github.com/openapi-ts/openapi-typescript/issues/2251),
+    [#2828](https://github.com/openapi-ts/openapi-typescript/issues/2828)) or `#/`, a discriminator
+    `mapping` that names a schema (`cat: Cat`), a `summary` that is no text (upstream
+    [#2349](https://github.com/openapi-ts/openapi-typescript/issues/2349)), and a `required` that is
+    `true`, a number or an object, which is ignored.
+  - These now fail with a clear error and a code: an empty or `null` document, a file path passed as a
+    string source, a failing stream, a `file:` URL with no local path, a URL of another scheme
+    (`s3://…`), a `postTransform` result that is no TypeScript node, a broken `redocly.yaml`, no input on a
+    terminal (upstream [#1905](https://github.com/openapi-ts/openapi-typescript/issues/1905)), and an
+    unreachable remote schema (with the network reason).
+
+- [`ed32986`](https://github.com/openapi-typesafe/openapi-typesafe/commit/ed32986f7f062390e755629b74a5bfd615e05061) Thanks [@fedorello](https://github.com/fedorello)! - Output that did not compile now compiles:
+  - `--enum`: empty values, quoted names, line breaks in descriptions, colliding member names and
+    enums declared twice (upstream
+    [#2807](https://github.com/openapi-ts/openapi-typescript/issues/2807),
+    [#2812](https://github.com/openapi-ts/openapi-typescript/issues/2812),
+    [#2614](https://github.com/openapi-ts/openapi-typescript/issues/2614),
+    [#2838](https://github.com/openapi-ts/openapi-typescript/issues/2838)).
+  - `--enum-values`: readonly and nullable parents, arrays declared twice, colliding names, path item
+    parameters, paths with a `number` parameter under `--path-params-as-types`, and locations that
+    cannot hold the values (upstream
+    [#2714](https://github.com/openapi-ts/openapi-typescript/issues/2714),
+    [#2749](https://github.com/openapi-ts/openapi-typescript/issues/2749)).
+  - Generated names: a `--root-types` alias or an `--enum` enum that clashes with another declaration,
+    a helper type or a global type the output uses gets a number (`Record_2`, `ApiPaths_2`), invalid
+    characters and reserved words are handled, and `--make-paths-enum` names are unique
+    (`GetUserByUserId`) (upstream
+    [#2099](https://github.com/openapi-ts/openapi-typescript/issues/2099),
+    [#2341](https://github.com/openapi-ts/openapi-typescript/issues/2341),
+    [#2206](https://github.com/openapi-ts/openapi-typescript/issues/2206)).
+  - Discriminated unions whose members `allOf` them (upstream
+    [#1665](https://github.com/openapi-ts/openapi-typescript/issues/1665)); an inherited discriminator
+    property declared again is written once.
+  - `--path-params-as-types` where a template also matches a path of another type (upstream
+    [#1752](https://github.com/openapi-ts/openapi-typescript/issues/1752)), and where all parameters
+    of a path are `boolean`: such a path is written as the keys `"/flags/true"` and `"/flags/false"`.
+  - Operations with a repeated `operationId`: the first keeps the ID, each later one gets a number
+    (`listItems2`).
+  - `--exclude-deprecated` keeps a deprecated component that kept output still references.
+
+- [`d1c4913`](https://github.com/openapi-typesafe/openapi-typesafe/commit/d1c4913348cffd6b485ededb01a348385a060b0c) Thanks [@fedorello](https://github.com/fedorello)! - Security:
+  - Names and URLs from the document are escaped where they reach code, so a document cannot add code
+    to the generated file.
+  - Error messages, their `details` and `cause`, and log lines hide the user info and the query of
+    every URL (`https://***@host/api.yaml?***`), including the line for a written file. Where it is
+    not clear where a URL ends, more is hidden, not less.
+  - Control characters from the document or a file name (a line break, an escape sequence) are shown
+    as escapes in messages, so they cannot forge CI commands or erase lines.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With default options, generation of a very large document such as Microsoft Graph takes about a
+  third less time than with openapi-typescript 7.13.0, and a small one too, since the TypeScript
+  compiler is no longer loaded. Documents of a few megabytes take about the same time. The numbers
+  are on the benchmarks page of the docs.
+
+- [#167](https://github.com/openapi-typesafe/openapi-typesafe/pull/167) [`71007e8`](https://github.com/openapi-typesafe/openapi-typesafe/commit/71007e8d53744ea79fff1fd706a9e5ef059d967f) Thanks [@fedorello](https://github.com/fedorello)! - Enum types that were wrong or accepted nothing (new enum names are under Major Changes):
+  - `--enum`: a schema that narrows an enum it inherits through `allOf`, or a `const` or enum next to
+    a `oneOf` whose variants have that enum, is typed by the inherited enum's members
+    (`mode?: PetMode.a`). It was an intersection of two enums, which is `never`.
+  - `--enum`: a property and an inline `allOf` item of one schema share one enum with the values of
+    both, also in array items and nested properties, and each is typed by its own values.
+  - `--enum-values`: the array of a tuple element, of an `anyOf`/`oneOf` member, or of
+    `additionalProperties` next to `properties` is typed by its own values
+    (`ReadonlyArray<"x" | "y">`). It was typed by the whole tuple, union or index signature, so it
+    accepted values of the others.
+
+- [#9](https://github.com/openapi-typesafe/openapi-typesafe/pull/9) [`14494f5`](https://github.com/openapi-typesafe/openapi-typesafe/commit/14494f5553575d15ad8f4d54f59ddabddb3a3e01) Thanks [@fedorello](https://github.com/fedorello)! - `redocly.yaml` fixes:
+  - Problems listed in `.redocly.lint-ignore.yaml` are skipped, as `redocly lint` skips them, also in
+    remote documents (upstream [#2189](https://github.com/openapi-ts/openapi-typescript/issues/2189)).
+  - An API that fails (a missing file, no `root`) no longer stops the other APIs, and its errors and
+    warnings start with `API <name>:`.
+  - The APIs are generated one after another instead of all at once: a config with several large APIs
+    takes the memory of its largest one.
+
+- [#123](https://github.com/openapi-typesafe/openapi-typesafe/pull/123) [`e6f4e04`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e6f4e04d3e00ab32cdc2730ca892d05d98b9c9dc) Thanks [@fedorello](https://github.com/fedorello)! - Node API fixes:
+  - `silent: true` also hides the problem lines of a document that fails to load, such as
+    `Can't resolve $ref`; the rejected `SCHEMA_INVALID` error lists them in `details.problems`.
+  - `cwd` can be the text of a URL (`"file:///app/specs/"`), and a source text that is only a relative
+    `file:` URL (`file:api.yaml`, also on stdin) loads that file from `cwd`.
+  - `StringSubtype` has `minLength`, `maxLength` and `pattern`.
+
+- [#75](https://github.com/openapi-typesafe/openapi-typesafe/pull/75) [`a74608e`](https://github.com/openapi-typesafe/openapi-typesafe/commit/a74608ec36b0a938594e0d0fac10c9fb222c1742) Thanks [@fedorello](https://github.com/fedorello)! - A `$ref` into a part of another schema or operation compiles and has the type it points at. These
+  did not compile:
+  - through an optional or nullable property
+    (`#/components/schemas/Pet/properties/owner/properties/name`), also where `Pet` has a
+    `discriminator`, `oneOf` or `anyOf`;
+  - into `items`, `prefixItems`, `allOf/0`, `oneOf/0`, `patternProperties` or `unevaluatedProperties`,
+    and into the `schema` or `content` of a parameter or header;
+  - to a parameter of another operation (`#/paths/~1a/get/parameters/0`) whose location has only
+    optional parameters;
+  - with `--path-params-as-types`, into a path with a `number` or `boolean` parameter;
+  - with `--exclude-deprecated`, to a property it leaves out;
+  - to a key with `~`, `/` or `%` in another file.
+
+  A `$ref` to `#/$defs/<name>` is no longer `never` (upstream
+  [#2664](https://github.com/openapi-ts/openapi-typescript/issues/2664)).
+
+- [#66](https://github.com/openapi-typesafe/openapi-typesafe/pull/66) [`15344bf`](https://github.com/openapi-typesafe/openapi-typesafe/commit/15344bfb803ff9872a6d3f79b8279fbbbbfd14ea) Thanks [@fedorello](https://github.com/fedorello)! - More `$ref`s to other documents load:
+  - a remote document served as `text/plain` whose URL has a query after the extension
+    (`pet.yaml?token=…`) or no known extension (`/schemas/pet`, `/schemas/v1.0`); it failed with
+    `Expected SchemaObject, received string`. A URL that ends in `.md`, `.txt` or `.html` stays text;
+  - a `file:` URL (`file:pet.yaml`), and an `http` URL written as `HTTP://…` or without `//`. They
+    were read as odd local paths.
+
+  A remote request whose connection closes before any response is sent once more.
+
 ## 1.0.0-rc.19
 
 No changes in this release.
