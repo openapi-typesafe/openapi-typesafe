@@ -3,12 +3,11 @@
 The steps of the 1.0 launch. Every step below is a one-way action, so the maintainer decides when
 each one starts. The commands and details are in [RELEASING.md](../../RELEASING.md).
 
-State on 2026-12-30: the repository is public since 2026-11-04. The release candidates
-`1.0.0-rc.0` (2026-11-04) to `1.0.0-rc.19` (2026-12-30) are on npm with provenance; `latest` and
-`next` both point at `1.0.0-rc.19`. Trusted publishing is on and token publishing is off for all
-five packages. CI tests Node.js 22, 24 and 26. The project has the OpenSSF Best Practices passing
-badge (project 16469). Left: the findings of the audit before 1.0.0, then `1.0.0` and the skill
-registry.
+State on 2026-12-31: `1.0.0` is on npm with provenance for all five packages, and `latest` and
+`next` both point at it. The repository is public since 2026-11-04; the release candidates
+`1.0.0-rc.0` to `1.0.0-rc.19` came before. Trusted publishing is on and token publishing is off.
+CI tests Node.js 22, 24 and 26. The project has the OpenSSF Best Practices passing badge (project
+16469). Left: the skill registry.
 
 ## Done
 
@@ -83,9 +82,9 @@ The steps are in [RELEASING.md](../../RELEASING.md), "From release candidates to
 - [x] Remove the "Release candidate" sentence from the READMEs, the docs and the examples. This
       comes first: a README on npm cannot be corrected.
 - [x] Curate the changesets in `.changeset/pre/` (ADR-040).
-- [ ] Refresh `docs/compatibility.md` for `1.0.0`, then `pnpm exec changeset pre exit`, merge the
+- [x] Refresh `docs/compatibility.md` for `1.0.0`, then `pnpm exec changeset pre exit`, merge the
       version pull request, approve `publish`.
-- [ ] `1.0.0` on the `latest` and `next` tags with provenance.
+- [x] `1.0.0` on the `latest` and `next` tags with provenance.
 
 ## 5. Agent skill
 
