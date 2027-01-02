@@ -1,5 +1,5 @@
 import { pascalCase } from "change-case";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { HANG_STOPS } from "../../../../vitest.limits.js";
 import { irObject } from "../../src/domain/ir/constructors.js";

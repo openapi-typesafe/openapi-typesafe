@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -32,8 +32,8 @@ function parseStringLiteral(literal: string): { text: string; diagnostics: numbe
 }
 
 describe("printEscapedString", () => {
-  it("printEscapedString output parses back to the same string and is ASCII only", () => {
-    fc.assert(
+  it("printEscapedString output parses back to the same string and is ASCII only", async () => {
+    await fc.assert(
       fc.property(anyText, (value) => {
         const literal = printEscapedString(value);
 
@@ -73,8 +73,8 @@ describe("printNumberLiteral", () => {
 });
 
 describe("property keys", () => {
-  it("any property key prints as a key that TypeScript reads back unchanged", () => {
-    fc.assert(
+  it("any property key prints as a key that TypeScript reads back unchanged", async () => {
+    await fc.assert(
       fc.property(fc.oneof(anyText, fc.integer({ min: -1_000, max: 1_000_000 })), (index) => {
         const printed = printNodes([
           {

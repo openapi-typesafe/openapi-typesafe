@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import openapiTS, { astToString, type OpenAPI3 } from "../../src/index.js";
 import { typeErrorsOf } from "../typescript-diagnostics.js";
@@ -109,7 +109,7 @@ function caseSource(output: string, index: number, sample: Case): string {
 
 describe("discriminator-values fix, seeded property", () => {
   it("openapiTS types a member's property by exactly its owners' and its own values", async () => {
-    const samples = fc.sample(CASE, { seed: SEED, numRuns: CASES });
+    const samples = await fc.sample(CASE, { seed: SEED, numRuns: CASES });
     const outputs = await Promise.all(samples.map(generated));
     const sources = outputs.map((text, index) => caseSource(text, index, samples[index] as Case));
 

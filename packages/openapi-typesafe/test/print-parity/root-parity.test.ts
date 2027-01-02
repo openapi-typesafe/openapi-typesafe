@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type ts from "typescript";
 import { describe, expect, it } from "vitest";
 import transformSchema from "../../src/api/transform-schema.js";
@@ -296,8 +296,8 @@ const EXAMPLES = [
 describe("root transformer parity with the fork base", () => {
   it(
     "transformSchema matches the original",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(document, contextInput, inject, (value, input, code) => {
           const original = run(originalTransformSchema, value, input, code);
           fc.pre(!hasRootAliasEnumCollision(original));

@@ -1,5 +1,5 @@
 import vm from "node:vm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { copyOfDocument } from "../../../src/adapters/redocly-loader/document-copy.js";
 
@@ -19,8 +19,8 @@ function nodesOf(document: unknown): Set<unknown> {
 }
 
 describe("copyOfDocument", () => {
-  it("copyOfDocument gives an equal document that shares no node with the original", () => {
-    fc.assert(
+  it("copyOfDocument gives an equal document that shares no node with the original", async () => {
+    await fc.assert(
       fc.property(fc.object({ withNullPrototype: true }), (document) => {
         const copy = copyOfDocument(document);
 

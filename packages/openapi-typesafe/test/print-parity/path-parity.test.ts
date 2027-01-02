@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { IrEnumDeclaration, IrMember, IrType } from "../../src/domain/ir/nodes.js";
@@ -68,7 +68,10 @@ function expectSameOutput(build: Build, original: Build, input: ContextInput): v
   expect(runLegacy(build, input, input.path)).toBe(expected);
 }
 
-function property<T>(arbitrary: fc.Arbitrary<T>, check: (value: T, input: ContextInput) => void) {
+async function property<T>(
+  arbitrary: fc.Arbitrary<T>,
+  check: (value: T, input: ContextInput) => void,
+) {
   const checkKept = (value: T, input: ContextInput) => {
     fc.pre(!mergesDifferentInputEnums(value, input));
     fc.pre(!intersectsEnumWithLiterals(value, input));
@@ -76,7 +79,7 @@ function property<T>(arbitrary: fc.Arbitrary<T>, check: (value: T, input: Contex
     fc.pre(!dedupesEnumsOfOneLocation(value, input));
     check(value, input);
   };
-  fc.assert(fc.property(arbitrary, contextInput, checkKept), { numRuns: RUNS });
+  await fc.assert(fc.property(arbitrary, contextInput, checkKept), { numRuns: RUNS });
 }
 
 /** The new and the original transformer; their option types differ (IR and TypeScript). */
@@ -108,8 +111,8 @@ function printEnum(make: (value: never) => IrEnumDeclaration | ts.Node, value: u
 describe("path transformer parity with the fork base", () => {
   it(
     "transformOperationObject matches the original",
-    () =>
-      property(operation, (value, input) =>
+    async () =>
+      await property(operation, (value, input) =>
         expectSameOutput(
           elementsType(transformOperationObject, value),
           elementsType(originalTransformOperationObject, value),
@@ -121,8 +124,8 @@ describe("path transformer parity with the fork base", () => {
 
   it(
     "injectOperationObject matches the original",
-    () =>
-      property(operation, (value, input) =>
+    async () =>
+      await property(operation, (value, input) =>
         expectSameOutput(
           injected(injectOperationObject, value),
           injected(originalInjectOperationObject, value),
@@ -134,8 +137,8 @@ describe("path transformer parity with the fork base", () => {
 
   it(
     "transformPathItemObject matches the original",
-    () =>
-      property(pathItem, (value, input) =>
+    async () =>
+      await property(pathItem, (value, input) =>
         expectSameOutput(
           (options) => transformPathItemObject(value as never, options),
           (options) => originalTransformPathItemObject(value as never, options as never),
@@ -147,8 +150,8 @@ describe("path transformer parity with the fork base", () => {
 
   it(
     "transformPathsObject matches the original",
-    () =>
-      property(paths, (value, input) =>
+    async () =>
+      await property(paths, (value, input) =>
         expectSameOutput(
           (options) => transformPathsObject(value as never, options.ctx),
           (options) => originalTransformPathsObject(value as never, options.ctx as never),
@@ -160,8 +163,8 @@ describe("path transformer parity with the fork base", () => {
 
   it(
     "transformWebhooksObject matches the original",
-    () =>
-      property(webhooks, (value, input) =>
+    async () =>
+      await property(webhooks, (value, input) =>
         expectSameOutput(
           (options) => transformWebhooksObject(value as never, options.ctx),
           (options) => originalTransformWebhooksObject(value as never, options.ctx as never),
@@ -173,8 +176,8 @@ describe("path transformer parity with the fork base", () => {
 
   it(
     "makeApiPathsEnum matches the original",
-    () =>
-      property(paths, (value) => {
+    async () =>
+      await property(paths, (value) => {
         fc.pre(!hasPathWithoutValue(value));
         const original = printEnum(originalMakeApiPathsEnum, value);
         fc.pre(!hasDuplicateEnumMembers(original) && !hasRedeclaredConstArrays(original));

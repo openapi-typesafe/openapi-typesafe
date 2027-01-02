@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -31,8 +31,8 @@ const MODULES: readonly [string, TypeScriptModule][] = [
 const RUNS = 500;
 
 describe.each(MODULES)("bridge with %s", (_, module) => {
-  it("IR converted to nodes prints like our printer prints the IR", () => {
-    fc.assert(
+  it("IR converted to nodes prints like our printer prints the IR", async () => {
+    await fc.assert(
       fc.property(arbitraryType, (type: IrType) => {
         const statement = module.factory.createTypeAliasDeclaration(
           [module.factory.createModifier(module.SyntaxKind.ExportKeyword)],
@@ -47,8 +47,8 @@ describe.each(MODULES)("bridge with %s", (_, module) => {
     );
   });
 
-  it("nodes read back into IR print the same", () => {
-    fc.assert(
+  it("nodes read back into IR print the same", async () => {
+    await fc.assert(
       fc.property(arbitraryType, (type: IrType) => {
         const read = fromTypeNode(module, toTypeNode(module, type));
 

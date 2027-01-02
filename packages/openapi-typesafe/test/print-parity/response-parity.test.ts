@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { IrType } from "../../src/domain/ir/nodes.js";
@@ -64,13 +64,13 @@ const responses = fc.dictionary(
 /** The new and the original transformer; their option types differ (IR and TypeScript). */
 type Transform = (value: never, options: never) => IrType | ts.TypeNode;
 
-function checkParity<T>(
+async function checkParity<T>(
   arbitrary: fc.Arbitrary<T>,
   transform: Transform,
   original: Transform,
   examples: [T, ContextInput][] = [],
-): void {
-  fc.assert(
+): Promise<void> {
+  await fc.assert(
     fc.property(arbitrary, contextInput, (value: T, input: ContextInput) => {
       fc.pre(!mergesDifferentInputEnums(value, input));
       fc.pre(!intersectsEnumWithLiterals(value, input));
@@ -103,20 +103,26 @@ const RESPONSES_EXAMPLES = [
 describe("response transformer parity with the fork base", () => {
   it(
     "transformRequestBodyObject matches the original",
-    () => checkParity(requestBody, transformRequestBodyObject, originalTransformRequestBodyObject),
+    async () =>
+      await checkParity(
+        requestBody,
+        transformRequestBodyObject,
+        originalTransformRequestBodyObject,
+      ),
     TIMEOUT_MS,
   );
 
   it(
     "transformResponseObject matches the original",
-    () => checkParity(response, transformResponseObject, originalTransformResponseObject),
+    async () =>
+      await checkParity(response, transformResponseObject, originalTransformResponseObject),
     TIMEOUT_MS,
   );
 
   it(
     "transformResponsesObject matches the original",
-    () =>
-      checkParity(
+    async () =>
+      await checkParity(
         responses,
         transformResponsesObject,
         originalTransformResponsesObject,

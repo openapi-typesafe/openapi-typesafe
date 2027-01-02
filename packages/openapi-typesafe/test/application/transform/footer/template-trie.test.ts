@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   isAssignableToTemplate,
@@ -155,8 +155,8 @@ describe("TemplateTrie", () => {
     expect([...repeats.matches(shape([`/{a}${repeated}`]))]).toEqual([0]);
   });
 
-  it("matches with any key finds every template the key is assignable to", () => {
-    fc.assert(
+  it("matches with any key finds every template the key is assignable to", async () => {
+    await fc.assert(
       fc.property(fc.array(shapeArbitrary, { maxLength: 6 }), shapeArbitrary, (all, key) => {
         const found = trieOf(all).matches(key);
 

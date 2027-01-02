@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import lowestTs from "typescript-5.4";
 import { describe, expect, it } from "vitest";
 import { EnumNaming } from "../../../../src/application/transform/footer/enum-naming.js";
@@ -24,8 +24,8 @@ const otherScriptName = fc
   .filter((name) => !ASCII_IDENTIFIER_CHARACTER_RE.test(name));
 
 describe("enum names without an ASCII identifier character", () => {
-  it("enumName and arrayName of any such name are identifiers", () => {
-    fc.assert(
+  it("enumName and arrayName of any such name are identifiers", async () => {
+    await fc.assert(
       fc.property(otherScriptName, (name) => {
         expect(isIdentifier(new EnumNaming().enumName(name)), name).toBe(true);
         expect(isIdentifier(new EnumNaming().arrayName(name)), name).toBe(true);
@@ -49,8 +49,8 @@ describe("enum names without an ASCII identifier character", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("enumName of any such name is an identifier after any other name", () => {
-    fc.assert(
+  it("enumName of any such name is an identifier after any other name", async () => {
+    await fc.assert(
       fc.property(otherScriptName, fc.string({ minLength: 1 }), (name, before) => {
         const naming = new EnumNaming();
         naming.enumName(before);

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import openapiTS, { astToString, type GeneratorOptions, type OpenAPI3 } from "../../src/index.js";
 import { typeErrorsOf } from "../typescript-diagnostics.js";
@@ -111,7 +111,7 @@ function declaredEnumNames(output: string): string[] {
 describe.each(FLAG_SETS)("%s owner invariant on random schemas", (_flags, options) => {
   it("openapiTS types each intersected enum by the values both sides list", async () => {
     await fc.assert(
-      fc.asyncProperty(caseArbitrary, async (test) => {
+      fc.property(caseArbitrary, async (test) => {
         const output = astToString(await openapiTS(documentOf(test), { silent: true, ...options }));
         const checks = [...checksOf(test, "T"), ...(test.hasMember ? checksOf(test, "Member") : [])];
         const names = declaredEnumNames(output);

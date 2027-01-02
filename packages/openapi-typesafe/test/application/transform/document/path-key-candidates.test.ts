@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { candidateKeys } from "../../../../src/application/transform/document/path-key-candidates.js";
 import {
@@ -137,8 +137,8 @@ const shapeOf = fc
   );
 
 describe("candidateKeys property", () => {
-  it("candidateKeys gives every key with a shape assignable to the template", () => {
-    fc.assert(
+  it("candidateKeys gives every key with a shape assignable to the template", async () => {
+    await fc.assert(
       fc.property(fc.array(shapeOf, { maxLength: 8 }), shapeOf, (sources, target) => {
         const keys = sources.map((source) => [source]);
         const assignable = sources.flatMap((source, at) =>

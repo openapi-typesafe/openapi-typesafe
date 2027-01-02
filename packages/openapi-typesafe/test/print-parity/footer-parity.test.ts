@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { parseStatements } from "../../src/adapters/type-ast-bridge/ir-declarations-to-typescript.js";
@@ -112,8 +112,8 @@ function mergesDifferentValues(value: FooterInput): boolean {
 describe("footer parity", () => {
   it(
     "the run footer matches the original footer on random operation sequences",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(input, (value) => {
           fc.pre(!mergesDifferentValues(value) && !namesEnumWithoutLetters(value));
           const expected = run(originalFooter, value);

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDocumentRun } from "../../src/api/document-run.js";
 import { defaultGeneratorPorts } from "../../src/api/openapi-ts.js";
@@ -89,11 +89,12 @@ function failedCases(errors: readonly string[]): string[] {
 }
 
 describe("--enum values next to allOf bases, seeded property", () => {
-  const samples = fc.sample(CASE, { seed: SEED, numRuns: CASES });
+  let samples: readonly Case[] = [];
   let outputs: readonly string[] = [];
 
   // Both properties read the same outputs: each case is generated once.
   beforeAll(async () => {
+    samples = await fc.sample(CASE, { seed: SEED, numRuns: CASES });
     outputs = await Promise.all(samples.map(generated));
   });
 

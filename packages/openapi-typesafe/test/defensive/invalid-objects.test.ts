@@ -1,5 +1,5 @@
 import { createConfig } from "@redocly/openapi-core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import openapiTS, { astToString, isOpenAPITypesafeError } from "../../src/index.js";
 import { generationFailure } from "./defensive-helpers.js";
@@ -281,7 +281,7 @@ describe("any value in any place", () => {
     );
 
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...places), value, options, async ([place, documentWith], wrong, flags) => {
+      fc.property(fc.constantFrom(...places), value, options, async ([place, documentWith], wrong, flags) => {
         try {
           await generate(documentWith(wrong), flags);
         } catch (error) {

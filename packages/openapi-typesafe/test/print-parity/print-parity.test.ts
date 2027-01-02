@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { toStatement } from "../../src/adapters/type-ast-bridge/ir-declarations-to-typescript.js";
@@ -35,8 +35,8 @@ describe("printNodes parity with the TypeScript printer", () => {
 
   it(
     "printNodes prints random IR trees like TypeScript",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbitraryDeclarations, (declarations) => {
           expect(printNodes(declarations)).toBe(printWithTypeScript(declarations));
         }),

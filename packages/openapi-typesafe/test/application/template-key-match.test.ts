@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   isAssignableToTemplate,
@@ -134,8 +134,8 @@ const shapes = fc
   );
 
 describe("isAssignableToTemplate scan", () => {
-  it("isAssignableToTemplate decides every pair as the scan that keeps its inferences", () => {
-    fc.assert(
+  it("isAssignableToTemplate decides every pair as the scan that keeps its inferences", async () => {
+    await fc.assert(
       fc.property(shapes, shapes, (source, target) => {
         expect(isAssignableToTemplate(source, target)).toBe(
           referenceIsAssignableToTemplate(source, target),
