@@ -116,8 +116,9 @@ export const NONE_WRITTEN = "Nothing was written before it.";
 
 export const NEXT_STEPS: readonly string[] = [
   "Install: run your package manager's install, so the lockfile has the new packages.",
-  "Regenerate your types and commit them once: the file header names openapi-typesafe now, " +
-    "so `--check` fails until you do.",
+  "Regenerate your types, read the diff and commit it once: the file header names " +
+    "openapi-typesafe now, so `--check` fails until you do. A type that got wider passes a type " +
+    "check, so only the diff shows it.",
   "Run your type check and tests.",
 ];
 

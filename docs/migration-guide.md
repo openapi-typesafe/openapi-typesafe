@@ -50,7 +50,9 @@ npm run generate       # your script that runs openapi-typesafe
 
 With Yarn 4 and `enableImmutableInstalls` (on by default in CI), this first install must change the lockfile: run `yarn install --no-immutable` once and commit `yarn.lock`.
 
-Commit the regenerated files once. Unless your `redocly.yaml` has [settings of an API](#settings-of-an-api-in-redocly-yaml), your schemas have [enums with `additionalProperties`](#enums-with-additionalproperties) or one of the [output fixes](#output-fixes) applies, the only changes are the comments that name the generator, first the header line:
+Read the diff of the regenerated files once, then commit them. A passing type check is not enough here: a type that got wider, such as an optional property or `unknown`, still compiles almost everywhere. If your repository ignores the generated files, keep a copy of the old ones before you regenerate, and compare the two.
+
+Unless your `redocly.yaml` has [settings of an API](#settings-of-an-api-in-redocly-yaml), your schemas have [enums with `additionalProperties`](#enums-with-additionalproperties) or one of the [output fixes](#output-fixes) applies, the only changes are the comments that name the generator, first the header line. Look up anything else in [What is different](#what-is-different):
 
 ```diff
  /**
