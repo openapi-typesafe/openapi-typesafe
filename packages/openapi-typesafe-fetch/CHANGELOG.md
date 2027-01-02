@@ -2,6 +2,10 @@
 
 This package is a fork of `openapi-fetch`. The entries above `0.17.0` are releases of openapi-typesafe-fetch; `0.17.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-fetch` versions.
 
+## 1.0.1
+
+No changes in this release.
+
 ## 1.0.0
 
 ### Major Changes

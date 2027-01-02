@@ -1,5 +1,11 @@
 # openapi-typesafe-migrate
 
+## 1.0.1
+
+### Patch Changes
+
+- [#248](https://github.com/openapi-typesafe/openapi-typesafe/pull/248) [`b306047`](https://github.com/openapi-typesafe/openapi-typesafe/commit/b306047e03d7a7258b4a568ffb6d124d43ae54f3) Thanks [@fedorello](https://github.com/fedorello)! - The next steps that the report prints now tell you to read the diff of the regenerated types: a type that got wider passes a type check, so only the diff shows it.
+
 ## 1.0.0
 
 ### Major Changes
