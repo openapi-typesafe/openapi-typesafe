@@ -7,7 +7,7 @@ exports[`renderReport > renderReport ends a written run with the written note 1`
 
 Next steps:
   1. Install: run your package manager's install, so the lockfile has the new packages.
-  2. Regenerate your types and commit them once: the file header names openapi-typesafe now, so \`--check\` fails until you do.
+  2. Regenerate your types, read the diff and commit it once: the file header names openapi-typesafe now, so \`--check\` fails until you do. A type that got wider passes a type check, so only the diff shows it.
   3. Run your type check and tests.
 
 1 file was written.
@@ -25,7 +25,7 @@ Manual steps:
 
 Next steps:
   1. Install: run your package manager's install, so the lockfile has the new packages.
-  2. Regenerate your types and commit them once: the file header names openapi-typesafe now, so \`--check\` fails until you do.
+  2. Regenerate your types, read the diff and commit it once: the file header names openapi-typesafe now, so \`--check\` fails until you do. A type that got wider passes a type check, so only the diff shows it.
   3. Run your type check and tests.
 
 Dry run: nothing was written. Run again with --write to apply.

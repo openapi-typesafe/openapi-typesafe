@@ -105,7 +105,7 @@ npx openapi-typesafe-migrate --write  # change the files
 
 It renames the packages in manifests, catalogs and imports, the `openapi-typescript` command and
 its renamed flags in scripts and CI files, and lists what it cannot change safely. Then install,
-regenerate once and run your type check. The
+regenerate once, read the diff and run your type check. The
 [migration guide](https://openapi-typesafe.github.io/openapi-typesafe/migration-guide) lists every
 difference.
 

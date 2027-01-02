@@ -409,8 +409,9 @@ gets no step unless a command of the project runs it (`sh run.log`, `make -f run
   deprecation warning; see
   [IR callbacks](https://github.com/openapi-typesafe/openapi-typesafe/blob/main/docs/node.md#ir-callbacks).
 
-Then install, regenerate your types and commit them once (the file header names openapi-typesafe
-now, so `--check` fails until you do), and run your type check and tests.
+Then install, regenerate your types, read the diff and commit it once (the file header names
+openapi-typesafe now, so `--check` fails until you do), and run your type check and tests. A type
+that got wider passes a type check, so only the diff shows it.
 
 ## Options
 
