@@ -104,7 +104,7 @@
     "degit": "3.10.1",
     "dependency-cruiser": "18.9.1",
     "execa": "catalog:",
-    "fast-check": "4.10.2",
+    "fast-check": "5.0.1",
     "recheck": "4.6.2",
     "strip-ansi": "8.0.0",
     "typescript": "catalog:",
