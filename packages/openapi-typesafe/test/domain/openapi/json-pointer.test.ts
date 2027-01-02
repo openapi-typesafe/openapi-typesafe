@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   appendPointer,
@@ -98,12 +98,12 @@ describe("appendPointer", () => {
     expect(appendPointer(base, ["x"])).toBe(pointer);
   });
 
-  it("appendPointer segments read back unchanged, whatever text they hold", () => {
+  it("appendPointer segments read back unchanged, whatever text they hold", async () => {
     const segment = fc.oneof(
       fc.string({ minLength: 1 }),
       fc.constantFrom("#/", "#", "a#", "%", "%zz", "~", "~1", "/", "#/%41"),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(segment), fc.array(segment), (first, second) => {
         const pointer = appendPointer(appendPointer(ROOT_POINTER, first), second);
 
@@ -156,13 +156,13 @@ describe("canonicalRef", () => {
   });
 
   // The fast path returns most refs as written; it must agree with reading and rebuilding them.
-  it("canonicalRef of any local ref equals its segments read and written back", () => {
+  it("canonicalRef of any local ref equals its segments read and written back", async () => {
     const piece = fc.constantFrom(
       ...["a", "Pet", "~", "~0", "~1", "~2", "%", "%25", "%2F", "%zz", "#", "#/", "/", "//", ""],
       ...["0", "\u00e9", "\u{1F600}", "\uD800", " ", "?", "\n"],
     );
     const ref = fc.array(piece, { maxLength: 8 }).map((pieces) => `#/${pieces.join("")}`);
-    fc.assert(
+    await fc.assert(
       fc.property(ref, (text) => {
         const canonical = canonicalRef(text);
 
@@ -183,10 +183,10 @@ describe("canonicalRef", () => {
 });
 
 describe("escapePointerSegment", () => {
-  it("escapePointerSegment of any key equals escaping each of ~ / % # in turn", () => {
+  it("escapePointerSegment of any key equals escaping each of ~ / % # in turn", async () => {
     const piece = fc.constantFrom("a", "~", "/", "%", "#", "~1", "%2F", "", "\u00e9", " ");
     const key = fc.array(piece, { maxLength: 8 }).map((pieces) => pieces.join(""));
-    fc.assert(
+    await fc.assert(
       fc.property(key, (text) => {
         const escaped = text
           .replaceAll("~", "~0")
@@ -200,10 +200,10 @@ describe("escapePointerSegment", () => {
     );
   });
 
-  it("parseRefPointer of any ref unescapes ~1, then ~0, then percent escapes", () => {
+  it("parseRefPointer of any ref unescapes ~1, then ~0, then percent escapes", async () => {
     const piece = fc.constantFrom("a", "~0", "~1", "~01", "~", "%20", "%2F", "%25", "/", "\u00e9");
     const ref = fc.array(piece, { maxLength: 8 }).map((pieces) => `#/${pieces.join("")}`);
-    fc.assert(
+    await fc.assert(
       fc.property(ref, (text) => {
         const segments = text
           .slice(2)

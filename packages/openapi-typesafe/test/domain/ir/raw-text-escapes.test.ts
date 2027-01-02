@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -25,8 +25,8 @@ function parsedLiteral(literal: string): ts.Node | undefined {
 }
 
 describe("escapeSingleQuotedText", () => {
-  it("escapeSingleQuotedText reads back as the same value for any text", () => {
-    fc.assert(
+  it("escapeSingleQuotedText reads back as the same value for any text", async () => {
+    await fc.assert(
       fc.property(TEXT, (value) => {
         const literal = parsedLiteral(`'${escapeSingleQuotedText(value)}'`);
 
@@ -43,8 +43,8 @@ describe("escapeSingleQuotedText", () => {
 });
 
 describe("escapeTemplateText", () => {
-  it("escapeTemplateText reads back as the same value with no placeholder for any text", () => {
-    fc.assert(
+  it("escapeTemplateText reads back as the same value with no placeholder for any text", async () => {
+    await fc.assert(
       fc.property(TEXT, (value) => {
         const literal = parsedLiteral(`\`${escapeTemplateText(value)}\``);
 

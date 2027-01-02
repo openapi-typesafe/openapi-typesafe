@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import openapiTS, { astToString, isOpenAPITypesafeError } from "../../src/index.js";
@@ -132,7 +132,7 @@ function inspect(output: string): { syntaxErrors: string[]; markerIdentifiers: n
 describe("injection through document text", () => {
   it.each(OPTION_SETS)("with %s, no text from the document becomes code", async (_, options) => {
     await fc.assert(
-      fc.asyncProperty(PAYLOAD, async (text) => {
+      fc.property(PAYLOAD, async (text) => {
         const output = await generated(attackDocument(text), options);
 
         if (output !== null) {

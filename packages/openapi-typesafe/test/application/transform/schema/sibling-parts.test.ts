@@ -63,8 +63,8 @@ function nodesOf(bases: BaseParts): unknown[] {
 }
 
 describe("SiblingParts", () => {
-  it("except gives the bases a list of the other parts gives, at every step below", () => {
-    fc.assert(
+  it("except gives the bases a list of the other parts gives, at every step below", async () => {
+    await fc.assert(
       fc.property(parts, fc.array(step, { maxLength: 3 }), (lists, steps) => {
         const { context } = fakeTransformContext();
         const siblings = new SiblingParts(lists.map((list, index) => ({ index, list })));

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { toTypeNode } from "../../src/adapters/type-ast-bridge/ir-to-typescript.js";
@@ -38,8 +38,8 @@ function printConverted(node: ts.TypeNode): string {
 describe("fromTypeNode", () => {
   it(
     "fromTypeNode of factory nodes built from random IR prints like TypeScript",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbitraryType, (type: IrType) => {
           const node = toTypeNode(ts, type);
 

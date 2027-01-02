@@ -1,5 +1,5 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { fileUrlOf, resolveLocationUrl } from "../../src/cli/cli-output.js";
 import { runCli } from "../../src/cli/run-cli.js";
@@ -24,10 +24,10 @@ function writtenFiles(cli: FakeCli): string[] {
 }
 
 describe("resolveLocationUrl: backslashes in a path", () => {
-  it("resolveLocationUrl reads any mix of separators as the path with slashes", () => {
+  it("resolveLocationUrl reads any mix of separators as the path with slashes", async () => {
     const segment = fc.constantFrom("a", "b c", "..", ".", "#x", "%20", "out:v2.ts");
     const separators = fc.array(fc.constantFrom("/", "\\"), { minLength: 3, maxLength: 3 });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(segment, { minLength: 4, maxLength: 4 }), separators, (parts, written) => {
         const joined = parts.map((part, at) => `${part}${written[at] ?? ""}`).join("");
 

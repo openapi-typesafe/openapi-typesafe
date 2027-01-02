@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { toStatements } from "../../src/adapters/type-ast-bridge/ir-declarations-to-typescript.js";
@@ -56,8 +56,8 @@ function run(print: Print, value: unknown, input: ContextInput, inject?: string)
 describe("print path parity", () => {
   it(
     "the IR declarations print what the TypeScript printer prints",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(documentArbitrary, contextInput, injectArbitrary, (value, input, inject) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));

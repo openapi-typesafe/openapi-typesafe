@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { generationFailure } from "./defensive-helpers.js";
 
@@ -59,7 +59,7 @@ describe("an openapi field that is no version text", () => {
   it("openapiTS with any JSON value that is no version fails with the typed error", async () => {
     const wrongVersion = fc.jsonValue().filter((value) => typeof value !== "string" || !/^3\.[012]/.test(value));
     await fc.assert(
-      fc.asyncProperty(wrongVersion, async (openapi) => {
+      fc.property(wrongVersion, async (openapi) => {
         expect(await generationFailure(documentOf(openapi) as never)).toMatchObject({ code: CODE });
       }),
     );

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseCliArguments } from "../../src/cli/cli-arguments.js";
 
@@ -79,8 +79,8 @@ describe("parseCliArguments: values attached to a short flag", () => {
     },
   );
 
-  it("parseCliArguments never cuts a path attached to -o", () => {
-    fc.assert(
+  it("parseCliArguments never cuts a path attached to -o", async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 1 }), (value) => {
         let output: string | undefined;
         try {

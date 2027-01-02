@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { IrType } from "../../src/domain/ir/nodes.js";
@@ -59,8 +59,8 @@ const SCHEMA_EXAMPLES: [unknown, ContextInput][] = [
 describe("schema transformer parity with the fork base", () => {
   it(
     "transformSchemaObject matches the original for random schemas and options",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(schemaArbitrary(), contextInput, (schema, input) => {
           fc.pre(!mergesDifferentInputEnums(schema, input));
           fc.pre(!intersectsEnumWithLiterals(schema, input));

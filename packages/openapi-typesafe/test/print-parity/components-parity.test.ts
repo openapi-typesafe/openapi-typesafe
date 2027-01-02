@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { IrPrintable } from "../../src/application/print/print-nodes.js";
@@ -81,8 +81,8 @@ const COMPONENTS_EXAMPLES: [unknown, ContextInput][] = [
 describe("components transformer parity with the fork base", () => {
   it(
     "transformComponentsObject matches the original",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(components, contextInput, (value, input) => {
           fc.pre(!reachesFixedLegacyBug(value, input));
           fc.pre(!mergesDifferentInputEnums(value, input));

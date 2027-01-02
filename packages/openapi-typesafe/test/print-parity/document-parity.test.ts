@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type ts from "typescript";
 import { describe, expect, it } from "vitest";
 import type { IrMember, IrType } from "../../src/domain/ir/nodes.js";
@@ -131,8 +131,8 @@ const HEADER_EXAMPLES: [unknown, ContextInput][] = [
 describe("document transformer parity with the fork base", () => {
   it(
     "transformMediaTypeObject matches the original",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(mediaTypeArbitrary, contextInput, (value, input) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
@@ -153,8 +153,8 @@ describe("document transformer parity with the fork base", () => {
 
   it(
     "transformHeaderObject matches the original",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(headerArbitrary, contextInput, (value, input) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
@@ -175,8 +175,8 @@ describe("document transformer parity with the fork base", () => {
 
   it(
     "transformParameterObject matches the original",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(parameter, contextInput, (value, input) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
@@ -197,9 +197,9 @@ describe("document transformer parity with the fork base", () => {
 
   it(
     "transformParametersArray matches the original",
-    () => {
+    async () => {
       const path = fc.constantFrom(...TEMPLATE_PATHS);
-      fc.assert(
+      await fc.assert(
         fc.property(parameters, contextInput, path, (value, input, templatePath) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));

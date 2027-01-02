@@ -16,8 +16,8 @@ function slotOf(slots: SharedSlots, taken: { step: readonly unknown[]; path?: st
 }
 
 describe("SharedSlots", () => {
-  it("after gives two places one slot exactly when their steps are the same", () => {
-    fc.assert(
+  it("after gives two places one slot exactly when their steps are the same", async () => {
+    await fc.assert(
       fc.property(steps, steps, (left, right) => {
         const slots = new SharedSlots();
 

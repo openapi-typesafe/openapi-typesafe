@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import ts from "typescript";
 import type { GeneratorOptions, OpenAPITSIrOptions } from "../../src/index.js";
 import { HOLDERS, type Holder, placed } from "./enum-base-holders.js";
